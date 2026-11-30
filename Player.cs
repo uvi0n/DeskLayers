@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -39,7 +39,7 @@ public partial class Desk {
         var options=new List<CheckBox>();
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume};
-            string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Системная громкость"};
+            string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера"};
             for(int i=0;i<flags.Length;i++)options.Add(Option(box,captions[i],flags[i]));
         }
         box.Children.Add(ActionButton("Сохранить",delegate {
@@ -52,19 +52,25 @@ public partial class Desk {
             ApplyTheme();ShowTrack();Save();w.Close();
         }));w.ShowDialog();
     }
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,uint msg,IntPtr wParam,IntPtr lParam);
-    void VolumeStep(int command){
-        var hwnd=new WindowInteropHelper(tiles["music"]).Handle;
-        SendMessage(hwnd,0x0319,hwnd,new IntPtr(command<<16));
+    TextBlock level;
+    void VolumeStep(float delta){
+        try{var value=session==null?null:PlayerAudio.Adjust(session.SourceAppUserModelId,delta);level.Text=value.HasValue?value+" %":"Нет аудиосессии";}
+        catch(Exception){level.Text="Нет аудиосессии";}
     }
     void BuildPlayer(StackPanel stack){
         playerName=Metric(stack,11); elapsed=Metric(stack,12);
         transport=new StackPanel {Orientation=Orientation.Horizontal};stack.Children.Add(transport);
         previous=ActionButton("◀◀",delegate {Command(0);});toggle=ActionButton("▶",delegate {Command(1);});
         stop=ActionButton("■",delegate {Command(2);});next=ActionButton("▶▶",delegate {Command(3);});
+        Glyph(previous,"Предыдущий трек","M2,2 L2,14 M14,2 L4,8 14,14 Z");Glyph(toggle,"Воспроизвести",playShape);
+        Glyph(stop,"Остановить","M2,2 L14,2 14,14 2,14 Z");Glyph(next,"Следующий трек","M14,2 L14,14 M2,2 L12,8 2,14 Z");
+        toggle.Background=ColorBrush("#396C67");
         foreach(var b in new[]{previous,toggle,stop,next})transport.Children.Add(b);
-        volume=new StackPanel {Orientation=Orientation.Horizontal,ToolTip="Системная громкость"};stack.Children.Add(volume);
-        volume.Children.Add(ActionButton("Звук −",delegate {VolumeStep(9);}));volume.Children.Add(ActionButton("+",delegate {VolumeStep(10);}));
+        volume=new StackPanel {Orientation=Orientation.Horizontal,ToolTip="Громкость плеера"};stack.Children.Add(volume);
+        var less=ActionButton("",delegate {VolumeStep(-.05f);});var more=ActionButton("",delegate {VolumeStep(.05f);});
+        Glyph(less,"Тише","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L16,8");
+        Glyph(more,"Громче","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L17,8 M14,5 L14,11");
+        volume.Children.Add(less);volume.Children.Add(more);level=Metric(volume,12);level.VerticalAlignment=VerticalAlignment.Center;
         progress.Tick+=delegate {PaintTime();};
     }
     async void Command(int action){
@@ -91,7 +97,7 @@ public partial class Desk {
         if(session==null)return;
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            toggle.Content=playing?"Ⅱ":"▶";toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
+            Glyph(toggle,playing?"Пауза":"Воспроизвести",playing?pauseShape:playShape);toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
             previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;stop.IsEnabled=c.IsStopEnabled;
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;

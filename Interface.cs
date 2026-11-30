@@ -1,0 +1,70 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Markup;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using System.Web.Script.Serialization;
+
+public partial class Desk {
+    static readonly ControlTemplate buttonSkin=(ControlTemplate)XamlReader.Parse(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='surface' CornerRadius='9' Background='{TemplateBinding Background}' BorderBrush='#50677A' BorderThickness='1' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#426375'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='surface' Property='Background' Value='#244454'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='surface' Property='BorderBrush' Value='#A3F0DB'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='surface' Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+    static void Glyph(Button b,string label,string data){
+        var path=new System.Windows.Shapes.Path {Data=Geometry.Parse(data),Stroke=Brushes.White,StrokeThickness=1.7,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform,Width=15,Height=15};
+        b.Content=path;b.Width=36;b.Height=32;b.Padding=new Thickness(7);b.ToolTip=label;AutomationProperties.SetName(b,label);
+    }
+    const string playShape="M4,2 L14,8 4,14 Z",pauseShape="M5,2 L5,14 M11,2 L11,14";
+    void ResizeEdges(Window w,Border shell,Placement pos){
+        int x=0,y=0;Point start=new Point();double width=0,height=0,left=0,top=0,scale=1;
+        Action<Point> edges=delegate(Point pt){
+            x=pt.X<=7?-1:pt.X>=w.ActualWidth-7?1:0;y=pt.Y<=7?-1:pt.Y>=w.ActualHeight-7?1:0;
+        };
+        w.PreviewMouseMove+=delegate(object sender,MouseEventArgs e){
+            if(!w.IsMouseCaptured){
+                if(pos.Locked){w.Cursor=null;return;}edges(e.GetPosition(w));w.Cursor=x*y>0?Cursors.SizeNWSE:x*y<0?Cursors.SizeNESW:x!=0?Cursors.SizeWE:y!=0?Cursors.SizeNS:null;return;
+            }
+            var now=w.PointToScreen(e.GetPosition(w));var delta=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice.Transform(new Vector(now.X-start.X,now.Y-start.Y));
+            double horizontal=x*delta.X/width,vertical=y*delta.Y/height;
+            double factor=1+(Math.Abs(horizontal)>=Math.Abs(vertical)?horizontal:vertical);
+            pos.Scale=Math.Max(.65,Math.Min(1.65,scale*factor));factor=pos.Scale/scale;
+            shell.LayoutTransform=new ScaleTransform(pos.Scale,pos.Scale);if(x<0)w.Left=left+width*(1-factor);if(y<0)w.Top=top+height*(1-factor);
+            e.Handled=true;
+        };
+        w.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+            edges(e.GetPosition(w));if(pos.Locked || (x==0 && y==0))return;
+            start=w.PointToScreen(e.GetPosition(w));width=w.ActualWidth;height=w.ActualHeight;left=w.Left;top=w.Top;scale=pos.Scale>0?pos.Scale:p.Scale;w.CaptureMouse();e.Handled=true;
+        };
+        w.PreviewMouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(w.IsMouseCaptured){w.ReleaseMouseCapture();e.Handled=true;}};
+        w.LostMouseCapture+=delegate(object sender,MouseEventArgs e){if(e.OriginalSource==w){pos.X=w.Left;pos.Y=w.Top;Save();}};
+    }
+    class Place {public long id{get;set;}public string name{get;set;}public string country{get;set;}public string admin1{get;set;}public string timezone{get;set;}public double latitude{get;set;}public double longitude{get;set;}public string caption;public override string ToString(){return caption;}}
+    class PlaceList {public Place[] results{get;set;}}
+    static async Task<Place[]> Places(string query,string lang){
+        string url="https://geocoding-api.open-meteo.com/v1/search?count=8&language="+lang+"&name="+Uri.EscapeDataString(query);
+        return new JavaScriptSerializer().Deserialize<PlaceList>(await http.GetStringAsync(url)).results??new Place[0];
+    }
+    Func<Place> CitySearch(Window w,StackPanel panel,TextBox input){
+        var list=new ListBox {MaxHeight=155,Visibility=Visibility.Collapsed};panel.Children.Add(list);
+        var hint=Label(p.Zone??"",12,Brushes.DarkSlateGray);panel.Children.Add(hint);
+        var debounce=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(350)};int revision=0;bool selecting=false;Place chosen=null;
+        input.TextChanged+=delegate{if(selecting)return;revision++;chosen=null;debounce.Stop();list.Visibility=Visibility.Collapsed;hint.Text="";if(input.Text.Trim().Length>=2)debounce.Start();};
+        debounce.Tick+=async delegate{
+            debounce.Stop();int current=revision;string query=input.Text.Trim();hint.Text="Поиск…";
+            try{
+                var hits=await Task.WhenAll(Places(query,"ru"),Places(query,"en"));if(current!=revision)return;
+                var choices=new List<Place>();
+                foreach(var g in hits.SelectMany(a=>a).GroupBy(t=>t.id)){
+                    var t=g.First();t.caption=String.Join(" / ",g.Select(k=>k.name).Distinct())+"\n"+String.Join(" · ",new[]{t.admin1,t.country,t.timezone}.Where(v=>!String.IsNullOrEmpty(v)));choices.Add(t);
+                }
+                list.ItemsSource=choices;list.Visibility=ShowIf(choices.Count>0);hint.Text=choices.Count>0?"Выберите город из списка":"Совпадений нет";
+            }catch(Exception){if(current==revision)hint.Text="Поиск недоступен. Измените запрос, чтобы повторить.";}
+        };
+        list.SelectionChanged+=delegate{var hit=list.SelectedItem as Place;if(hit==null)return;chosen=hit;selecting=true;input.Text=hit.name;selecting=false;list.Visibility=Visibility.Collapsed;hint.Text=hit.timezone;};
+        w.Closed+=delegate{revision++;debounce.Stop();};return delegate{return chosen;};
+    }
+}

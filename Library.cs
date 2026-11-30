@@ -84,6 +84,7 @@ public partial class Desk {
         else {week=Metric(stack,20);}
         var menu=new ContextMenu();var pin=new MenuItem {Header="Закрепить положение",IsCheckable=true,IsChecked=pos.Locked};menu.Items.Add(pin);
         pin.Click+=delegate {pos.Locked=pin.IsChecked;Save();}; var hide=new MenuItem {Header="Скрыть"};hide.Click+=delegate {Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
+        ResizeEdges(w,shell,pos);
         shell.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!pos.Locked && e.ButtonState==MouseButtonState.Pressed){w.DragMove();pos.X=w.Left;pos.Y=w.Top;Save();}};
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
         tiles[id]=w;

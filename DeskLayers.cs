@@ -19,7 +19,7 @@ using Forms = System.Windows.Forms;
 public class Placement { public double X,Y; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
-    public string Theme = "Midnight", Accent = "", City = "";
+    public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
     public bool AutoUpdate=true;
     public bool Clock = true, Weather = true;
@@ -51,7 +51,7 @@ public partial class Desk : Window {
         return new TextBlock { Text=value, FontSize=size, Foreground=ink, TextTrimming=TextTrimming.CharacterEllipsis, Margin=new Thickness(0,2,0,2) };
     }
     static Button ActionButton(string name, Action action) {
-        var b = new Button { Content=name, Padding=new Thickness(10,4,10,4), Margin=new Thickness(0,2,5,2), Background=ColorBrush("#263145"), Foreground=Brushes.White, BorderThickness=new Thickness(0), Cursor=Cursors.Hand };
+        var b = new Button { Template=buttonSkin, Content=name, Padding=new Thickness(10,4,10,4), Margin=new Thickness(0,2,5,2), Background=ColorBrush("#263145"), Foreground=Brushes.White, BorderThickness=new Thickness(0), Cursor=Cursors.Hand };
         b.Click += delegate { action(); }; return b;
     }
     static Profile Read() {
@@ -91,7 +91,7 @@ public partial class Desk : Window {
     void UpdateClock() {
         var now=DateTime.Now;
         if(clock!=null) { clock.Text=now.ToString("HH:mm"); calendar.Text=now.ToString("dd MMMM",new CultureInfo("ru-RU")); date.Text=now.ToString("dddd, d MMMM",new CultureInfo("ru-RU")); }
-        weather.Text=p.City.Length==0?"Погода · выберите город":p.City+"  ·  "+(p.Forecast.Length==0?"ожидание данных":p.Forecast+"  ·  "+p.Updated.ToLocalTime().ToString("dd.MM HH:mm"));
+        weather.Text=p.City.Length==0?"Погода · выберите город":p.City+"  ·  "+(p.Forecast.Length==0?"ожидание данных":p.Forecast+"  ·  "+p.Updated.ToLocalTime().ToString("dd.MM HH:mm"))+(String.IsNullOrEmpty(p.Zone)?"":"\n"+p.Zone);
     }
     DateTime retry;
     void Tick() {
@@ -116,21 +116,19 @@ public partial class Desk : Window {
         box.Children.Add(Label("Масштаб",13,Brushes.Black)); var scale=new Slider { Minimum=.75,Maximum=1.5,Value=p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true }; box.Children.Add(scale);
         var startup=new CheckBox { Content="Запускать виджеты при входе в Windows", IsChecked=StartupEnabled(), Margin=new Thickness(0,10,0,8) }; box.Children.Add(startup);
         var updates=Option(box,"Автоматически устанавливать обновления",p.AutoUpdate);
-        box.Children.Add(Label("Город · данные Open-Meteo",13,Brushes.Black)); var city=new TextBox { Text=p.City }; box.Children.Add(city);
+        box.Children.Add(Label("Город · данные Open-Meteo",13,Brushes.Black)); var city=new TextBox { Text=p.City }; box.Children.Add(city); var selectedCity=CitySearch(w,box,city);
         var message=Label("",13,Brushes.DarkRed); box.Children.Add(message);
-        var apply=new Button { Content="Сохранить",Margin=new Thickness(0,8,0,0) }; box.Children.Add(apply);
+        var apply=ActionButton("Сохранить",delegate {}); box.Children.Add(apply);
         apply.Click+=async delegate {
             var hex=accent.Text.Trim(); if(hex.Length>0 && !System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")) { message.Text="Пример цвета: #82DFE1"; return; }
             string name=city.Text.Trim(); double lat=p.Latitude,lon=p.Longitude;
             apply.IsEnabled=false;
-            try { if(name.Length>0 && name!=p.City) {
-                var data=(Dictionary<string,object>)json.DeserializeObject(await http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name="+Uri.EscapeDataString(name)));
-                if(!data.ContainsKey("results")) { message.Text="Город не найден"; return; }
-                var hit=(Dictionary<string,object>)((object[])data["results"])[0]; lat=Convert.ToDouble(hit["latitude"]); lon=Convert.ToDouble(hit["longitude"]); name=(string)hit["name"];
-            }
+            try { var hit=selectedCity();
+            if(hit!=null){lat=hit.latitude;lon=hit.longitude;name=hit.name;}
+            else if(name.Length>0 && name!=p.City){message.Text="Выберите город из списка подсказок.";return;}
             if(editor!=w) return;
             if(name!=p.City || lat!=p.Latitude || lon!=p.Longitude) { locationRequest++; p.Updated=DateTime.MinValue; p.Forecast=""; retry=DateTime.MinValue; }
-            p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
+            if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone=""; p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
             ApplyTheme(); Save(); Tick(); w.Close();
             } catch(Exception) { message.Text="Не удалось сохранить. Проверьте город и доступ."; } finally { apply.IsEnabled=true; }
         }; w.Show();
