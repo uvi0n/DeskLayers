@@ -5,7 +5,11 @@ $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadata" -D
 if (!$sdk) { throw 'Install Windows 10 or 11 SDK to compile.' }
 $refs = @('System.Xaml.dll','System.dll','System.Core.dll','System.Web.Extensions.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Net.Http.dll','System.Runtime.WindowsRuntime.dll','WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/WindowsBase.dll','Facades/System.Runtime.dll','Facades/System.Threading.Tasks.dll','Facades/System.Runtime.InteropServices.WindowsRuntime.dll') | ForEach-Object { if ($_ -like "Facades/*") { "/r:${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/$_" } else { "/r:$fx/$_" } }
 $buildOutput = if ($env:DESKLAYERS_BUILD_OUTPUT) { $env:DESKLAYERS_BUILD_OUTPUT } else { "DeskLayers.exe" }
-& "$fx/csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'native/audio/target' }
+cargo rustc --release --locked --target x86_64-pc-windows-msvc --target-dir $targetDir --manifest-path native/audio/Cargo.toml -- -C target-feature=+crt-static
+if ($LASTEXITCODE) { throw 'Rust audio build failed' }
+$audio = Join-Path $targetDir 'x86_64-pc-windows-msvc/release/desklayers_audio.dll'
+& "$fx/csc.exe" /platform:x64 "/resource:$audio,DeskLayers.Audio.dll" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs
 if ($LASTEXITCODE) { throw 'Build failed' }
 
 
