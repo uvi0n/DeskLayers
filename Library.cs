@@ -117,6 +117,7 @@ public partial class Desk {
         if(p.Layout["disk"].Visible){try{var drive=new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));disk.Text=drive.Name+"   "+(drive.AvailableFreeSpace/(1024L*1024*1024))+" ГиБ свободно";}catch(IOException){disk.Text="Диск недоступен";}}
     }
     [STAThread] public static void Main(string[] args){
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         if(InstallUpdate(args)) return;
         bool first;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\DeskLayers.Library.Open",out first)){
@@ -127,4 +128,5 @@ public partial class Desk {
         }
     }
 }
+
 

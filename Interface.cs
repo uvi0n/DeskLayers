@@ -46,7 +46,11 @@ public partial class Desk {
     class PlaceList {public Place[] results{get;set;}}
     static async Task<Place[]> Places(string query,string lang){
         string url="https://geocoding-api.open-meteo.com/v1/search?count=8&language="+lang+"&name="+Uri.EscapeDataString(query);
-        return new JavaScriptSerializer().Deserialize<PlaceList>(await http.GetStringAsync(url)).results??new Place[0];
+        try{
+            var data=await http.GetStringAsync(url);
+            return new JavaScriptSerializer().Deserialize<PlaceList>(data).results??new Place[0];
+        }catch(System.Net.Http.HttpRequestException){return null;}
+        catch(TaskCanceledException){return null;}
     }
     Func<Place> CitySearch(Window w,StackPanel panel,TextBox input){
         var list=new ListBox {MaxHeight=155,Visibility=Visibility.Collapsed};panel.Children.Add(list);
@@ -58,7 +62,8 @@ public partial class Desk {
             try{
                 var hits=await Task.WhenAll(Places(query,"ru"),Places(query,"en"));if(current!=revision)return;
                 var choices=new List<Place>();
-                foreach(var g in hits.SelectMany(a=>a).GroupBy(t=>t.id)){
+                if(hits.All(a=>a==null)){hint.Text="Поиск недоступен. Проверьте подключение к сети.";return;}
+                foreach(var g in hits.Where(a=>a!=null).SelectMany(a=>a).GroupBy(t=>t.id)){
                     var t=g.First();t.caption=String.Join(" / ",g.Select(k=>k.name).Distinct())+"\n"+String.Join(" · ",new[]{t.admin1,t.country,t.timezone}.Where(v=>!String.IsNullOrEmpty(v)));choices.Add(t);
                 }
                 list.ItemsSource=choices;list.Visibility=ShowIf(choices.Count>0);hint.Text=choices.Count>0?"Выберите город из списка":"Совпадений нет";

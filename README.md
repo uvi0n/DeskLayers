@@ -1,6 +1,6 @@
 ﻿# DeskLayers
 
-## Установка 0.6.1
+## Установка 0.6.2
 
 1. Нужна 64-битная Windows 10 версии 1809 или новее либо Windows 11 и .NET Framework 4.8. Для запуска достаточно одного файла.
 2. [Скачайте DeskLayers.exe](https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe). Поместите файл в постоянную папку, например в подпапку DeskLayers в «Документах». Расположение файла используется ярлыком и автозагрузкой.
