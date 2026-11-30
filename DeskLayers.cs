@@ -21,7 +21,7 @@ public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
-    public bool AutoUpdate=true;
+    public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=false, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
     public bool Clock = true, Weather = true;
     public string Forecast = "";
     public DateTime Updated;
@@ -96,7 +96,7 @@ public partial class Desk : Window {
     DateTime retry;
     void Tick() {
         minute.Stop(); UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (DateTime.UtcNow-p.Updated).TotalMinutes>=30) FetchWeather();
-        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
+        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
         if(fetching) return; fetching=true; int id=locationRequest;
@@ -108,16 +108,17 @@ public partial class Desk : Window {
     }
     Window editor;
     void Settings() {
-        if(editor!=null) { editor.Activate(); return; }
+        if(editor!=null) { Activate(); return; }
         var w=new Window { Title="Настройки DeskLayers",Width=350,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen };
         editor=w; w.Closed+=delegate { editor=null; }; var box=new StackPanel { Margin=new Thickness(20) }; w.Content=box;
         box.Children.Add(Label("Оформление",20,Brushes.Black)); var themes=new ComboBox { ItemsSource=palettes, SelectedItem=p.Theme }; box.Children.Add(themes);
-        box.Children.Add(Label("Акцент · #RRGGBB или пусто",13,Brushes.Black)); var accent=new TextBox { Text=p.Accent }; box.Children.Add(accent);
+        box.Children.Add(Label("Акцент · #RRGGBB или пусто",13,Brushes.Black)); var accent=new TextBox { Text=p.Accent }; box.Children.Add(accent);themes.SelectionChanged+=(sender,args)=>{string custom;accent.Text=p.ThemeAccents.TryGetValue((string)themes.SelectedItem,out custom)?custom:"";};
         box.Children.Add(Label("Масштаб",13,Brushes.Black)); var scale=new Slider { Minimum=.75,Maximum=1.5,Value=p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true }; box.Children.Add(scale);
-        var startup=new CheckBox { Content="Запускать виджеты при входе в Windows", IsChecked=StartupEnabled(), Margin=new Thickness(0,10,0,8) }; box.Children.Add(startup);
-        var updates=Option(box,"Автоматически устанавливать обновления",p.AutoUpdate);
+        var startup=new CheckBox { Content="Запускать виджеты при входе в Windows (рекомендуется)", IsChecked=StartupEnabled(), Margin=new Thickness(0,10,0,8) }; box.Children.Add(startup);
+        var updates=Option(box,"Автоматически устанавливать обновления (рекомендуется)",p.AutoUpdate);
         box.Children.Add(Label("Город · данные Open-Meteo",13,Brushes.Black)); var city=new TextBox { Text=p.City }; box.Children.Add(city); var selectedCity=CitySearch(w,box,city);
-        var message=Label("",13,Brushes.DarkRed); box.Children.Add(message);
+        var sw=Option(box,"Скрывать виджеты в Alt+Tab",p.HideSwitcher);var desk=Option(box,"Возвращать виджеты после Win+D",p.StayDesktop);
+        AddWheel(box,accent); ThemeCards(box,themes);var message=Label("",13,Brushes.DarkRed); box.Children.Add(message);
         var apply=ActionButton("Сохранить",delegate {}); box.Children.Add(apply);
         apply.Click+=async delegate {
             var hex=accent.Text.Trim(); if(hex.Length>0 && !System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")) { message.Text="Пример цвета: #82DFE1"; return; }
@@ -128,9 +129,9 @@ public partial class Desk : Window {
             else if(name.Length>0 && name!=p.City){message.Text="Выберите город из списка подсказок.";return;}
             if(editor!=w) return;
             if(name!=p.City || lat!=p.Latitude || lon!=p.Longitude) { locationRequest++; p.Updated=DateTime.MinValue; p.Forecast=""; retry=DateTime.MinValue; }
-            if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone=""; p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
+            if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone=""; p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;foreach(var tile in tiles.Values)SwitchStyle(tile);p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex;p.ThemeAccents[p.Theme]=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
             ApplyTheme(); Save(); Tick(); w.Close();
             } catch(Exception) { message.Text="Не удалось сохранить. Проверьте город и доступ."; } finally { apply.IsEnabled=true; }
-        }; w.Show();
+        }; Overlay(w);
     }
 }

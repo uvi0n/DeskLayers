@@ -31,12 +31,17 @@ public partial class Desk {
     }
     void EditWidget(string id){
         var pos=p.Layout[id];
-        var w=new Window {Title=names[Array.IndexOf(ids,id)],Owner=this,Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(Label("Оформление",18,Brushes.Black));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var inherit=Option(box,"Общий масштаб",pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
+        ThemeCards(box,theme); var locked=Option(box,"Закрепить положение",pos.Locked);
+        var grid=Option(box,"Сетка месяца",p.MonthGrid);var monday=Option(box,"Неделя с понедельника",p.Monday);var weekends=Option(box,"Выделять выходные",p.Weekends);
+        foreach(var c in new[]{grid,monday,weekends})c.Visibility=ShowIf(id=="calendar");
+        if(id=="image" || id=="gif")box.Children.Add(ActionButton("Выбрать файл",delegate{PickMedia(id);}));
+        if(IsBuilder(id))box.Children.Add(ActionButton("Редактировать блоки",delegate{w.Close();Builder(id);}));
         var options=new List<CheckBox>();
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
@@ -49,9 +54,9 @@ public partial class Desk {
                 pos.Art=options[0].IsChecked==true;pos.Title=options[1].IsChecked==true;pos.Artist=options[2].IsChecked==true;
                 pos.Player=options[3].IsChecked==true;pos.Time=options[4].IsChecked==true;pos.Controls=options[5].IsChecked==true;pos.Volume=options[6].IsChecked==true;pos.TrackBar=options[7].IsChecked==true;
             }
-            pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
+            pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();ShowTrack();Save();w.Close();
-        }));w.ShowDialog();
+        }));Overlay(w);
     }
     TextBlock level;
     void VolumeStep(float delta){
