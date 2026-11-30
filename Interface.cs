@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -20,24 +20,24 @@ public partial class Desk {
     }
     const string playShape="M4,2 L14,8 4,14 Z",pauseShape="M5,2 L5,14 M11,2 L11,14";
     void ResizeEdges(Window w,Border shell,Placement pos){
-        int x=0,y=0;Point start=new Point();double width=0,height=0,left=0,top=0,scale=1;
+        int x=0,y=0;Point start=new Point();double width=0,height=0,left=0,top=0;
         Action<Point> edges=delegate(Point pt){
-            x=pt.X<=7?-1:pt.X>=w.ActualWidth-7?1:0;y=pt.Y<=7?-1:pt.Y>=w.ActualHeight-7?1:0;
+            bool corner=Math.Min(pt.X,w.ActualWidth-pt.X)<=23 && Math.Min(pt.Y,w.ActualHeight-pt.Y)<=23;
+            double grip=corner?23:10;x=pt.X<=grip?-1:pt.X>=w.ActualWidth-grip?1:0;y=pt.Y<=grip?-1:pt.Y>=w.ActualHeight-grip?1:0;
         };
         w.PreviewMouseMove+=delegate(object sender,MouseEventArgs e){
             if(!w.IsMouseCaptured){
                 if(pos.Locked){w.Cursor=null;return;}edges(e.GetPosition(w));w.Cursor=x*y>0?Cursors.SizeNWSE:x*y<0?Cursors.SizeNESW:x!=0?Cursors.SizeWE:y!=0?Cursors.SizeNS:null;return;
             }
             var now=w.PointToScreen(e.GetPosition(w));var delta=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice.Transform(new Vector(now.X-start.X,now.Y-start.Y));
-            double horizontal=x*delta.X/width,vertical=y*delta.Y/height;
-            double factor=1+(Math.Abs(horizontal)>=Math.Abs(vertical)?horizontal:vertical);
-            pos.Scale=Math.Max(.65,Math.Min(1.65,scale*factor));factor=pos.Scale/scale;
-            shell.LayoutTransform=new ScaleTransform(pos.Scale,pos.Scale);if(x<0)w.Left=left+width*(1-factor);if(y<0)w.Top=top+height*(1-factor);
+            w.SizeToContent=SizeToContent.Manual;
+            pos.Width=w.Width=Math.Max(w.MinWidth,width+x*delta.X);pos.Height=w.Height=Math.Max(w.MinHeight,height+y*delta.Y);
+            if(x<0)w.Left=left+width-w.Width;if(y<0)w.Top=top+height-w.Height;
             e.Handled=true;
         };
         w.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
             edges(e.GetPosition(w));if(pos.Locked || (x==0 && y==0))return;
-            start=w.PointToScreen(e.GetPosition(w));width=w.ActualWidth;height=w.ActualHeight;left=w.Left;top=w.Top;scale=pos.Scale>0?pos.Scale:p.Scale;w.CaptureMouse();e.Handled=true;
+            start=w.PointToScreen(e.GetPosition(w));width=w.ActualWidth;height=w.ActualHeight;left=w.Left;top=w.Top;w.CaptureMouse();e.Handled=true;
         };
         w.PreviewMouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(w.IsMouseCaptured){w.ReleaseMouseCapture();e.Handled=true;}};
         w.LostMouseCapture+=delegate(object sender,MouseEventArgs e){if(e.OriginalSource==w){pos.X=w.Left;pos.Y=w.Top;Save();}};

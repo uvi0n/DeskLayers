@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public double X,Y; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public double X,Y, Width, Height; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
@@ -111,7 +111,7 @@ public partial class Desk : Window {
         if(editor!=null) { editor.Activate(); return; }
         var w=new Window { Title="Настройки DeskLayers",Width=350,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen };
         editor=w; w.Closed+=delegate { editor=null; }; var box=new StackPanel { Margin=new Thickness(20) }; w.Content=box;
-        box.Children.Add(Label("Оформление",20,Brushes.Black)); var themes=new ComboBox { ItemsSource=new[]{"Midnight","Orchid","Paper"}, SelectedItem=p.Theme }; box.Children.Add(themes);
+        box.Children.Add(Label("Оформление",20,Brushes.Black)); var themes=new ComboBox { ItemsSource=palettes, SelectedItem=p.Theme }; box.Children.Add(themes);
         box.Children.Add(Label("Акцент · #RRGGBB или пусто",13,Brushes.Black)); var accent=new TextBox { Text=p.Accent }; box.Children.Add(accent);
         box.Children.Add(Label("Масштаб",13,Brushes.Black)); var scale=new Slider { Minimum=.75,Maximum=1.5,Value=p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true }; box.Children.Add(scale);
         var startup=new CheckBox { Content="Запускать виджеты при входе в Windows", IsChecked=StartupEnabled(), Margin=new Thickness(0,10,0,8) }; box.Children.Add(startup);

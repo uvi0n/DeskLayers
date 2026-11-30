@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -33,20 +34,20 @@ public partial class Desk {
         var w=new Window {Title=names[Array.IndexOf(ids,id)],Owner=this,Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(Label("Оформление",18,Brushes.Black));
-        var theme=new ComboBox {ItemsSource=IsNote(id)?new[]{"Общее","Midnight","Paper","Orchid",Lemon,Mint,Rose}:new[]{"Общее","Midnight","Paper","Orchid"},SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
+        var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var inherit=Option(box,"Общий масштаб",pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
         var options=new List<CheckBox>();
         if(id=="music"){
-            var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume};
-            string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера"};
+            var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
+            string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
             for(int i=0;i<flags.Length;i++)options.Add(Option(box,captions[i],flags[i]));
         }
         box.Children.Add(ActionButton("Сохранить",delegate {
             if(id=="music"){
                 if(!options.Exists(o=>o.IsChecked==true)){MessageBox.Show(w,"Выберите хотя бы один элемент.");return;}
                 pos.Art=options[0].IsChecked==true;pos.Title=options[1].IsChecked==true;pos.Artist=options[2].IsChecked==true;
-                pos.Player=options[3].IsChecked==true;pos.Time=options[4].IsChecked==true;pos.Controls=options[5].IsChecked==true;pos.Volume=options[6].IsChecked==true;
+                pos.Player=options[3].IsChecked==true;pos.Time=options[4].IsChecked==true;pos.Controls=options[5].IsChecked==true;pos.Volume=options[6].IsChecked==true;pos.TrackBar=options[7].IsChecked==true;
             }
             pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();ShowTrack();Save();w.Close();
@@ -58,14 +59,14 @@ public partial class Desk {
         catch(Exception){level.Text="Нет аудиосессии";}
     }
     void BuildPlayer(StackPanel stack){
-        playerName=Metric(stack,11); elapsed=Metric(stack,12);
+        playerName=Metric(stack,11); BuildTimeline(stack);
         transport=new StackPanel {Orientation=Orientation.Horizontal};stack.Children.Add(transport);
         previous=ActionButton("◀◀",delegate {Command(0);});toggle=ActionButton("▶",delegate {Command(1);});
         stop=ActionButton("■",delegate {Command(2);});next=ActionButton("▶▶",delegate {Command(3);});
         Glyph(previous,"Предыдущий трек","M2,2 L2,14 M14,2 L4,8 14,14 Z");Glyph(toggle,"Воспроизвести",playShape);
         Glyph(stop,"Остановить","M2,2 L14,2 14,14 2,14 Z");Glyph(next,"Следующий трек","M14,2 L14,14 M2,2 L12,8 2,14 Z");
         toggle.Background=ColorBrush("#396C67");
-        foreach(var b in new[]{previous,toggle,stop,next})transport.Children.Add(b);
+        transport.HorizontalAlignment=HorizontalAlignment.Center;TransportIcons();foreach(var b in new[]{previous,toggle,next,stop})transport.Children.Add(b);
         volume=new StackPanel {Orientation=Orientation.Horizontal,ToolTip="Громкость плеера"};stack.Children.Add(volume);
         var less=ActionButton("",delegate {VolumeStep(-.05f);});var more=ActionButton("",delegate {VolumeStep(.05f);});
         Glyph(less,"Тише","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L16,8");
@@ -91,24 +92,25 @@ public partial class Desk {
     void UpdatePlayer(){
         progress.Stop();var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
-        elapsed.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
+        timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         previous.IsEnabled=toggle.IsEnabled=stop.IsEnabled=next.IsEnabled=false;
-        duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
+        canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
         if(session==null)return;
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            Glyph(toggle,playing?"Пауза":"Воспроизвести",playing?pauseShape:playShape);toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
+            TransportIcons();canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
             previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;stop.IsEnabled=c.IsStopEnabled;
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
             var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
-            PaintTime();if(playing && duration.TotalSeconds>0 && pos.Time && pos.Visible)progress.Start();
+            PaintTime();if(playing && duration.TotalSeconds>0 && (pos.Time || pos.TrackBar) && pos.Visible)progress.Start();
         }catch(Exception){}
     }
     void PaintTime(){
         if(duration.TotalSeconds<=0){elapsed.Text="";return;}
         double seconds=position.TotalSeconds+(playing?(DateTimeOffset.UtcNow-sampled).TotalSeconds*speed:0);
         var cursor=TimeSpan.FromSeconds(Math.Max(0,Math.Min(duration.TotalSeconds,seconds)));
-        string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";elapsed.Text=cursor.ToString(format)+"  /  "+duration.ToString(format);
+        string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";elapsed.Text=cursor.ToString(format);endTime.Text=duration.ToString(format);if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
     }
 }
+

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -84,7 +84,15 @@ public partial class Desk {
         else if(id=="week"){week=Metric(stack,20);} else BuildNote(id,stack);
         var menu=new ContextMenu();var pin=new MenuItem {Header="Закрепить положение",IsCheckable=true,IsChecked=pos.Locked};menu.Items.Add(pin);
         pin.Click+=delegate {pos.Locked=pin.IsChecked;Save();}; var hide=new MenuItem {Header="Скрыть"};hide.Click+=delegate {Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
-        ResizeEdges(w,shell,pos);
+        bool note=IsNote(id);
+        stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:VerticalAlignment.Center;
+        if(note){stack.Width=double.NaN;stack.MinWidth=190;}
+        w.MinWidth=id=="music"?218:note?225:160;w.MinHeight=note?130:48;
+        if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}
+        else if(note || id=="music"){w.SizeToContent=SizeToContent.Height;w.Width=note?306:324;}
+        if(note)w.SizeChanged+=delegate{if(w.SizeToContent==SizeToContent.Manual)((Grid)stack.Children[1]).Height=Math.Max(45,shell.ActualHeight-shell.Padding.Top-shell.Padding.Bottom-36);};
+        if(id=="music")stack.LayoutUpdated+=delegate{double min=(stack.DesiredSize.Height+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale);if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);};
+        ResizeEdges(w,shell,pos);ShowGrip(shell,pos);
         shell.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!pos.Locked && e.ButtonState==MouseButtonState.Pressed){w.DragMove();pos.X=w.Left;pos.Y=w.Top;Save();}};
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
         tiles[id]=w;
@@ -92,10 +100,15 @@ public partial class Desk {
     void ApplyTheme(){
         foreach(var entry in tiles){ var pos=p.Layout[entry.Key]; var theme=pos.Theme??p.Theme; bool paper=theme=="Paper",plum=theme=="Orchid";
         string[] backgrounds=paper?new[]{"#F3E6CF","#EEEADF"}:plum?new[]{"#513551","#2F263E"}:new[]{"#263B53","#172333"};
-        var ink=paper?ColorBrush("#262B29"):white;
+        bool pixel=theme=="Pixel Arcade",sorbet=theme=="Sorbet";
+        if(sorbet)backgrounds=new[]{"#FFD8BA","#F1B9CB"};if(theme=="Vinyl")backgrounds=new[]{"#252327","#101012"};if(theme=="Glacier")backgrounds=new[]{"#184760","#23314E"};
+        var ink=pixel?ColorBrush("#BAF49C"):paper || sorbet?ColorBrush("#30272B"):white;
         var b=(Border)entry.Value.Content;b.Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(backgrounds[0]),(Color)ColorConverter.ConvertFromString(backgrounds[1]),25);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
+        entry.Value.FontFamily=new FontFamily(pixel?"Consolas":"Segoe UI");entry.Value.UseLayoutRounding=pixel;
         foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme,ink);
-        var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper?"#53663F":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){artist.Foreground=playerName.Foreground=elapsed.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
+        if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
+        else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
+        var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper || sorbet?"#535447":pixel?"#ACEA89":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){symbolInk=ink;TransportIcons();track.Foreground=ink;artist.Foreground=playerName.Foreground=elapsed.Foreground=endTime.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
     }
     void UpdateExtras(){
         var d=DateTime.Today;
@@ -114,3 +127,4 @@ public partial class Desk {
         }
     }
 }
+
