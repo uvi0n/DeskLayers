@@ -96,7 +96,7 @@ public partial class Desk : Window {
     DateTime retry;
     void Tick() {
         minute.Stop(); UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (DateTime.UtcNow-p.Updated).TotalMinutes>=30) FetchWeather();
-        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>pair.Key!="music" && pair.Value.Visible)) minute.Start();
+        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
         if(fetching) return; fetching=true; int id=locationRequest;

@@ -11,9 +11,9 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 public partial class Desk {
-    static readonly string[] ids={"music","clock","weather","calendar","year","disk","week"};
-    static readonly string[] names={"Музыка","Часы","Погода","Календарь","Ход года","Диск","Неделя"};
-    static readonly string[] glyphs={"♫","◷","☁","▦","◒","▤","▥"};
+    static readonly string[] ids={"music","clock","weather","calendar","year","disk","week","textnote","sketchnote"};
+    static readonly string[] names={"Музыка","Часы","Погода","Календарь","Ход года","Диск","Неделя","Текстовая заметка","Заметка с рисунком"};
+    static readonly string[] glyphs={"♫","◷","☁","▦","◒","▤","▥","✎","✐"};
     readonly Dictionary<string,Window> tiles=new Dictionary<string,Window>();
     readonly Dictionary<string,Button> switches=new Dictionary<string,Button>();
     TextBlock calendar,year,disk,week;
@@ -43,7 +43,7 @@ public partial class Desk {
             }
             CreateTile(id,pos);
             var stack=new StackPanel();
-            var color=new[]{"#94CFDD","#BBA9E6","#EDBD86","#96CAB3","#D9A5BC","#A8BBD5","#D4CA90"}[i];
+            var color=new[]{"#94CFDD","#BBA9E6","#EDBD86","#96CAB3","#D9A5BC","#A8BBD5","#D4CA90","#EDD88D","#B5DECC"}[i];
             stack.Children.Add(Label(glyphs[i],28,ColorBrush(color)));stack.Children.Add(Label(names[i],18,white));
             switches[id]=ActionButton("",delegate { Toggle(id); });stack.Children.Add(switches[id]); stack.Children.Add(ActionButton("Настроить",delegate { EditWidget(id); }));Sync(id);
             cards.Children.Add(new Border {Child=stack,Width=185,Padding=new Thickness(14),CornerRadius=new CornerRadius(14),Background=ColorBrush("#202A3A"),Margin=new Thickness(0,0,10,10)});
@@ -59,12 +59,12 @@ public partial class Desk {
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(){quitting=true;Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
+    void Quit(){quitting=true;foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
     void OpenLibrary(){Show();WindowState=WindowState.Normal;Activate();}
     void Sync(string id){ switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
-        if(pos.Visible) tiles[id].Show(); else tiles[id].Hide();
+        if(pos.Visible) tiles[id].Show(); else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
         Sync(id);Save();Tick();UpdatePlayer();
     }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
@@ -81,7 +81,7 @@ public partial class Desk {
         else if(id=="calendar"){calendar=Metric(stack,28);}
         else if(id=="year"){year=Metric(stack,23);}
         else if(id=="disk"){disk=Metric(stack,18);}
-        else {week=Metric(stack,20);}
+        else if(id=="week"){week=Metric(stack,20);} else BuildNote(id,stack);
         var menu=new ContextMenu();var pin=new MenuItem {Header="Закрепить положение",IsCheckable=true,IsChecked=pos.Locked};menu.Items.Add(pin);
         pin.Click+=delegate {pos.Locked=pin.IsChecked;Save();}; var hide=new MenuItem {Header="Скрыть"};hide.Click+=delegate {Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         ResizeEdges(w,shell,pos);
@@ -94,7 +94,7 @@ public partial class Desk {
         string[] backgrounds=paper?new[]{"#F3E6CF","#EEEADF"}:plum?new[]{"#513551","#2F263E"}:new[]{"#263B53","#172333"};
         var ink=paper?ColorBrush("#262B29"):white;
         var b=(Border)entry.Value.Content;b.Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(backgrounds[0]),(Color)ColorConverter.ConvertFromString(backgrounds[1]),25);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
-        foreach(var t in Texts(b))t.Foreground=ink;
+        foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme,ink);
         var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper?"#53663F":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){artist.Foreground=playerName.Foreground=elapsed.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
     }
     void UpdateExtras(){

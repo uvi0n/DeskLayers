@@ -33,7 +33,7 @@ public partial class Desk {
         var w=new Window {Title=names[Array.IndexOf(ids,id)],Owner=this,Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(Label("Оформление",18,Brushes.Black));
-        var theme=new ComboBox {ItemsSource=new[]{"Общее","Midnight","Paper","Orchid"},SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
+        var theme=new ComboBox {ItemsSource=IsNote(id)?new[]{"Общее","Midnight","Paper","Orchid",Lemon,Mint,Rose}:new[]{"Общее","Midnight","Paper","Orchid"},SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var inherit=Option(box,"Общий масштаб",pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
         var options=new List<CheckBox>();
