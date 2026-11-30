@@ -4,8 +4,10 @@ $fx = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadata" -Directory | Where-Object Name -Match '^10\.' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (!$sdk) { throw 'Install Windows 10 or 11 SDK to compile.' }
 $refs = @('System.Xaml.dll','System.dll','System.Core.dll','System.Web.Extensions.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Net.Http.dll','System.Runtime.WindowsRuntime.dll','WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/WindowsBase.dll','Facades/System.Runtime.dll','Facades/System.Threading.Tasks.dll','Facades/System.Runtime.InteropServices.WindowsRuntime.dll') | ForEach-Object { if ($_ -like "Facades/*") { "/r:${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/$_" } else { "/r:$fx/$_" } }
-& "$fx/csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /out:DeskLayers.exe @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs
+$buildOutput = if ($env:DESKLAYERS_BUILD_OUTPUT) { $env:DESKLAYERS_BUILD_OUTPUT } else { "DeskLayers.exe" }
+& "$fx/csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs
 if ($LASTEXITCODE) { throw 'Build failed' }
+
 
 
 

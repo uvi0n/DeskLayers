@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -45,18 +45,18 @@ public partial class Desk {
             var stack=new StackPanel();
             var color=new[]{"#94CFDD","#BBA9E6","#EDBD86","#96CAB3","#D9A5BC","#A8BBD5","#D4CA90"}[i];
             stack.Children.Add(Label(glyphs[i],28,ColorBrush(color)));stack.Children.Add(Label(names[i],18,white));
-            switches[id]=ActionButton("",delegate { Toggle(id); });stack.Children.Add(switches[id]);Sync(id);
+            switches[id]=ActionButton("",delegate { Toggle(id); });stack.Children.Add(switches[id]); stack.Children.Add(ActionButton("Настроить",delegate { EditWidget(id); }));Sync(id);
             cards.Children.Add(new Border {Child=stack,Width=185,Padding=new Thickness(14),CornerRadius=new CornerRadius(14),Background=ColorBrush("#202A3A"),Margin=new Thickness(0,0,10,10)});
         }
         ApplyTheme(); minute.Tick+=delegate { Tick(); };
-        tray.Icon=System.Drawing.SystemIcons.Application; tray.Text="DeskLayers"; tray.Visible=true;
+        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text="DeskLayers"; tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();menu.Items.Add("Библиотека",null,delegate { OpenLibrary(); });menu.Items.Add("Выход",null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
             foreach(var id in ids) if(p.Layout[id].Visible) tiles[id].Show();
             if(!background) OpenLibrary();
-            Tick(); await Connect();
+            Tick(); ConfigureUpdates(); await Connect();
         }));
     }
     void Quit(){quitting=true;Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
@@ -65,7 +65,7 @@ public partial class Desk {
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
         if(pos.Visible) tiles[id].Show(); else tiles[id].Hide();
-        Sync(id);Save();Tick();
+        Sync(id);Save();Tick();UpdatePlayer();
     }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {
@@ -75,7 +75,7 @@ public partial class Desk {
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         if(id=="music") {
             var row=new DockPanel();stack.Children.Add(row);cover=new Image {Width=60,Height=60,Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,12,0)};row.Children.Add(cover);
-            var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};row.Children.Add(info);title=Metric(info,20);artist=Metric(info,13);ShowTrack();
+            var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};row.Children.Add(info);title=Metric(info,20);artist=Metric(info,13);BuildPlayer(stack);ShowTrack();
         } else if(id=="clock"){clock=Metric(stack,42);date=Metric(stack,14);}
         else if(id=="weather"){weather=Metric(stack,16);}
         else if(id=="calendar"){calendar=Metric(stack,28);}
@@ -89,12 +89,12 @@ public partial class Desk {
         tiles[id]=w;
     }
     void ApplyTheme(){
-        bool paper=p.Theme=="Paper",plum=p.Theme=="Orchid";
+        foreach(var entry in tiles){ var pos=p.Layout[entry.Key]; var theme=pos.Theme??p.Theme; bool paper=theme=="Paper",plum=theme=="Orchid";
         string[] backgrounds=paper?new[]{"#F3E6CF","#EEEADF"}:plum?new[]{"#513551","#2F263E"}:new[]{"#263B53","#172333"};
         var ink=paper?ColorBrush("#262B29"):white;
-        foreach(var w in tiles.Values){var b=(Border)w.Content;b.Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(backgrounds[0]),(Color)ColorConverter.ConvertFromString(backgrounds[1]),25);b.LayoutTransform=new ScaleTransform(p.Scale,p.Scale);}
-        foreach(var t in new[]{clock,weather,year,disk,calendar,week,title})t.Foreground=ink;
-        var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper?"#53663F":plum?"#E5B4DC":"#A0DCDD");artist.Foreground=date.Foreground=accent;
+        var b=(Border)entry.Value.Content;b.Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(backgrounds[0]),(Color)ColorConverter.ConvertFromString(backgrounds[1]),25);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
+        foreach(var t in Texts(b))t.Foreground=ink;
+        var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper?"#53663F":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){artist.Foreground=playerName.Foreground=elapsed.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
     }
     void UpdateExtras(){
         var d=DateTime.Today;
@@ -103,6 +103,7 @@ public partial class Desk {
         if(p.Layout["disk"].Visible){try{var drive=new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));disk.Text=drive.Name+"   "+(drive.AvailableFreeSpace/(1024L*1024*1024))+" ГиБ свободно";}catch(IOException){disk.Text="Диск недоступен";}}
     }
     [STAThread] public static void Main(string[] args){
+        if(InstallUpdate(args)) return;
         bool first;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\DeskLayers.Library.Open",out first)){
             if(!first){signal.Set();return;}
