@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -20,7 +20,6 @@ public partial class Desk {
         Symbol(previous,"Предыдущий трек","M1,1 H4 V15 H1 Z M15,1 L5,8 L15,15 Z",false);
         Symbol(toggle,playing?"Пауза":"Воспроизвести",playing?"M2,1 H6 V15 H2 Z M10,1 H14 V15 H10 Z":"M3,1 L15,8 L3,15 Z",true);
         Symbol(next,"Следующий трек","M12,1 H15 V15 H12 Z M1,1 L11,8 L1,15 Z",false);
-        Symbol(stop,"Остановить","M3,3 H13 V13 H3 Z",false);
     }
     Grid timeline;
     ProgressBar track;

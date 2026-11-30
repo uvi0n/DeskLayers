@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,7 +13,7 @@ using Windows.Media.Control;
 public partial class Desk {
     TextBlock playerName,elapsed;
     StackPanel transport,volume;
-    Button previous,toggle,stop,next;
+    Button previous,toggle,next;
     readonly DispatcherTimer progress=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
     TimeSpan position,duration;
     DateTimeOffset sampled;
@@ -62,11 +62,11 @@ public partial class Desk {
         playerName=Metric(stack,11); BuildTimeline(stack);
         transport=new StackPanel {Orientation=Orientation.Horizontal};stack.Children.Add(transport);
         previous=ActionButton("◀◀",delegate {Command(0);});toggle=ActionButton("▶",delegate {Command(1);});
-        stop=ActionButton("■",delegate {Command(2);});next=ActionButton("▶▶",delegate {Command(3);});
+        next=ActionButton("▶▶",delegate {Command(3);});
         Glyph(previous,"Предыдущий трек","M2,2 L2,14 M14,2 L4,8 14,14 Z");Glyph(toggle,"Воспроизвести",playShape);
-        Glyph(stop,"Остановить","M2,2 L14,2 14,14 2,14 Z");Glyph(next,"Следующий трек","M14,2 L14,14 M2,2 L12,8 2,14 Z");
+        Glyph(next,"Следующий трек","M14,2 L14,14 M2,2 L12,8 2,14 Z");
         toggle.Background=ColorBrush("#396C67");
-        transport.HorizontalAlignment=HorizontalAlignment.Center;TransportIcons();foreach(var b in new[]{previous,toggle,next,stop})transport.Children.Add(b);
+        transport.HorizontalAlignment=HorizontalAlignment.Center;TransportIcons();foreach(var b in new[]{previous,toggle,next})transport.Children.Add(b);
         volume=new StackPanel {Orientation=Orientation.Horizontal,ToolTip="Громкость плеера"};stack.Children.Add(volume);
         var less=ActionButton("",delegate {VolumeStep(-.05f);});var more=ActionButton("",delegate {VolumeStep(.05f);});
         Glyph(less,"Тише","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L16,8");
@@ -80,7 +80,6 @@ public partial class Desk {
             bool ok;
             if(action==0)ok=await s.TrySkipPreviousAsync();
             else if(action==3)ok=await s.TrySkipNextAsync();
-            else if(action==2)ok=await s.TryStopAsync();
             else if(playing)ok=await s.TryPauseAsync();
             else ok=await s.TryPlayAsync();
             if(!ok) UpdatePlayer();
@@ -93,13 +92,13 @@ public partial class Desk {
         progress.Stop();var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
-        previous.IsEnabled=toggle.IsEnabled=stop.IsEnabled=next.IsEnabled=false;
+        previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
         canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
         if(session==null)return;
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             TransportIcons();canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
-            previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;stop.IsEnabled=c.IsStopEnabled;
+            previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
             var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
