@@ -254,6 +254,16 @@ public partial class Desk {
             if(music.Visible)StudioTestClick(musicDrawer,"Сохранить");else StudioTestClick(musicDrawer,"Добавить на рабочий стол");
             CheckStudio(TransportStyle(music)=="square"&&TransportStyle(json.Deserialize<Placement>(json.Serialize(music)))=="square","Transport style survives save and serialization");
             CheckStudio(ReferenceEquals(d.toggle.Template,transportSkins[1])&&StudioTestChildren(musicDrawer).OfType<Button>().Count(b=>ReferenceEquals(b.Template,transportSkins[1]))>=3,"Widget and preview share the selected button template");
+            var buttonColorRole=StudioTestChildren(musicDrawer).OfType<ComboBox>().Single(b=>b.Name=="TransportColorRole");
+            var buttonColorHex=StudioTestChildren(musicDrawer).OfType<TextBox>().Single(b=>b.Name=="TransportColorHex");
+            buttonColorRole.SelectedIndex=0;buttonColorHex.Text="#095BC9";
+            buttonColorRole.SelectedIndex=1;buttonColorHex.Text="#CCBB22";
+            buttonColorRole.SelectedIndex=2;buttonColorHex.Text="#F03288";
+            buttonColorRole.SelectedIndex=3;buttonColorHex.Text="#283F58";
+            StudioTestClick(musicDrawer,"Сохранить");
+            Func<Button,Color> transportInk=b=>((SolidColorBrush)((System.Windows.Shapes.Path)b.Content).Fill).Color;
+            CheckStudio(transportInk(d.previous)==ColorBrush("#095BC9").Color&&transportInk(d.toggle)==ColorBrush("#CCBB22").Color&&
+                transportInk(d.next)==ColorBrush("#F03288").Color&&((SolidColorBrush)d.toggle.Background).Color==ColorBrush("#283F58").Color,"All transport color roles apply independently");
             var volumePlacement=StudioTestChildren(musicDrawer).OfType<ComboBox>().Single(b=>b.Name=="VolumeAlignmentSelector");
             CheckStudio(Equals(volumePlacement.SelectedValue,"right"),"Volume defaults to right");
             volumePlacement.SelectedValue="left";measure();
@@ -273,6 +283,8 @@ public partial class Desk {
             CheckStudio(ReadTimedLyrics("[00:99]invalid").Length==0&&TimedIndex(synced,20)==3&&synced[3].Text=="","Invalid timestamp and blank line");
             CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
             d.CheckLyricPresentation();
+            d.CheckMusicCoverRadius();
+            d.CheckMusicLayoutPresets();
             log.Add("PASS lyric parser, seeking, styles, two colors and karaoke preview");
             log.Add("PASS adaptive wallpaper, album light and brightness controls");
             log.Add("PASS inspector, blurred wallpaper glass and add widget");
@@ -314,7 +326,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.13","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.14","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

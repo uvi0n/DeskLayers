@@ -11,20 +11,18 @@ public partial class Desk {
         var ink=WidgetBrush(draft,"text",ThemeWidgetInk(draft));var accent=ThemeWidgetAccent(draft);
         var body=new StackPanel{Width=IsMedia(id)?300:255};
         if(id=="music"){
-            var line=new DockPanel();body.Children.Add(line);
-            if(draft.Art){
-                if(art!=null)line.Children.Add(new Image{Source=art,Width=62,Height=62,Margin=new Thickness(0,0,10,0)});
-                else{var glyph=StudioTitle("♫",23);glyph.HorizontalAlignment=HorizontalAlignment.Center;glyph.VerticalAlignment=VerticalAlignment.Center;
-                    line.Children.Add(new Border{Width=62,Height=62,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,10,0),Background=ColorBrush("#303C46"),Child=glyph});}
-            }
-            var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};line.Children.Add(details);
-            if(draft.Title)details.Children.Add(Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true));if(draft.Artist)details.Children.Add(Label(art==null?L("Исполнитель","Artist"):performer,14,WidgetBrush(draft,"artist",accent)));
+            string playLayout=MusicLayoutKey(draft);
+            var details=new StackPanel();
+            var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(titlePreview);
+            if(draft.Artist)details.Children.Add(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)));
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
-            if(draft.Player)body.Children.Add(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)));if(draft.TrackBar)body.Children.Add(new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=4,Foreground=timelineInk,Margin=new Thickness(0,8,0,5)});
-            if(draft.Time)body.Children.Add(Label("0:57                                   2:30",11,timelineInk));
-            if(draft.Controls)body.Children.Add(TransportPreview(TransportStyle(draft),transportInk));
-            if(draft.Volume)body.Children.Add(SpotifyVolumePreview(transportInk,draft));
-            if(draft.StudioLyrics)body.Children.Add(LyricPreview(draft,ink,accent));
+            var coverPreview=draft.Art?DraftCover(draft,MusicCoverSize(playLayout),0):null;
+            PlaceMusicParts(body,playLayout,coverPreview,details,
+                draft.Player?Label("Spotify",11,WidgetBrush(draft,"player-name",accent)):null,
+                MusicTimelinePreview(draft,timelineInk),
+                draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null,
+                draft.Volume?SpotifyVolumePreview(transportInk,draft):null,
+                draft.StudioLyrics?LyricPreview(draft,ink,accent):null);
         }else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)));

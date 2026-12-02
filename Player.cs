@@ -68,6 +68,7 @@ public partial class Desk {
         var opacity=new Slider{Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(opacity);
         box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
+        if(id=="music"){AddMusicLayoutOptions(box,draft,()=>redraw());AddMusicCoverOptions(box,draft,()=>redraw());}
         var inherit=Option(box,L("Масштаб по умолчанию","Use default scale"),pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
         ThemeCards(box,theme); var locked=Option(box,L("Закрепить положение","Lock position"),pos.Locked);

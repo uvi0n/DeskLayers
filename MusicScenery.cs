@@ -92,6 +92,82 @@ public partial class Desk {
         }
         if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined??StudioNeutral;
     }
+    Image roundnessCover;
+    static double MusicCoverRoundPercent(Placement pos){
+        var value=pos==null||pos.Look==null?-1:pos.Look.MusicCoverRound;
+        return Double.IsNaN(value)||Double.IsInfinity(value)?-1:Bound(value,-1,100);
+    }
+    static void ClipMusicCover(Image picture,double percent){
+        if(picture==null)return;
+        if(percent<=0){picture.Clip=null;return;}
+        double width=picture.ActualWidth>0?picture.ActualWidth:picture.Width;
+        double height=picture.ActualHeight>0?picture.ActualHeight:picture.Height;
+        if(!(width>0&&height>0)||Double.IsInfinity(width)||Double.IsInfinity(height))return;
+        double radius=Math.Min(width,height)*percent/200;
+        var previous=picture.Clip as RectangleGeometry;
+        var rect=new Rect(0,0,width,height);
+        if(previous!=null&&previous.Rect==rect&&previous.RadiusX==radius&&previous.RadiusY==radius)return;
+        var geometry=new RectangleGeometry(rect,radius,radius);geometry.Freeze();picture.Clip=geometry;
+    }
+    void ApplyMusicCoverLook(Placement pos){
+        if(cover==null)return;
+        if(!ReferenceEquals(cover,roundnessCover)){
+            roundnessCover=cover;
+            cover.SizeChanged+=(sender,args)=>ClipMusicCover((Image)sender,MusicCoverRoundPercent(p.Layout["music"]));
+        }
+        ClipMusicCover(cover,MusicCoverRoundPercent(pos));
+    }
+    FrameworkElement DraftCover(Placement draft,double size,double rightMargin){
+        var percent=MusicCoverRoundPercent(draft);
+        var margin=new Thickness(0,0,rightMargin,0);
+        if(art!=null){
+            var picture=new Image{Source=art,Width=size,Height=size,Margin=margin,Stretch=Stretch.UniformToFill};
+            ClipMusicCover(picture,percent);
+            picture.SizeChanged+=(sender,args)=>ClipMusicCover(picture,percent);
+            return picture;
+        }
+        var glyph=StudioTitle("♫",23);
+        glyph.HorizontalAlignment=HorizontalAlignment.Center;glyph.VerticalAlignment=VerticalAlignment.Center;
+        return new Border{Width=size,Height=size,CornerRadius=new CornerRadius(percent<0?Math.Min(10,size/2):size*percent/200),
+            Margin=margin,Background=ColorBrush("#303C46"),Child=glyph};
+    }
+    void AddMusicCoverOptions(StackPanel box,Placement draft,Action redraw){
+        if(draft.Look==null)draft.Look=new WidgetLook();
+        var caption=Label("",13,StudioMuted);caption.Margin=new Thickness(0,8,0,1);box.Children.Add(caption);
+        var slider=new Slider{Name="MusicCoverRoundness",Minimum=0,Maximum=100,Value=Math.Max(0,MusicCoverRoundPercent(draft)),
+            TickFrequency=1,IsSnapToTickEnabled=true,SmallChange=1,LargeChange=10};
+        System.Windows.Automation.AutomationProperties.SetName(slider,L("Скругление обложки","Cover corners"));
+        box.Children.Add(slider);
+        Action label=()=>caption.Text=L("Скругление обложки · ","Cover corners · ")+Math.Round(slider.Value)+"%";
+        Action changed=()=>{draft.Look.MusicCoverRound=slider.Value;label();redraw();};
+        slider.ValueChanged+=(sender,args)=>changed();label();
+        var presets=new WrapPanel{Margin=new Thickness(0,1,0,7)};
+        var square=StudioButton(L("Квадрат","Square"),()=>{if(slider.Value==0)changed();else slider.Value=0;});
+        var round=StudioButton(L("Круг","Circle"),()=>{if(slider.Value==100)changed();else slider.Value=100;});
+        presets.Children.Add(square);presets.Children.Add(round);box.Children.Add(presets);
+    }
+    void CheckMusicCoverRadius(){
+        var fixture=new Placement();
+        CheckStudio(MusicCoverRoundPercent(fixture)==-1,"Old profiles keep their original art shape");
+        var picture=new Image{Width=60,Height=60};
+        ClipMusicCover(picture,0);CheckStudio(picture.Clip==null,"Square cover has no clip");
+        ClipMusicCover(picture,100);var clipped=(RectangleGeometry)picture.Clip;
+        CheckStudio(clipped.RadiusX==30&&clipped.RadiusY==30&&!clipped.FillContains(new Point(2,2))&&clipped.FillContains(new Point(30,30)),"Circle clips actual artwork");
+        picture.Width=100;picture.Height=100;ClipMusicCover(picture,36);
+        CheckStudio(((RectangleGeometry)picture.Clip).RadiusX==18,"Radius scales with artwork size");
+        fixture.Look.MusicCoverRound=61;
+        var oldArt=art;
+        try{
+            art=null;
+            var preview=(Border)DraftCover(fixture,50,8);
+            CheckStudio(preview.CornerRadius.TopLeft==50*61.0/200,"Fallback uses preview roundness");
+            art=BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{32,64,96,255},4);
+            var artPreview=(Image)DraftCover(fixture,62,8);
+            CheckStudio(ReferenceEquals(art,artPreview.Source)&&((RectangleGeometry)artPreview.Clip).RadiusX==62*61.0/200,"Actual preview artwork is clipped");
+        }finally{art=oldArt;}
+        var restored=json.Deserialize<Placement>(json.Serialize(fixture.Draft()));
+        CheckStudio(MusicCoverRoundPercent(restored)==61,"Artwork roundness persists");
+    }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
         box.Children.Add(StudioTitle(L("Подсветка плеера","Player glow"),16));
         box.Children.Add(Label(L("Свет в цвет обложки. На сплошном и прозрачном фоне подсветка отключена.","Match the album art. Glow is off on solid and transparent backgrounds."),12,StudioMuted));
