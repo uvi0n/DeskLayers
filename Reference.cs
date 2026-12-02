@@ -23,15 +23,11 @@ public partial class Desk {
     static void PlaceArt(Canvas c,FrameworkElement v,double x,double y){Canvas.SetLeft(v,x);Canvas.SetTop(v,y);c.Children.Add(v);}
     static TextBlock Caption(string s,double size,Brush ink,bool bold){var t=Label(s,size,ink);t.Margin=new Thickness(0);if(bold)t.FontWeight=FontWeights.SemiBold;return t;}
     FrameworkElement CardArt(string id,string name,string glyph){
+        if(id=="music")return MusicExample();
         bool large=id=="music"||id=="media";double height=large?232:191;
         var c=new Canvas{Width=616,Height=height,ClipToBounds=true,Background=new LinearGradientBrush(Color.FromRgb(32,34,38),Color.FromRgb(26,28,31),45)};
         if(IsMedia(id)){PlaceArt(c,new Image{Source=Sample("Mountain"),Width=616,Height=height,Stretch=Stretch.UniformToFill},0,0);PlaceArt(c,new Border{Width=42,Height=42,CornerRadius=new CornerRadius(21),Background=ColorBrush("#CF15181C"),Child=new TextBlock{Text="+",FontSize=30,Foreground=white,HorizontalAlignment=HorizontalAlignment.Center}},560,height-54);}
-        else if(id=="music"){
-            PlaceArt(c,new Image{Source=Sample("Album"),Width=167,Height=167,Stretch=Stretch.UniformToFill},24,47);
-            PlaceArt(c,Caption("Нежный шум",22,white,true),214,52);PlaceArt(c,Caption("Северный ветер",17,pale,false),214,82);
-            PlaceArt(c,new Border{Width=375,Height=5,CornerRadius=new CornerRadius(3),Background=ColorBrush("#4C4E53")},214,119);PlaceArt(c,new Border{Width=144,Height=5,CornerRadius=new CornerRadius(3),Background=ColorBrush("#83F4AB")},214,119);PlaceArt(c,new Ellipse{Width=12,Height=12,Fill=white},350,115);PlaceArt(c,Caption("1:37 / 3:56",15,pale,false),515,128);
-            PlaceArt(c,Caption("⤨      ◀",23,white,false),238,161);PlaceArt(c,new Border{Width=52,Height=52,CornerRadius=new CornerRadius(26),Background=white,Child=new TextBlock{Text="Ⅱ",Foreground=Brushes.Black,FontWeight=FontWeights.Bold,FontSize=26,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}},375,151);PlaceArt(c,Caption("▶      ⟳",23,white,false),459,161);
-        }else if(IsNote(id)){PlaceArt(c,new Image{Source=Sample("Memo"),Width=492,Height=141,Stretch=Stretch.Uniform,RenderTransform=new RotateTransform(-1)},67,46);}
+        else if(IsNote(id)){PlaceArt(c,new Image{Source=Sample("Memo"),Width=492,Height=141,Stretch=Stretch.Uniform,RenderTransform=new RotateTransform(-1)},67,46);}
         else if(id=="clock"){var t=Caption(DateTime.Now.ToString("HH:mm"),117,white,true);t.Width=616;t.TextAlignment=TextAlignment.Center;PlaceArt(c,t,0,27);}
         else{var preview=Preview(id,130);preview.Width=616;PlaceArt(c,preview,0,46);}
         PlaceArt(c,Caption(IconFor(id)+"   "+name,21,white,true),20,7);

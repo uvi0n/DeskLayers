@@ -41,11 +41,8 @@ public partial class Desk {
             Action refresh=delegate{img.Source=Sample("Alpine");string path=p.Layout[id].MediaPath;if(File.Exists(path) && !Video(path))try{img.Source=Still(path,600);}catch(Exception){}};
             body.Loaded+=(s,e)=>refresh();return body;
         }
-        if(id=="music"){
-            var line=new DockPanel{Margin=new Thickness(10),VerticalAlignment=VerticalAlignment.Center};
-            line.Children.Add(new Image{Source=art??Sample("Sleeve"),Width=72,Height=78,Stretch=Stretch.UniformToFill,Margin=new Thickness(0,0,14,0)});
-            var details=new StackPanel();details.Children.Add(Label(session==null?"Нежный шум":status,18,white));details.Children.Add(Label(session==null?"Северный ветер":performer,13,pale));details.Children.Add(new Border{Height=3,Background=ColorBrush("#81E8AF"),Margin=new Thickness(0,12,0,6)});details.Children.Add(Label("◀     ●     ▶",15,white));line.Children.Add(details);body.Children.Add(line);
-        }else if(IsNote(id)){
+        if(id=="music")return MusicExample();
+        else if(IsNote(id)){
             var note=new StackPanel{Margin=new Thickness(18,9,10,9)};note.Children.Add(Label("На сегодня",21,Brushes.Black));note.Children.Add(Label("□   Завершить макет",15,Brushes.Black));note.Children.Add(Label("□   Собрать плейлист",15,Brushes.Black));body.Children.Add(new Border{Background=ColorBrush("#FFE58C"),CornerRadius=new CornerRadius(3),Child=note,Margin=new Thickness(22,6,22,6)});
         }else{
             string caption=id=="clock"?DateTime.Now.ToString("HH:mm"):id=="calendar"?DateTime.Today.ToString("dd MMMM"):id=="weather"?(String.IsNullOrEmpty(p.Forecast)?"☁   12 °C":p.Forecast):DisplayName(id);
