@@ -61,6 +61,38 @@ public partial class Desk {
             CheckStudio(!WidgetPart(untouched,"weekday")&&d.clockDay.Visibility==Visibility.Collapsed&&WidgetPart(untouched,"date")&&WidgetColor(untouched,"text")=="#FAB014"&&untouched.Look.Font=="Consolas","Clock toggles and palette persisted");
             StudioTestOutside((Grid)appearance);
             CheckStudio(VisualParts("weather").Length==4&&VisualParts("calendar").Length==3&&VisualParts("sketchnote").Length==4&&VisualParts("media").Length==3,"Widget-specific elements exist");
+            foreach(var key in ids){
+                var test=d.p.Layout[key].Draft();test.Material="Прозрачный";test.Look.Colors["text"]="#AB2414";test.Look.Font="Consolas";
+                var preview=d.DraftPreview(key,test,true,true,true) as Border;
+                CheckStudio(preview!=null&&((SolidColorBrush)preview.Background).Color.A==0,"Transparent preview: "+key);
+                CheckStudio(System.Windows.Documents.TextElement.GetFontFamily(preview.Child).Source=="Consolas","Preview font: "+key);
+                var solidDraft=test.Draft();solidDraft.Material="Сплошной цвет";solidDraft.MaterialOpacity=1;solidDraft.Look.Colors["background"]="#AABBCC";
+                var solidPreview=(Border)d.DraftPreview(key,solidDraft,true,true,true);
+                CheckStudio(solidPreview.Background is SolidColorBrush&&((SolidColorBrush)solidPreview.Background).Color==ColorBrush("#AABBCC").Color,"Solid preview: "+key);
+            }
+            var mediaLook=d.p.Layout["media"].Draft();mediaLook.Look.Parts["media-content"]=false;
+            var narrow=d.MediaSurface("media",300,mediaLook);
+            narrow.Measure(new Size(142,140));narrow.Arrange(new Rect(0,0,142,140));
+            CheckStudio(narrow.ActualWidth<=142&&StudioTestChildren(narrow).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"&&x.Visibility==Visibility.Visible),"Narrow media and independent empty state");
+            var volumePreview=(DockPanel)SpotifyVolumePreview(Brushes.White);var compact=StudioTestChildren(volumePreview).OfType<Slider>().Single();
+            CheckStudio(compact.Width==CompactVolumeWidth&&compact.Width<100&&volumePreview.HorizontalAlignment==HorizontalAlignment.Right,"Compact (Spotify-style) volume");
+            var noteHost=new StackPanel();Directory.CreateDirectory(fakeNotes);File.WriteAllText(Path.Combine(fakeNotes,"sketchnote.txt"),"Старая заметка");
+            var note=new NoteSurface(fakeNotes,"sketchnote",noteHost);
+            var rich=StudioTestChildren(noteHost).OfType<RichTextBox>().Single();
+            var inkCanvas=StudioTestChildren(noteHost).OfType<InkCanvas>().Single();
+            CheckStudio(new System.Windows.Documents.TextRange(rich.Document.ContentStart,rich.Document.ContentEnd).Text.Contains("Старая заметка"),"Legacy sketch text loaded");
+            rich.Selection.Select(rich.Document.ContentStart,rich.Document.ContentEnd);
+            rich.Selection.ApplyPropertyValue(System.Windows.Documents.TextElement.FontWeightProperty,FontWeights.Bold);
+            note.Flush();
+            var reopenedHost=new StackPanel();var reopened=new NoteSurface(fakeNotes,"sketchnote",reopenedHost);
+            var reopenedText=StudioTestChildren(reopenedHost).OfType<RichTextBox>().Single();
+            var persistedRun=StudioTestChildren(reopenedText.Document).OfType<System.Windows.Documents.Run>().Single(r=>r.Text.Contains("Старая заметка"));
+            CheckStudio(persistedRun.FontWeight==FontWeights.Bold&&File.Exists(Path.Combine(fakeNotes,"sketchnote.txt")),"Formatted sketch persists without deleting legacy source");
+            StudioTestClick(noteHost,"Перо");CheckStudio(inkCanvas.EditingMode==InkCanvasEditingMode.Ink&&rich.IsReadOnly,"Pen mode");
+            StudioTestClick(noteHost,"Ластик");CheckStudio(inkCanvas.EditingMode==InkCanvasEditingMode.EraseByStroke,"Eraser mode");
+            StudioTestClick(noteHost,"Текст");CheckStudio(!rich.IsReadOnly&&!inkCanvas.IsHitTestVisible,"Back to text mode");
+            CheckStudio(d.ResizeMode==ResizeMode.CanResize,"No visible shell resize grip");
+            log.Add("PASS all 8 widget preview materials and fonts, responsive media, compact volume, and legacy sketch formatting");
             var parsed=json.Deserialize<Placement>(json.Serialize(untouched));CheckStudio(!WidgetPart(parsed,"weekday")&&parsed.Look.Font=="Consolas","Widget styling round-trip");
             CheckStudio(Math.Abs(VolumeDelta(40,70)-.3)<.001&&VolumeDelta(50,150)==.5&&d.volumeSlider.Maximum==100,"Spotify volume control and delta");
             var solid=d.p.Layout["clock"].Draft();solid.Material="Сплошной цвет";solid.MaterialOpacity=1;solid.Look.Colors["background"]="#C01234";
@@ -138,6 +170,21 @@ public partial class Desk {
             var record=json.Deserialize<Profile>(json.Serialize(d.p));CheckStudio(record.StudioBlocks[widget][0].Content=="Время"&&record.LayoutPresets["Фокус"]["weather"].X==250,"Profile roundtrip");
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
+            var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.4","Installed version in settings");
+            var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
+            CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
+            var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
+            foreach(var v in appPalettes){
+                var selected=themeCards.Single(b=>Equals(b.Tag,v.Id));selected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                StudioTestClick(settings,"Сохранить");measure();
+                CheckStudio(d.p.Theme==v.Id&&StudioBase.Color==ColorBrush(v.Base).Color&&d.WidgetTheme(d.p.Layout["clock"])==v.Id&&d.WidgetTheme(explicitStyle)=="Glacier","Shell theme and inheritance: "+v.Id);
+                CheckStudio(WidgetColor(d.p.Layout["clock"],"text")==previousClockText,"Theme switch preserves explicit color");
+                if(v.Id=="Paper"||v.Id=="Orchid")capture("12-theme-"+v.Id);
+            }
+            themeCards.Single(b=>Equals(b.Tag,"Midnight")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));StudioTestClick(settings,"Сохранить");
+            explicitStyle.Theme=null;d.ApplyTheme();
+            log.Add("PASS settings version, all seven app themes and inherited/independent widget appearance");
             var expanded=StudioTestChildren(settings).OfType<Expander>().Single(x=>Equals(x.Header,"Свой цвет"));expanded.IsExpanded=true;measure();
             var colorSample=StudioTestChildren(settings).OfType<Button>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="Увеличить образец цвета");
             CheckStudio(colorSample.MinHeight==70,"Default color sample size");colorSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

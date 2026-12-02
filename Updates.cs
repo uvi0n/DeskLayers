@@ -7,14 +7,15 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("0.10.3.0")]
-[assembly: AssemblyFileVersion("0.10.3.0")]
+[assembly: AssemblyVersion("0.10.4.0")]
+[assembly: AssemblyFileVersion("0.10.4.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";
     class ReleaseInfo { public string version {get;set;} public string sha256 {get;set;} }
     readonly DispatcherTimer updateTimer=new DispatcherTimer {Interval=TimeSpan.FromHours(12)};
     bool checking,startedUpdates;
+    static string InstalledVersion {get{return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}}
     static string OwnPath {get{return Assembly.GetExecutingAssembly().Location;}}
     static string Hash(byte[] data){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");}
     void ConfigureUpdates(){

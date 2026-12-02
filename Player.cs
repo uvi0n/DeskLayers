@@ -35,12 +35,12 @@ public partial class Desk {
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
-        box.Children.Add(Label("Оформление",18,Brushes.Black));
+        box.Children.Add(Label("Оформление",18,StudioText));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
         box.Children.Add(Label("Фон",14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
-        Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=Equals(chip.Tag,materials.SelectedItem)?ColorBrush("#34594D"):StudioPanel;};
+        Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=Equals(chip.Tag,materials.SelectedItem)?StudioSelected:StudioPanel;};
         foreach(string value in MaterialValues){string mode=value;var chip=StudioButton(value,()=>materials.SelectedItem=mode);chip.Tag=mode;modeRow.Children.Add(chip);}
         materials.SelectionChanged+=(s,e)=>recolor();recolor();
         var paintPanel=new StackPanel();
@@ -57,7 +57,7 @@ public partial class Desk {
         var opacity=new Slider{Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(opacity);
         box.Children.Add(Label("Скругление",13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
-        var inherit=Option(box,"Общий масштаб",pos.Scale<=0);
+        var inherit=Option(box,"Масштаб по умолчанию",pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
         ThemeCards(box,theme); var locked=Option(box,"Закрепить положение",pos.Locked);
         var grid=Option(box,"Сетка месяца",p.MonthGrid);var monday=Option(box,"Неделя с понедельника",p.Monday);var weekends=Option(box,"Выделять выходные",p.Weekends);
@@ -70,7 +70,7 @@ public partial class Desk {
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
             var effectPanel=new StackPanel{Tag="music-effects"};
-            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(effectPanel,draft,lyricEdit);box.Children.Add(effectPanel);
+            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(effectPanel,draft,lyricEdit,()=>redraw());box.Children.Add(effectPanel);
             var detail=new StackPanel();for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
             box.Children.Add(new Expander{Header="Поля и кнопки плеера",Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
         }
@@ -128,6 +128,7 @@ public partial class Desk {
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
         canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
+        UpdateVolumePolling(session!=null&&!studioFocus&&pos.Visible&&pos.Volume);
         if(session==null){PaintVolume(null);RefreshMusicScenery();RenderStudioLyrics(0);return;}
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;

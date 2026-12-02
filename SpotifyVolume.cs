@@ -6,14 +6,20 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 public partial class Desk {
+    const double CompactVolumeWidth=84;
     static readonly ControlTemplate SpotifySliderTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(
-        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Slider'><Grid Background='Transparent'>"+
-        "<Border Height='4' CornerRadius='2' Background='#596069' VerticalAlignment='Center'/>"+
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Slider'><Grid Name='rail' Background='Transparent'>"+
+        "<Border Margin='5,0' Height='3' CornerRadius='2' Background='{TemplateBinding Foreground}' Opacity='.28' VerticalAlignment='Center'/>"+
         "<Track Name='PART_Track' VerticalAlignment='Center' Height='16'><Track.DecreaseRepeatButton><RepeatButton Focusable='False' Command='Slider.DecreaseLarge'>"+
-        "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'/></ControlTemplate></RepeatButton.Template>"+
+        "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Margin='5,0,0,0' Height='3' CornerRadius='2' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'/></ControlTemplate></RepeatButton.Template>"+
         "</RepeatButton></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Focusable='False' Command='Slider.IncreaseLarge'>"+
         "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>"+
-        "<Track.Thumb><Thumb Width='10' Height='16'><Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Width='10' Height='10' Fill='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate>");
+        "<Track.Thumb><Thumb Width='10' Height='16'><Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Width='10' Height='10' Fill='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'><Ellipse.Style><Style TargetType='Ellipse'><Setter Property='Opacity' Value='0'/><Style.Triggers>"+
+        "<DataTrigger Binding='{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}' Value='True'><Setter Property='Opacity' Value='1'/></DataTrigger>"+
+        "<DataTrigger Binding='{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=Slider}}' Value='True'><Setter Property='Opacity' Value='1'/></DataTrigger>"+
+        "<DataTrigger Binding='{Binding IsDragging, RelativeSource={RelativeSource AncestorType=Thumb}}' Value='True'><Setter Property='Opacity' Value='1'/></DataTrigger>"+
+        "</Style.Triggers></Style></Ellipse.Style></Ellipse></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid>"+
+        "<ControlTemplate.Triggers><Trigger Property='IsEnabled' Value='False'><Setter TargetName='rail' Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     Slider volumeSlider;
     Button volumeToggle;
     bool updatingVolume,draggingVolume;
@@ -25,27 +31,30 @@ public partial class Desk {
     const string SpeakerOff="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,6 L16,11 M16,6 L11,11";
     static double VolumeDelta(int current,double target){return (Bound(target,0,100)-Bound(current,0,100))/100;}
     static Slider VolumeControl(double value,Brush ink){
-        var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=25,MinWidth=65,TickFrequency=1,SmallChange=2,LargeChange=10,
+        var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=22,Width=CompactVolumeWidth,TickFrequency=1,SmallChange=2,LargeChange=10,
             IsMoveToPointEnabled=true,IsSnapToTickEnabled=true,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft,
             Template=SpotifySliderTemplate,Foreground=ink,VerticalAlignment=VerticalAlignment.Center};
         System.Windows.Automation.AutomationProperties.SetName(slider,"Громкость приложения, %");
         return slider;
     }
     static FrameworkElement SpotifyVolumePreview(Brush ink){
-        var row=new DockPanel{Margin=new Thickness(0,5,0,0)};
+        var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};
         var glyph=new System.Windows.Shapes.Path{Data=Geometry.Parse(SpeakerOn),Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
-            Width=16,Height=15,Margin=new Thickness(0,0,9,0),VerticalAlignment=VerticalAlignment.Center};
+            Width=14,Height=14,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(glyph,Dock.Left);row.Children.Add(glyph);
         var slider=VolumeControl(32,ink);slider.IsHitTestVisible=false;slider.Focusable=false;row.Children.Add(slider);return row;
     }
+    readonly DispatcherTimer volumePoll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
+    void UpdateVolumePolling(bool enabled){if(IsDesignSelfTest)return;if(enabled){if(!volumePoll.IsEnabled)volumePoll.Start();}else volumePoll.Stop();}
     void BuildSpotifyVolume(StackPanel parent){
         volume=new StackPanel{ToolTip="Громкость текущего приложения"};parent.Children.Add(volume);
-        var row=new DockPanel{Margin=new Thickness(0,5,0,0)};volume.Children.Add(row);
+        var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};volume.Children.Add(row);
         volumeToggle=Flat("","Выключить или вернуть звук",MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
-        Glyph(volumeToggle,"Выключить или вернуть звук",SpeakerOn);volumeToggle.Width=30;volumeToggle.Height=26;
+        Glyph(volumeToggle,"Выключить или вернуть звук",SpeakerOn);volumeToggle.Width=25;volumeToggle.Height=23;
         DockPanel.SetDock(volumeToggle,Dock.Left);row.Children.Add(volumeToggle);
-        volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(4,0,0,0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
+        volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
         row.Children.Add(volumeSlider);
+        volumePoll.Tick+=(s,e)=>ReadVolumeControl();
         volumeCommit.Tick+=(s,e)=>{volumeCommit.Stop();if(!draggingVolume)StoreVolume(queuedVolumeSource,volumeSlider.Value);};
         volumeSlider.ValueChanged+=(s,e)=>{if(updatingVolume||session==null)return;queuedVolumeSource=session.SourceAppUserModelId;
             volumeSlider.ToolTip=Math.Round(volumeSlider.Value)+" %";if(!draggingVolume){volumeCommit.Stop();volumeCommit.Start();}};
@@ -59,7 +68,7 @@ public partial class Desk {
             volumeSlider.IsEnabled=volumeToggle.IsEnabled=value.HasValue;
             if(value.HasValue){volumeSlider.Value=value.Value;if(value.Value>0)lastAudibleVolume=value.Value;}
             Glyph(volumeToggle,value.GetValueOrDefault()>0?"Выключить звук":"Вернуть звук",value.GetValueOrDefault()>0?SpeakerOn:SpeakerOff);
-            volumeToggle.Width=30;volumeToggle.Height=26;
+            volumeToggle.Width=25;volumeToggle.Height=23;
             var path=volumeToggle.Content as System.Windows.Shapes.Path;if(path!=null)path.Stroke=volumeSlider.Foreground;
             volumeSlider.ToolTip=value.HasValue?value.Value+" %":"Нет аудиосессии";
         }finally{updatingVolume=false;}

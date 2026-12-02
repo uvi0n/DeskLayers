@@ -22,12 +22,12 @@ public partial class Desk {
     string DisplayName(string id){return p.Titles.ContainsKey(id)?p.Titles[id]:names[Array.IndexOf(ids,id)];}
     bool IsBuilder(string id){return id=="custom" || id.StartsWith("block-");}
     void Shell(){
-        WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.CanResizeWithGrip;
+        WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.CanResize;
         System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome{CaptionHeight=0,GlassFrameThickness=new Thickness(0),ResizeBorderThickness=new Thickness(5)});
         Content=stage;stage.Children.Add(home);home.Background=StudioBase;
         var rail=StudioNavigation();DockPanel.SetDock(rail,Dock.Left);home.Children.Add(rail);
         var main=new DockPanel{Margin=new Thickness(0,0,0,2)};home.Children.Add(main);
-        var header=Heading(Label("",14,white),false);header.Height=37;DockPanel.SetDock(header,Dock.Top);main.Children.Add(header);
+        var header=Heading(Label("",14,StudioText),false);header.Height=37;DockPanel.SetDock(header,Dock.Top);main.Children.Add(header);
         main.Children.Add(studioContent);studioContent.HorizontalContentAlignment=HorizontalAlignment.Stretch;studioContent.VerticalContentAlignment=VerticalAlignment.Stretch;
         galleryContent=StudioLibrary();SetStudioSection("Библиотека",galleryContent,false);
         Styles();if(IsDesignSelfTest)return;StartDesktopWatcher();var handle=new WindowInteropHelper(this).EnsureHandle();HwndSource.FromHwnd(handle).AddHook(HotMessage);
@@ -89,7 +89,6 @@ public partial class Desk {
         w.StateChanged+=(s,e)=>{if(p.StayDesktop && w.WindowState==WindowState.Minimized)Dispatcher.BeginInvoke(new Action(ScheduleDesktop));};
         w.IsVisibleChanged+=(s,e)=>{if(p.StayDesktop && !quitting)Dispatcher.BeginInvoke(new Action(SyncDesktop));};
     }
-    static Color ThemeColor(string theme){switch(theme){case "Paper":return Colors.BurlyWood;case "Orchid":return Colors.DarkOrchid;case "Pixel Arcade":return Colors.SeaGreen;case "Sorbet":return Colors.LightCoral;case "Vinyl":return Colors.DimGray;case "Glacier":return Colors.SteelBlue;case Lemon:return Colors.Goldenrod;case Mint:return Colors.MediumSeaGreen;case Rose:return Colors.PaleVioletRed;default:return Colors.DarkSlateBlue;}}
     void Overlay(Window token){
         var body=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel();
         var heading=new DockPanel();DockPanel.SetDock(heading,Dock.Top);panel.Children.Add(heading);
@@ -101,17 +100,48 @@ public partial class Desk {
         token.Closed+=(s,e)=>{stage.Children.Remove(shade);home.Effect=null;home.IsEnabled=true;};
     }
     void ThemeCards(Panel host,ComboBox combo){
-        combo.Visibility=Visibility.Collapsed;var row=new WrapPanel();host.Children.Insert(host.Children.IndexOf(combo)+1,row);
-        Action refresh=()=>{foreach(Button b in row.Children)b.Opacity=Equals(b.Tag,combo.SelectedItem)?1:.7;};
-        foreach(string variant in combo.Items){string name=variant;var b=ActionButton(name,()=>{combo.SelectedItem=name;refresh();});b.Tag=name;b.Background=new LinearGradientBrush(ThemeColor(name),Colors.MidnightBlue,30);row.Children.Add(b);}refresh();
+        combo.Visibility=Visibility.Collapsed;
+        var row=new WrapPanel{Margin=new Thickness(0,4,0,9)};host.Children.Insert(host.Children.IndexOf(combo)+1,row);
+        Action refresh=()=>{foreach(Button button in row.Children){bool selected=Equals(button.Tag,combo.SelectedItem);
+            button.Background=selected?StudioSelected:StudioPanel;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;}};
+        foreach(string variant in combo.Items){string name=variant;string display=name=="Общее"?"Как в приложении":IsSticky(name)?name:Palette(name).Name;
+            var button=StudioButton(display,()=>combo.SelectedItem=name);button.Tag=name;row.Children.Add(button);}
+        combo.SelectionChanged+=(s,e)=>refresh();refresh();
     }
     void AddWheel(Panel panel,TextBox hex){StudioColorPicker(panel,hex);}
     static Color WheelColor(double x,double y){double r=Math.Sqrt(x*x+y*y)/44;if(r>1)return Colors.Transparent;double h=(Math.Atan2(y,x)/Math.PI*3+6)%6;Func<double,byte> ch=n=>(byte)(255*(1-r*Math.Max(0,Math.Min(1,Math.Min((n+h)%6,4-(n+h)%6)))));return Color.FromRgb(ch(5),ch(3),ch(1));}
     StackPanel MonthPanel;string monthKey="";int monthOffset;
-    void RenderMonth(){if(MonthPanel==null||!p.Layout.ContainsKey("calendar"))return;var look=p.Layout["calendar"];var today=DateTime.Today;var month=new DateTime(today.Year,today.Month,1).AddMonths(monthOffset);string key=today.ToString("d")+monthOffset+p.MonthGrid+p.Monday+p.Weekends+WidgetPart(look,"month-nav")+WidgetPart(look,"weekdays");if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(!p.MonthGrid)return;
-        var bar=new DockPanel();bar.Visibility=ShowIf(WidgetPart(look,"month-nav"));MonthPanel.Children.Add(bar);var next=ActionButton("›",()=>{monthOffset++;RenderMonth();});DockPanel.SetDock(next,Dock.Right);bar.Children.Add(next);bar.Children.Add(ActionButton("‹",()=>{monthOffset--;RenderMonth();}));bar.Children.Add(Label(month.ToString("MMMM yyyy",widgetRussian),15,WidgetBrush(look,"month-nav",WidgetBrush(look,"accent",pale))));
-        var grid=new UniformGrid{Columns=7};MonthPanel.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(p.Monday?6:0))%7));for(int i=0;i<49;i++){if(i<7&&!WidgetPart(look,"weekdays"))continue;var d=start.AddDays(i<7?i:i-7);var t=Label(i<7?d.ToString("ddd",new CultureInfo("ru-RU")):d.Day.ToString(),13,white);t.TextAlignment=TextAlignment.Center;t.Opacity=i>=7 && d.Month!=month.Month?.45:1;t.Background=d==today && i>=7?Brushes.Teal:Brushes.Transparent;if(p.Weekends && (d.DayOfWeek==DayOfWeek.Sunday || d.DayOfWeek==DayOfWeek.Saturday))t.Foreground=Brushes.LightSalmon;t.Foreground=WidgetBrush(look,i<7?"weekdays":"days",WidgetBrush(look,i<7?"accent":"text",t.Foreground));grid.Children.Add(t);}}
-
+    void RenderMonth(){
+        if(MonthPanel==null||!p.Layout.ContainsKey("calendar"))return;
+        var look=p.Layout["calendar"];var today=DateTime.Today;
+        string key=today.ToString("d")+":"+monthOffset+":"+p.MonthGrid+":"+p.Monday+":"+p.Weekends;
+        if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(!p.MonthGrid)return;
+        MonthPanel.Children.Add(CalendarMonth(look,today,monthOffset,p.Monday,p.Weekends,delta=>{monthOffset=Math.Max(-1200,Math.Min(1200,monthOffset+delta));RenderMonth();}));
+    }
+    StackPanel CalendarMonth(Placement look,DateTime today,int offset,bool monday,bool weekends,Action<int> navigate){
+        var host=new StackPanel();var month=new DateTime(today.Year,today.Month,1).AddMonths(offset);
+        var ink=WidgetBrush(look,"text",ThemeWidgetInk(look));var accent=ThemeWidgetAccent(look);
+        if(WidgetPart(look,"month-nav")){
+            var bar=new DockPanel{Margin=new Thickness(0,2,0,4)};host.Children.Add(bar);
+            foreach(var d in new[]{-1,1}){
+                int delta=d;var b=NoteTool(d<0?"‹":"›",d<0?"Предыдущий месяц":"Следующий месяц",navigate==null?(Action)null:()=>navigate(delta));
+                b.Background=Brushes.Transparent;b.Foreground=ink;b.FontSize=21;DockPanel.SetDock(b,d<0?Dock.Left:Dock.Right);bar.Children.Add(b);
+            }
+            var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(caption);
+        }
+        var grid=new UniformGrid{Columns=7};host.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(monday?6:0))%7));
+        for(int i=0;i<49;i++){
+            bool heading=i<7;if(heading&&!WidgetPart(look,"weekdays"))continue;
+            var d=start.AddDays(heading?i:i-7);bool weekend=weekends&&(d.DayOfWeek==DayOfWeek.Sunday||d.DayOfWeek==DayOfWeek.Saturday);
+            bool light=WidgetTheme(look)=="Paper"||WidgetTheme(look)=="Sorbet";var tint=weekend?ColorBrush(light?"#973D49":"#FFAEAA"):heading?accent:ink;
+            var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,WidgetBrush(look,heading?"weekdays":"days",tint));t.TextAlignment=TextAlignment.Center;
+            t.Opacity=!heading&&d.Month!=month.Month?.56:1;
+            var cell=new Border{Margin=new Thickness(1,0,1,1),CornerRadius=new CornerRadius(5),Child=t};
+            if(!heading&&d==today){var shade=((SolidColorBrush)accent).Color;cell.Background=new SolidColorBrush(Color.FromArgb(52,shade.R,shade.G,shade.B));t.FontWeight=FontWeights.Bold;}
+            grid.Children.Add(cell);
+        }
+        return host;
+    }
 
     void BuildSpecial(string id,StackPanel stack){
         if(IsBuilder(id)){blockPanels[id]=stack;return;}

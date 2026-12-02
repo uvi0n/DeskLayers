@@ -1,0 +1,74 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+public partial class Desk {
+    sealed class AppPalette {
+        public readonly string Id,Name,Base,Rail,Panel,Edge,Text,Muted,Accent,Selected,WidgetTop,WidgetBottom;
+        public AppPalette(string id,string name,string basis,string rail,string panel,string edge,string text,string muted,string accent,string selected,string top,string bottom){
+            Id=id;Name=name;Base=basis;Rail=rail;Panel=panel;Edge=edge;Text=text;Muted=muted;Accent=accent;Selected=selected;WidgetTop=top;WidgetBottom=bottom;
+        }
+    }
+    static readonly AppPalette[] appPalettes={
+        new AppPalette("Midnight","Графит","#151A21","#191F28","#222A34","#3E4A58","#F2F6FB","#B8C5D3","#A4E8CA","#304A43","#29333D","#1A232D"),
+        new AppPalette("Paper","Светлая","#F2F0EA","#EAE7DF","#FCFBF8","#C9C4B8","#252622","#595B53","#286854","#D4E5DC","#F3E9D7","#EBE6DA"),
+        new AppPalette("Vinyl","Контраст","#121213","#19191A","#212123","#525254","#FBFBFC","#C5C6C9","#E4E6EA","#393A3D","#252528","#141416"),
+        new AppPalette("Orchid","Орхидея","#211A2B","#292135","#332941","#554660","#FAF1FF","#D1BEDD","#E7BBF5","#513D57","#523C58","#32283D"),
+        new AppPalette("Pixel Arcade","Аркада","#14211B","#192B22","#23382C","#405C4B","#E6F7E9","#B2C9B8","#A6EA8B","#344D38","#192B23","#192B23"),
+        new AppPalette("Sorbet","Сорбет","#FFF1EE","#F5E4E6","#FFFAF8","#D7B5BC","#3B242D","#6D4B56","#9D3A54","#F5D6DE","#F8DAD0","#F1CDD9"),
+        new AppPalette("Glacier","Ледник","#141F2C","#1B2939","#243548","#425872","#EFF7FF","#B5C9DF","#9BDBFF","#324E68","#254761","#1E324B")
+    };
+    static AppPalette Palette(string id){return appPalettes.FirstOrDefault(x=>x.Id==id)??appPalettes[0];}
+    static SolidColorBrush LiveBrush(string hex){
+        var b=ColorBrush(hex);
+        b.BeginAnimation(Brush.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(1,1,new Duration(TimeSpan.Zero)));
+        return b;
+    }
+    static readonly SolidColorBrush StudioBase=LiveBrush("#151A21"),StudioRail=LiveBrush("#191F28"),StudioPanel=LiveBrush("#222A34"),StudioEdge=LiveBrush("#3E4A58"),
+        StudioText=LiveBrush("#F2F6FB"),StudioMuted=LiveBrush("#B8C5D3"),StudioMint=LiveBrush("#A4E8CA"),StudioSelected=LiveBrush("#304A43"),
+        StudioOnAccent=LiveBrush("#172B23"),StudioError=LiveBrush("#FFAF9F"),StudioGood=LiveBrush("#A4E8CA");
+    static void PaintBrush(SolidColorBrush b,string hex){PaintBrush(b,ColorBrush(hex).Color);}
+    static void PaintBrush(SolidColorBrush b,Color color){b.Color=color;}
+    void ApplyAppPalette(){
+        var v=Palette(p.Theme);PaintBrush(StudioBase,v.Base);PaintBrush(StudioRail,v.Rail);PaintBrush(StudioPanel,v.Panel);PaintBrush(StudioEdge,v.Edge);
+        PaintBrush(StudioText,v.Text);PaintBrush(StudioMuted,v.Muted);PaintBrush(StudioSelected,v.Selected);
+        var accent=ColorBrush(ValidAccent(p.Accent)?p.Accent:v.Accent);PaintBrush(StudioMint,accent.Color);
+        PaintBrush(StudioOnAccent,((SolidColorBrush)SwatchInk(accent.Color)).Color);
+        bool light=v.Id=="Paper"||v.Id=="Sorbet";
+        PaintBrush(StudioError,light?"#9B2736":"#FFAF9F");PaintBrush(StudioGood,light?"#245B46":"#BEECD3");
+        RegisterStudioColors(Application.Current.Resources);
+    }
+    static void RegisterStudioColors(ResourceDictionary r){
+        foreach(var item in new[]{new object[]{"StudioPanel",StudioPanel},new object[]{"StudioEdge",StudioEdge},new object[]{"StudioText",StudioText},new object[]{"StudioSelected",StudioSelected},new object[]{"StudioAccent",StudioMint},new object[]{"StudioOnAccent",StudioOnAccent}})
+            r[item[0]]=new SolidColorBrush(((SolidColorBrush)item[1]).Color);
+    }
+    static Border ThemeSample(AppPalette v){
+        var layout=new DockPanel{Height=65,Background=ColorBrush(v.Base),ClipToBounds=true};
+        var rail=new StackPanel{Width=25,Background=ColorBrush(v.Rail),Margin=new Thickness(0,0,4,0)};
+        DockPanel.SetDock(rail,Dock.Left);layout.Children.Add(rail);
+        foreach(var hex in new[]{v.Accent,v.Edge,v.Edge})rail.Children.Add(new Border{Background=ColorBrush(hex),CornerRadius=new CornerRadius(2),Height=4,Width=11,Margin=new Thickness(0,8,0,0)});
+        var clock=Label("21:55",19,ColorBrush(v.Text));clock.HorizontalAlignment=HorizontalAlignment.Center;clock.VerticalAlignment=VerticalAlignment.Center;
+        if(v.Id=="Pixel Arcade")clock.FontFamily=new FontFamily("Consolas");
+        layout.Children.Add(new Border{Margin=new Thickness(3,10,8,10),Child=clock,Background=ThemeWidgetFill(v.Id),CornerRadius=new CornerRadius(v.Id=="Pixel Arcade"?2:7)});
+        return new Border{Child=layout,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),BorderBrush=ColorBrush(v.Edge)};
+    }
+    static Brush ThemeWidgetFill(string id){
+        if(id=="Pixel Arcade")return PixelPaper();
+        if(id==Lemon||id==Mint||id==Rose)return ColorBrush(id==Lemon?"#FFE994":id==Mint?"#B5E6C7":"#F5C4CF");
+        var v=Palette(id);return new LinearGradientBrush(ColorBrush(v.WidgetTop).Color,ColorBrush(v.WidgetBottom).Color,25);
+    }
+    string WidgetTheme(Placement pos){return String.IsNullOrEmpty(pos.Theme)?p.Theme:pos.Theme;}
+    Brush ThemeWidgetInk(Placement pos){
+        if(pos.Material=="Под обои"||pos.Material=="Стекло")return Brushes.White;
+        string theme=WidgetTheme(pos);
+        if(IsSticky(theme))return ColorBrush("#322F33");
+        return ColorBrush(theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
+    }
+    Brush ThemeWidgetAccent(Placement pos){
+        string id=WidgetTheme(pos);var def=ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
+        if(pos.Material=="Под обои"||pos.Material=="Стекло")def=ColorBrush("#D7E9FF");
+        return WidgetBrush(pos,"accent",String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):def);
+    }
+}

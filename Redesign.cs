@@ -15,16 +15,15 @@ using Microsoft.Win32;
 public class StudioCoordinate {public double X,Y;}
 public partial class Desk {
     static bool IsDesignPreview, IsDesignSelfTest;
-    static readonly Brush StudioBase=ColorBrush("#14191F"), StudioPanel=ColorBrush("#20262E"), StudioEdge=ColorBrush("#353E49"), StudioMint=ColorBrush("#9CE7C1"), StudioMuted=ColorBrush("#B2BDCA");
     StackPanel studioNav;
     readonly ContentControl studioContent=new ContentControl();
     UIElement galleryContent;
     Action refreshPlacementPage;
     string studioSection="Библиотека";
     static Border StudioCard(UIElement child,int pad){return new Border{Child=child,Background=StudioPanel,BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Padding=new Thickness(pad)};}
-    static TextBlock StudioTitle(string value,int size){var t=Label(value,size,Brushes.White);t.FontWeight=FontWeights.SemiBold;return t;}
+    static TextBlock StudioTitle(string value,int size){var t=Label(value,size,StudioText);t.FontWeight=FontWeights.SemiBold;return t;}
     static Button StudioButton(string title,Action click,bool primary=false){
-        var b=ActionButton(title,click);b.Background=primary?StudioMint:StudioPanel;b.Foreground=primary?ColorBrush("#14231D"):Brushes.White;b.MinHeight=34;b.Padding=new Thickness(13,6,13,6);
+        var b=ActionButton(title,click);b.Background=primary?StudioMint:StudioPanel;b.Foreground=primary?StudioOnAccent:StudioText;b.MinHeight=34;b.Padding=new Thickness(13,6,13,6);
         if(primary)b.FontWeight=FontWeights.SemiBold;return b;
     }
     void AnimateStudio(FrameworkElement element,double offset){
@@ -38,7 +37,7 @@ public partial class Desk {
         studioSection=name;studioContent.Content=view;
         if(studioNav!=null)foreach(var b in studioNav.Children.OfType<Button>()){
             bool selected=Equals(b.Tag,name);
-            b.Background=selected?ColorBrush("#2E5146"):Brushes.Transparent;b.Foreground=selected?StudioMint:Brushes.White;
+            b.Background=selected?StudioSelected:Brushes.Transparent;b.Foreground=StudioText;
         }
         if(animate && view is FrameworkElement)AnimateStudio((FrameworkElement)view,8);
     }
@@ -53,7 +52,7 @@ public partial class Desk {
             var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(new TextBlock{Text=glyphs[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,Width=27,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioMuted});row.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
             b.Content=row;b.Tag=label;b.FontSize=14;b.Height=43;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,0,0,5);studioNav.Children.Add(b);
         }
-        return new Border{Width=181,Background=ColorBrush("#171D25"),BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=studioNav};
+        return new Border{Width=181,Background=StudioRail,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=studioNav};
     }
     static readonly Brush StudioNeutral=ColorBrush("#1C242C");
     static BitmapSource neutralPixels;
@@ -74,12 +73,12 @@ public partial class Desk {
         }catch(Exception){}
         return null;
     }
-    FrameworkElement EmptyMedia(double height){
+    FrameworkElement EmptyMedia(double height,Placement look=null){
         var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        var icon=new TextBlock{Text="\uE91B",FontFamily=new FontFamily("Segoe MDL2 Assets"),Foreground=ColorBrush("#91A8B6"),FontSize=25,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,7)};
-        empty.Children.Add(icon);var title=StudioTitle("Нет медиа",14);title.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(title);
-        var hint=Label("Фото, GIF или видео",11,StudioMuted);hint.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(hint);
-        return new Border{Child=empty,Height=height,Background=StudioNeutral,BorderBrush=ColorBrush("#3B4752"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)};
+        var icon=new TextBlock{Text="\uE91B",FontFamily=new FontFamily("Segoe MDL2 Assets"),Foreground=look==null?StudioMuted:ThemeWidgetAccent(look),FontSize=25,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,7)};
+        empty.Children.Add(icon);var title=StudioTitle("Нет медиа",14);if(look!=null)title.Foreground=WidgetBrush(look,"text",ThemeWidgetInk(look));title.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(title);
+        var hint=Label("Фото, GIF или видео",11,look==null?StudioMuted:ThemeWidgetAccent(look));hint.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(hint);
+        return new Border{Child=empty,Height=height,Background=look==null?StudioRail:Brushes.Transparent,BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)};
     }
     static void AddBlankDismiss(Grid shade,Window token){shade.PreviewMouseLeftButtonDown+=(s,e)=>{if(Object.ReferenceEquals(e.OriginalSource,shade)){e.Handled=true;token.Close();}};}
     void ShowStudioLibrary(){if(editor!=null)editor.Close();refreshPlacementPage=null;SetStudioSection("Библиотека",galleryContent);Filter();}
@@ -90,8 +89,8 @@ public partial class Desk {
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
         var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
         foreach(var mode in new[]{"Все","Системные","Мои"}){
-            string current=mode;var b=StudioButton(current,()=>{filter=current;Filter();foreach(Button f in filters.Children)f.Background=Equals(f.Content,current)?ColorBrush("#34594D"):StudioPanel;});
-            if(mode=="Все")b.Background=ColorBrush("#34594D");filters.Children.Add(b);
+            string current=mode;var b=StudioButton(current,()=>{filter=current;Filter();foreach(Button f in filters.Children)f.Background=Equals(f.Content,current)?StudioSelected:StudioPanel;});
+            if(mode=="Все")b.Background=StudioSelected;filters.Children.Add(b);
         }
         search=new TextBox{MinWidth=95,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ToolTip="Поиск виджетов"};
         System.Windows.Automation.AutomationProperties.SetName(search,"Поиск виджетов");
@@ -106,9 +105,9 @@ public partial class Desk {
         var foot=new DockPanel{Margin=new Thickness(12,9,8,9)};DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
         var cta=StudioButton("Настроить",()=>EditWidget(id),true);DockPanel.SetDock(cta,Dock.Right);foot.Children.Add(cta);
         var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;foot.Children.Add(text);
-        var thumb=new Grid{ClipToBounds=true,Background=StudioNeutral};
+        var thumb=new Grid{ClipToBounds=true,Background=StudioBase};
         var art=new ContentControl{Content=StudioGalleryArt(id),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(12),IsHitTestVisible=false};
-        thumb.Children.Add(new Border{Background=ColorBrush("#660F171E")});thumb.Children.Add(art);body.Children.Add(thumb);
+        thumb.Children.Add(art);body.Children.Add(thumb);
         thumb.Cursor=Cursors.Hand;thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
         var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=181;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
         else{Border last;int index=covers.TryGetValue("textnote",out last)?cards.Children.IndexOf(last):-1;
@@ -123,7 +122,7 @@ public partial class Desk {
         string value=id=="clock"?DateTime.Now.ToString("HH:mm"):id=="weather"?(String.IsNullOrEmpty(p.Forecast)?"☁  — °C":p.Forecast):id=="calendar"?DateTime.Now.ToString("dd MMM",new CultureInfo("ru-RU")):"⊞";
         stack.Children.Add(StudioTitle(value,id=="clock"?37:28));
         if(id=="calendar")stack.Children.Add(Label("Пн   Вт   Ср   Чт   Пт   Сб   Вс",11,StudioMuted));
-        return new Border{Child=stack,Background=ColorBrush("#D218202A"),CornerRadius=new CornerRadius(12),Padding=new Thickness(16,8,16,8)};
+        return new Border{Child=stack,Background=StudioRail,CornerRadius=new CornerRadius(12),Padding=new Thickness(16,8,16,8)};
     }
     bool studioFocus;
     System.Windows.Forms.ToolStripMenuItem studioFocusMenu;
@@ -290,7 +289,7 @@ public partial class Desk {
     }
     void StudioInspector(Window token,string id,FrameworkElement preview){
         var box=(StackPanel)token.Content;token.Content=null;
-        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?"Сохранить":"Добавить на рабочий стол";cta.Background=StudioMint;cta.Foreground=ColorBrush("#14231D");cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
+        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?"Сохранить":"Добавить на рабочий стол";cta.Background=StudioMint;cta.Foreground=StudioOnAccent;cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
         var sheet=new DockPanel{Margin=new Thickness(18)};var titleRow=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(titleRow,Dock.Top);sheet.Children.Add(titleRow);
         var close=StudioButton("×",token.Close);close.ToolTip="Закрыть без изменений";DockPanel.SetDock(close,Dock.Right);titleRow.Children.Add(close);titleRow.Children.Add(StudioTitle("Настройка виджета",23));
         var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);sheet.Children.Add(footer);
@@ -305,8 +304,8 @@ public partial class Desk {
         if(effects!=null){
             box.Children.Remove(effects);var tabs=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,10)};
             var tabBody=new ContentControl{Content=box};Button look=null,light=null;
-            Action selectLook=()=>{tabBody.Content=box;look.Background=ColorBrush("#34594D");light.Background=StudioPanel;};
-            Action selectLight=()=>{tabBody.Content=effects;light.Background=ColorBrush("#34594D");look.Background=StudioPanel;};
+            Action selectLook=()=>{tabBody.Content=box;look.Background=StudioSelected;light.Background=StudioPanel;};
+            Action selectLight=()=>{tabBody.Content=effects;light.Background=StudioSelected;look.Background=StudioPanel;};
             look=StudioButton("Оформление",selectLook);light=StudioButton("Подсветка",selectLight);
             tabs.Children.Add(look);tabs.Children.Add(light);pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);selectLook();
         }else scrollBody.Children.Add(box);
@@ -347,18 +346,20 @@ public partial class Desk {
     void StudioSettings(Window token,StackPanel appearance,StackPanel motion,StackPanel desktop,StackPanel weatherPanel,StackPanel advanced,Button apply,TextBlock warning){
         var page=new DockPanel{Margin=new Thickness(24,0,14,14)};
         var head=new DockPanel();DockPanel.SetDock(head,Dock.Top);page.Children.Add(head);
-        var done=StudioButton("Закрыть",token.Close);DockPanel.SetDock(done,Dock.Right);head.Children.Add(done);head.Children.Add(StudioTitle("Настройки",31));
+        var done=StudioButton("Закрыть",token.Close);DockPanel.SetDock(done,Dock.Right);head.Children.Add(done);
+        var version=Label("Версия "+InstalledVersion,13,StudioMuted);version.Name="InstalledVersionLabel";version.VerticalAlignment=VerticalAlignment.Center;version.Margin=new Thickness(0,0,14,0);DockPanel.SetDock(version,Dock.Right);head.Children.Add(version);
+        head.Children.Add(StudioTitle("Настройки",31));
         var bar=new WrapPanel{Margin=new Thickness(0,10,0,13)};DockPanel.SetDock(bar,Dock.Top);page.Children.Add(bar);
         var footer=new DockPanel{Margin=new Thickness(0,10,0,0)};DockPanel.SetDock(footer,Dock.Bottom);page.Children.Add(footer);
-        warning.Foreground=ColorBrush("#FFAF9F");apply.Background=StudioMint;apply.Foreground=ColorBrush("#14231D");apply.MinHeight=38;DockPanel.SetDock(apply,Dock.Right);footer.Children.Add(apply);footer.Children.Add(warning);
+        warning.Foreground=StudioError;apply.Background=StudioMint;apply.Foreground=StudioOnAccent;apply.MinHeight=38;DockPanel.SetDock(apply,Dock.Right);footer.Children.Add(apply);footer.Children.Add(warning);
         var body=new ContentControl();page.Children.Add(body);
         var sections=new[]{appearance,motion,desktop,weatherPanel,advanced};
         var labels=new[]{"Внешний вид","Анимации","Рабочий стол","Погода","Дополнительно"};
         for(int i=0;i<labels.Length;i++){
             int index=i;var sectionPanel=sections[i];var group=StudioCard(sectionPanel,17);group.Margin=new Thickness(0,0,6,0);
             var view=new ScrollViewer{Content=group,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            var tab=StudioButton(labels[i],()=>{body.Content=view;foreach(Button b in bar.Children)b.Background=Equals(b.Content,labels[index])?ColorBrush("#34594D"):StudioPanel;AnimateStudio(view,6);});
-            if(i==0){body.Content=view;tab.Background=ColorBrush("#34594D");}bar.Children.Add(tab);
+            var tab=StudioButton(labels[i],()=>{body.Content=view;foreach(Button b in bar.Children)b.Background=Equals(b.Content,labels[index])?StudioSelected:StudioPanel;AnimateStudio(view,6);});
+            if(i==0){body.Content=view;tab.Background=StudioSelected;}bar.Children.Add(tab);
         }
         var shade=new Grid{Background=ColorBrush("#8910151C")};
         var surface=StudioCard(page,0);surface.HorizontalAlignment=HorizontalAlignment.Center;surface.VerticalAlignment=VerticalAlignment.Center;

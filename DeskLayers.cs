@@ -126,20 +126,21 @@ public partial class Desk : Window {
         if(editor!=null){Activate();return;}
         var w=new Window{Title="Настройки DeskLayers"};editor=w;w.Closed+=(s,e)=>editor=null;
         var appearance=new StackPanel();var motion=new StackPanel();var desktop=new StackPanel();var weatherPanel=new StackPanel();var advanced=new StackPanel();
-        appearance.Children.Add(StudioTitle("Тема и оформление",21));appearance.Children.Add(Label("Оформление по умолчанию для виджетов.",13,StudioMuted));
-        var themes=new ComboBox{ItemsSource=palettes,SelectedItem=p.Theme};appearance.Children.Add(themes);themes.Visibility=Visibility.Collapsed;
-        var samplesRow=new WrapPanel{Margin=new Thickness(0,8,0,11)};appearance.Children.Add(samplesRow);
-        foreach(var item in new[]{new[]{"Midnight","Графит","#B51C2430"},new[]{"Paper","Светлый","#E8E9DFC8"},new[]{"Vinyl","Контраст","#E8111014"}}){
-            string value=item[0];var preview=new Border{Width=156,Height=81,CornerRadius=new CornerRadius(10),Background=StudioNeutral};
-            var clock=new Border{Background=ColorBrush(item[2]),CornerRadius=new CornerRadius(7),Margin=new Thickness(14,18,14,18),Child=Label("21:55",19,value=="Paper"?Brushes.Black:Brushes.White)};
-            ((TextBlock)clock.Child).HorizontalAlignment=HorizontalAlignment.Center;((TextBlock)clock.Child).VerticalAlignment=VerticalAlignment.Center;preview.Child=clock;
-            var content=new StackPanel();content.Children.Add(preview);content.Children.Add(Label(item[1],14,StudioMuted));
-            var b=StudioButton("",()=>themes.SelectedItem=value);b.Content=content;b.Margin=new Thickness(0,0,10,5);b.ToolTip=item[1];b.Tag=value;samplesRow.Children.Add(b);
+        appearance.Children.Add(StudioTitle("Оформление приложения",21));
+        var intro=Label("Виджеты наследуют эту тему, если у них не выбрано своё оформление.",13,StudioMuted);intro.TextWrapping=TextWrapping.Wrap;appearance.Children.Add(intro);
+        var themes=new ComboBox{ItemsSource=appPalettes.Select(v=>v.Id).ToArray(),SelectedItem=Palette(p.Theme).Id,Visibility=Visibility.Collapsed};appearance.Children.Add(themes);
+        var samplesRow=new WrapPanel{Margin=new Thickness(0,8,0,14)};appearance.Children.Add(samplesRow);
+        foreach(var item in appPalettes){
+            string value=item.Id;var content=new StackPanel{Width=126};content.Children.Add(ThemeSample(item));
+            var label=Label(item.Name,13,StudioText);label.Margin=new Thickness(0,5,0,0);content.Children.Add(label);
+            var b=StudioButton("",()=>themes.SelectedItem=value);b.Content=content;b.Margin=new Thickness(0,0,7,5);b.Padding=new Thickness(7);b.Tag=value;b.ToolTip=item.Name;
+            System.Windows.Automation.AutomationProperties.SetName(b,item.Name);samplesRow.Children.Add(b);
         }
-        var extraThemes=new WrapPanel();foreach(string item in palettes.Where(value=>value!="Midnight"&&value!="Paper"&&value!="Vinyl")){
-            string value=item;var b=StudioButton(value,()=>themes.SelectedItem=value);b.Tag=value;extraThemes.Children.Add(b);}
-        var expander=new Expander{Header="Другие темы",Foreground=StudioMuted,Content=extraThemes,Margin=new Thickness(0,0,0,10)};appearance.Children.Add(expander);
-        Action marks=()=>{foreach(var b in samplesRow.Children.OfType<Button>().Concat(extraThemes.Children.OfType<Button>()))b.Background=Equals(b.Tag,themes.SelectedItem)?ColorBrush("#34594D"):StudioPanel;};
+        Action marks=()=>{foreach(var b in samplesRow.Children.OfType<Button>()){
+            bool selected=Equals(b.Tag,themes.SelectedItem);b.Background=selected?StudioSelected:StudioPanel;
+            var caption=(TextBlock)((StackPanel)b.Content).Children[1];caption.Text=Palette((string)b.Tag).Name+(selected?"  ✓":"");
+            caption.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+        }};
         themes.SelectionChanged+=(s,e)=>marks();marks();
         appearance.Children.Add(StudioTitle("Цвет акцента",17));var swatches=new WrapPanel();appearance.Children.Add(swatches);
         var accent=new TextBox{Text=p.Accent};foreach(string hexColor in new[]{"#9CE7C1","#9CB5DB","#BCA7E4","#E5A6A7","#DFC5A1","#9FAAB8"}){
@@ -148,8 +149,6 @@ public partial class Desk : Window {
         var customColor=new Expander{Header="Свой цвет",Foreground=StudioMuted,Content=colorDetails,Margin=new Thickness(0,4,0,12)};
         appearance.Children.Add(customColor);customColor.Expanded+=(sender,args)=>{if(!IsDesignSelfTest)Dispatcher.BeginInvoke(new Action(()=>colorDetails.BringIntoView()),System.Windows.Threading.DispatcherPriority.Loaded);};
         themes.SelectionChanged+=(sender,args)=>{string custom;accent.Text=p.ThemeAccents.TryGetValue((string)themes.SelectedItem,out custom)?custom:"";};
-        appearance.Children.Add(StudioTitle("Масштаб содержимого",17));var scaleHint=Label("Меняет размер текста и элементов. Размер карточки по-прежнему можно задать мышью.",13,StudioMuted);scaleHint.TextWrapping=TextWrapping.Wrap;appearance.Children.Add(scaleHint);var scale=new Slider{Minimum=.75,Maximum=1.5,Value=p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};appearance.Children.Add(scale);
-        var percent=Label(Math.Round(scale.Value*100)+" %",14,StudioMuted);appearance.Children.Add(percent);scale.ValueChanged+=(s,e)=>percent.Text=Math.Round(scale.Value*100)+" %";
         motion.Children.Add(StudioTitle("Плавные переходы",21));motion.Children.Add(Label("Мягкое появление страниц и панели настройки.",13,StudioMuted));
         var transitions=Option(motion,"Анимировать переходы",p.StudioMotion);
         desktop.Children.Add(StudioTitle("Рабочий стол",21));
@@ -162,7 +161,7 @@ public partial class Desk : Window {
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label("В тестовом режиме эти параметры не меняются.",13,StudioMuted));}
         var message=Label("",13,StudioMuted);
         var apply=StudioButton("Сохранить",delegate{
-            message.Foreground=ColorBrush("#FFAF9F");var hex=accent.Text.Trim();if(hex.Length>0&&!System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")){message.Text="Пример цвета: #9CE7C1";return;}
+            message.Foreground=StudioError;var hex=accent.Text.Trim();if(hex.Length>0&&!System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")){message.Text="Пример цвета: #9CE7C1";return;}
             string name=city.Text.Trim();double lat=p.Latitude,lon=p.Longitude;var hit=selectedCity();
             if(hit!=null){lat=hit.latitude;lon=hit.longitude;name=hit.name;}
             else if(name.Length>0&&name!=p.City){message.Text="Выберите город из подсказок.";return;}
@@ -171,8 +170,8 @@ public partial class Desk : Window {
                 if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
-                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Scale=scale.Value;p.Accent=hex;p.ThemeAccents[p.Theme]=hex;if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
-                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioMint;message.Text="Сохранено";
+                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
+                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text="Сохранено";
             }catch(Exception){message.Text="Не удалось сохранить настройки.";}
         },true);
         StudioSettings(w,appearance,motion,desktop,weatherPanel,advanced,apply,message);
