@@ -215,6 +215,12 @@ public partial class Desk {
     }
     FrameworkElement StudioGalleryArt(string id){
         if(id=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
+        if(IsUtilityWidget(id)){
+            var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            string example=id=="pulse"?"CPU   GPU   RAM":id=="launcher"?"↗  "+L("Открыть","Open"):id=="tasks"?L("☑   Сделано 2 из 4","☑   2 of 4 done"):"▱   85%";
+            box.Children.Add(StudioTitle(example,18));
+            return new Border{Child=box,CornerRadius=new CornerRadius(10),Background=StudioRail,Padding=new Thickness(10,4,10,4)};
+        }
         if(id=="markets"){
             var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             box.Children.Add(StudioTitle("USD  ⇄  EUR",22));

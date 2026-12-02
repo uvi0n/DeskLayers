@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string UiLanguage = "ru";
@@ -238,6 +238,37 @@ public partial class Desk : Window {
         UpdateWeatherFields();
     }
     DateTime retry;
+    System.Windows.Threading.DispatcherTimer systemWidgetTimer;
+    DateTime nextBatterySample;
+    static bool IsUtilityWidget(string id){return id=="pulse"||id=="launcher"||id=="tasks"||id=="battery";}
+    bool UtilityWidgetVisible(string id){Placement setting;return p.Layout.TryGetValue(id,out setting)&&setting.Visible;}
+    bool UtilityBlockIsOnDesktop(Func<StudioBlock,bool> match){
+        return p.StudioBlocks.Any(group=>group.Value!=null&&UtilityWidgetVisible(group.Key)&&group.Value.Any(x=>x!=null&&match(x)));
+    }
+    void RefreshCustomWidgetReadouts(){
+        if(quitting)return;
+        if(!studioFocus)foreach(var entry in blockPanels){
+            StudioBlock[] blocks;
+            if(UtilityWidgetVisible(entry.Key)&&p.StudioBlocks.TryGetValue(entry.Key,out blocks)&&blocks!=null&&
+                blocks.Any(b=>b!=null&&IsUtilityReadout(b.Content)))PaintStudioWidget(entry.Key,entry.Value);
+        }
+        PaintOpenUtilityBuilder();
+    }
+    void RefreshSystemWidgetDemand(){
+        if(IsDesignSelfTest||quitting)return;
+        bool needPulse=(!studioFocus&&(UtilityWidgetVisible("pulse")||UtilityBlockIsOnDesktop(b=>PulseBuilderMetric(b.Content)!=null)))||
+            (IsVisible&&OpenUtilityBuilderNeeds("pulse"));
+        bool needBattery=(!studioFocus&&(UtilityWidgetVisible("battery")||UtilityBlockIsOnDesktop(b=>b.Content=="Заряд устройства")))||
+            (IsVisible&&OpenUtilityBuilderNeeds("battery"));
+        if(!needPulse&&!needBattery){if(systemWidgetTimer!=null)systemWidgetTimer.Stop();return;}
+        if(systemWidgetTimer==null){
+            systemWidgetTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
+            systemWidgetTimer.Tick+=(sender,args)=>RefreshSystemWidgetDemand();
+        }
+        if(!systemWidgetTimer.IsEnabled)systemWidgetTimer.Start();
+        if(needPulse)RefreshPulseReadings();
+        if(needBattery&&DateTime.UtcNow>=nextBatterySample){nextBatterySample=DateTime.UtcNow.AddSeconds(25);RefreshBatteryReadings();}
+    }
     readonly MarketBook marketBook=new MarketBook();
     DateTime nextMarketRefresh;
     bool marketRefreshRunning;
@@ -278,6 +309,7 @@ public partial class Desk : Window {
     void Tick() {
         minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
         if(HasMarketsOnDesktop())RequestMarketRefresh();
+        RefreshSystemWidgetDemand();
         minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {

@@ -80,6 +80,10 @@ public partial class Desk {
         if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
         if(id=="markets")AddMarketOptions(elements,draft,()=>redraw());
+        if(id=="pulse")AddPulseOptions(elements,draft,()=>redraw());
+        if(id=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
+        if(id=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
+        if(id=="battery")AddBatteryOptions(elements,draft,()=>redraw());
         if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
@@ -124,9 +128,18 @@ public partial class Desk {
             }
             if(id=="music"&&MusicControlGap(draft)==gapAtOpen)draft.Look.MusicControlGap=MusicControlGap(pos);
             if(id=="markets")pos.Markets=(draft.Markets??new MarketOptions()).Copy();
+            if(id=="pulse")pos.Pulse=(draft.Pulse??new PulseOptions()).Copy();
+            if(id=="launcher")pos.Launcher=(draft.Launcher??new LauncherOptions()).Copy();
+            if(id=="battery"){pos.Battery=(draft.Battery??new BatteryOptions()).Copy();nextBatterySample=DateTime.MinValue;}
+            if(id=="tasks"){
+                var activeTasks=(pos.Tasks??new TodayTasksOptions()).Copy();
+                pos.Tasks=(draft.Tasks??new TodayTasksOptions()).Copy();pos.Tasks.Items=activeTasks.Items;
+            }
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
-            ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);Save();var saved=w.Tag as Action;if(saved!=null)saved();
+            ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
+            if(IsUtilityWidget(id)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
+            Save();var saved=w.Tag as Action;if(saved!=null)saved();
         }));Inspector(w,id,preview,active=>{if(colorPreviewActive==active)return;colorPreviewActive=active;redraw();});
         if(id=="markets"){
             redrawMarketInspector=redraw;
