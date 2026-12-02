@@ -43,6 +43,10 @@ static class PlayerAudio {
         if(source.Equals(spotifyPackage,StringComparison.OrdinalIgnoreCase)||
            source.StartsWith(spotifyPackage+"!",StringComparison.OrdinalIgnoreCase))
             return "Spotify.exe";
+        // Yandex Music desktop declares an explicit media ID rather than the localized
+        // process name that owns its Core Audio sessions. Do not match browser windows.
+        if(source.Equals("ru.yandex.desktop.music",StringComparison.OrdinalIgnoreCase))
+            return "Яндекс Музыка.exe";
         return null;
     }
     public static int? Adjust(string source,float delta){
