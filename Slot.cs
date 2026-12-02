@@ -176,7 +176,7 @@ public partial class Desk : Window {
             readingTrack=false;ShowTrack(true);
             if(ready==null){
                 var late=await incoming;
-                if(late!=null&&request==revision&&!quitting){art=late;PaintMusicArtwork();RefreshMusicScenery();}
+                if(late!=null&&request==revision&&!quitting){art=late;PaintMusicArtwork();RefreshMusicScenery();if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();}
             }
         }catch(Exception){
             if(request==revision&&!quitting){
@@ -207,6 +207,7 @@ public partial class Desk : Window {
         if(title.Text!=status)title.Text=status;
         if(artist.Text!=performer)artist.Text=performer;
         PaintMusicArtwork();
+        if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();
         if(updatePlayback){UpdatePlayer();return;}
         RefreshMusicScenery();
         if(!readingTrack){RenderStudioLyrics(CurrentMediaSeconds());CheckAutoLyrics();}
