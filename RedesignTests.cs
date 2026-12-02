@@ -339,6 +339,7 @@ public partial class Desk {
             CheckStudio(ReadTimedLyrics("[00:99]invalid").Length==0&&TimedIndex(synced,20)==3&&synced[3].Text=="","Invalid timestamp and blank line");
             CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
             d.CheckLyricPresentation();
+            d.CheckBufferedTrackHandoff();
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
             log.Add("PASS lyric parser, seeking, styles, two colors and karaoke preview");
@@ -382,7 +383,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.19","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.20","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
