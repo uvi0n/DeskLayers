@@ -101,7 +101,7 @@ public partial class Desk {
             CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
             CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
-            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==9,"Initial gallery");
+            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==13,"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
             CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
             CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
@@ -225,7 +225,7 @@ public partial class Desk {
                 CheckStudio(StudioTestChildren(panel).OfType<TextBox>().Any(field=>field.Name=="WidgetColorHex")&&
                     !StudioTestChildren(panel).OfType<ScrollViewer>().Any(scroll=>StudioTestChildren(scroll).Contains(previewPane)),widgetKey+" has accessible colors and a pinned preview");
                 StudioTestClick(panel,IsMedia(widgetKey)||d.IsBuilder(widgetKey)?"Содержимое":"Элементы");
-                CheckStudio(StudioTestChildren(panel).OfType<CheckBox>().Any(),widgetKey+" has an independent element panel");
+                CheckStudio(IsUtilityWidget(widgetKey)||StudioTestChildren(panel).OfType<CheckBox>().Any(),widgetKey+" has an independent element panel");
                 StudioTestOutside(panel);
             }
             CheckStudio(ClassifyWeather(0,true)==WeatherGlyphKind.Sun&&ClassifyWeather(0,false)==WeatherGlyphKind.Moon&&
@@ -488,6 +488,8 @@ public partial class Desk {
             var record=json.Deserialize<Profile>(json.Serialize(d.p));CheckStudio(record.StudioBlocks[widget][0].Content=="Время"&&record.LayoutPresets["Фокус"]["weather"].X==250,"Profile roundtrip");
             log.Add("PASS builder, undo/redo, layout serialization");
             d.CheckBuilderBlockLibrary();
+            d.CheckPulseWidget();d.CheckLauncherWidget();d.CheckTodayTasksWidget();d.CheckBatteryWidget();
+            log.Add("PASS system metrics, launcher target safety, checklist and battery widget");
             MarketBook.SelfTest();
             d.CheckMarketWidget();
             var marketFrame=(Border)d.tiles["markets"].Content;
@@ -501,7 +503,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.30","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.31","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

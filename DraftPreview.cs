@@ -111,7 +111,11 @@ public partial class Desk {
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"transport text"):null,
                 lyrics,WavePreview(draft),MusicWaveSlot(draft));
-        }else if(id=="markets"){
+        }else if(id=="pulse")body.Children.Add(MarkDraftRole(PulseWidgetPreview(draft),"text accent"));
+        else if(id=="launcher")body.Children.Add(MarkDraftRole(LauncherWidgetPreview(draft),"text accent"));
+        else if(id=="tasks")body.Children.Add(MarkDraftRole(TodayTasksWidgetPreview(draft),"text accent"));
+        else if(id=="battery")body.Children.Add(MarkDraftRole(BatteryWidgetPreview(draft),"text accent"));
+        else if(id=="markets"){
             var marketPreview=(StackPanel)MarketsWidgetPreview(draft);body.Children.Add(marketPreview);
             foreach(var node in DraftPreviewNodes(marketPreview).ToArray()){
                 if(node.Name=="MarketCurrencyCode")MarkDraftRole(node,"market-code accent");

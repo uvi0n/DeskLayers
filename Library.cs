@@ -11,9 +11,9 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 public partial class Desk {
-    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote","markets"};
-    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком","Курсы валют"};
-    static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐","⇄"};
+    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote","markets","pulse","launcher","tasks","battery"};
+    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком","Курсы валют","Пульс ПК","Лаунчер","Задачи на сегодня","Заряд устройств"};
+    static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐","⇄","▥","↗","☑","▱"};
     readonly Dictionary<string,Window> tiles=new Dictionary<string,Window>();
     readonly Dictionary<string,Button> switches=new Dictionary<string,Button>();
     TextBlock calendar;
@@ -125,6 +125,10 @@ public partial class Desk {
             weatherZone=Label("",11,white);meta.Children.Add(weatherZone);
         }
         else if(id=="markets")BuildMarketsWidget(stack,pos);
+        else if(id=="pulse")BuildPulseWidget(stack,pos);
+        else if(id=="launcher")BuildLauncherWidget(stack,pos);
+        else if(id=="tasks")BuildTodayTasksWidget(stack,pos);
+        else if(id=="battery")BuildBatteryWidget(stack,pos);
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
@@ -168,6 +172,10 @@ public partial class Desk {
         ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);
         var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
         if(entry.Key=="markets")PaintMarketsWidget(pos);
+        if(entry.Key=="pulse")PaintPulseWidget(pos);
+        if(entry.Key=="launcher")PaintLauncherWidget(pos);
+        if(entry.Key=="tasks")PaintTodayTasksWidget(pos);
+        if(entry.Key=="battery")PaintBatteryWidget(pos);
         if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
     }
     void UpdateExtras(){

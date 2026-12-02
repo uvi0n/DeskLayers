@@ -18,12 +18,22 @@ public class StudioBlock {
     public double Opacity=1,Radius=10;
     public decimal MarketAmount=1m;
     public string MarketFrom="USD",MarketTo="EUR";
+    public string BatteryFilter="",ShortcutName="",ShortcutTarget="";
     public StudioBlock Copy(){return (StudioBlock)MemberwiseClone();}
 }
 public partial class Desk {
     const string BuilderDragFormat="Slot.Block";
     Action paintOpenBuilderMarkets;
-    bool builderMarketNeedsRates;
+    bool builderMarketNeedsRates,builderNeedsPulse,builderNeedsBattery;
+    bool OpenUtilityBuilderNeeds(string id){return studioSection=="Конструктор"&&(id=="pulse"?builderNeedsPulse:builderNeedsBattery);}
+    void PaintOpenUtilityBuilder(){PaintOpenMarketBuilder();}
+    static string PulseBuilderMetric(string kind){
+        switch(kind){
+            case "Загрузка CPU":return "cpu";case "Загрузка GPU":return "gpu";
+            case "Память ПК":return "ram";case "Температура GPU":return "gpu-temp";default:return null;
+        }
+    }
+    static bool IsUtilityReadout(string kind){return PulseBuilderMetric(kind)!=null||kind=="Заряд устройства"||kind=="Прогресс задач"||kind=="Осталось задач";}
     bool OpenBuilderNeedsMarketRates(){return studioSection=="Конструктор"&&builderMarketNeedsRates;}
     void PaintOpenMarketBuilder(){if(studioSection=="Конструктор"&&paintOpenBuilderMarkets!=null)paintOpenBuilderMarkets();}
     static bool IsMarketBuilderBlock(string kind){return kind=="Курс валюты"||kind=="Курс криптовалюты";}
@@ -67,7 +77,15 @@ public partial class Desk {
         new BuilderBlockKind("Прямоугольник","Прямоугольник","Rectangle","■","#C6A7ED",4),
         new BuilderBlockKind("Круг","Круг","Ellipse","●","#C6A7ED",4),
         new BuilderBlockKind("Курс валюты","Курс валюты","Currency rate","€","#9CE7C1",5),
-        new BuilderBlockKind("Курс криптовалюты","Курс криптовалюты","Crypto rate","₿","#E5BF8C",5)
+        new BuilderBlockKind("Курс криптовалюты","Курс криптовалюты","Crypto rate","₿","#E5BF8C",5),
+        new BuilderBlockKind("Загрузка CPU","Загрузка CPU","CPU load","CPU","#91C9F0",6),
+        new BuilderBlockKind("Загрузка GPU","Загрузка GPU","GPU load","GPU","#91C9F0",6),
+        new BuilderBlockKind("Память ПК","Память ПК","Memory use","RAM","#91C9F0",6),
+        new BuilderBlockKind("Температура GPU","Температура GPU","GPU temperature","54°","#F0BA95",6),
+        new BuilderBlockKind("Заряд устройства","Заряд устройства","Device battery","85%","#9CE7C1",6),
+        new BuilderBlockKind("Прогресс задач","Прогресс задач","Task progress","2 / 4","#9CE7C1",7),
+        new BuilderBlockKind("Осталось задач","Осталось задач","Tasks left","2","#9CE7C1",7),
+        new BuilderBlockKind("Ярлык","Ярлык","Shortcut","↗","#C6A7ED",7)
     };
     static string BlockKindCaption(string kind){
         var spec=BuilderKinds.FirstOrDefault(x=>x.Key==kind);return spec==null?kind:spec.Caption;
@@ -77,6 +95,10 @@ public partial class Desk {
     static bool BuilderShape(string kind){return kind=="Линия"||kind=="Прямоугольник"||kind=="Круг";}
     string LayerValue(StudioBlock b){
         var now=DateTime.Now;
+        var metric=PulseBuilderMetric(b.Content);if(metric!=null)return PulseBlockValue(metric);
+        if(b.Content=="Заряд устройства")return BatteryBlockValue(b.BatteryFilter);
+        if(b.Content=="Прогресс задач")return TodayTasksBlockValue("progress");
+        if(b.Content=="Осталось задач")return TodayTasksBlockValue("remaining");
         if(IsMarketBuilderBlock(b.Content)){
             string source=ValidMarketCode(b.MarketFrom,"USD"),target=ValidMarketCode(b.MarketTo,b.Content=="Курс криптовалюты"?"BTC":"EUR");
             decimal value;
@@ -122,6 +144,9 @@ public partial class Desk {
         b.Opacity=Double.IsNaN(b.Opacity)?1:Bound(b.Opacity,.05,1);b.Radius=Double.IsNaN(b.Radius)?10:Bound(b.Radius,0,60);
         if(b.Align!="left"&&b.Align!="center"&&b.Align!="right")b.Align="left";
         if(b.MarketAmount<0||b.MarketAmount>MarketMaxAmount)b.MarketAmount=1;
+        b.BatteryFilter=(b.BatteryFilter??"").Trim();if(b.BatteryFilter.Length>120)b.BatteryFilter=b.BatteryFilter.Substring(0,120);
+        b.ShortcutName=(b.ShortcutName??"").Trim();if(b.ShortcutName.Length>60)b.ShortcutName=b.ShortcutName.Substring(0,60);
+        b.ShortcutTarget=(b.ShortcutTarget??"").Trim();if(b.ShortcutTarget.Length>2048)b.ShortcutTarget="";
         if(IsMarketBuilderBlock(b.Content)){
             b.MarketFrom=ValidMarketCode(b.MarketFrom,"USD");
             bool crypto=b.Content=="Курс криптовалюты";
@@ -134,7 +159,7 @@ public partial class Desk {
         foreach(var row in rows){var b=new StudioBlock{Content=row,X=18+(i/7)*95,Y=12+(i%7)*36,Width=i<7?380:95,Height=35,Size=19};NormalizeBlock(b);list.Add(b);i++;}
         return list;
     }
-    FrameworkElement StudioBlockElement(StudioBlock block,Placement placement=null){
+    FrameworkElement StudioBlockElement(StudioBlock block,Placement placement=null,bool interactive=false){
         var ink=placement==null?ColorBrush(block.Ink):BlockInk(block,placement);
         string kind=BlockKind(block.Content);
         if(kind=="Обложка"){
@@ -148,15 +173,24 @@ public partial class Desk {
         if(kind=="Круг")return new System.Windows.Shapes.Ellipse{Fill=ink,Opacity=block.Opacity};
         if(kind=="Линия")return new Border{Background=ink,CornerRadius=new CornerRadius(8),Height=Bound(block.Size*.5,1,16),VerticalAlignment=VerticalAlignment.Center,Opacity=block.Opacity};
         if(kind=="Прямоугольник")return new Border{Background=ink,CornerRadius=new CornerRadius(block.Radius),Opacity=block.Opacity};
+        if(kind=="Ярлык"){
+            string target,type;bool ready=TryLauncherTarget(block.ShortcutTarget,out target,out type);
+            var button=StudioButton("↗  "+(String.IsNullOrWhiteSpace(block.ShortcutName)?L("Открыть","Open"):block.ShortcutName),
+                ()=>{if(interactive&&ready)LaunchSlotTarget(block.ShortcutTarget);});
+            button.Opacity=block.Opacity;button.FontSize=block.Size;button.Foreground=ink;
+            button.Focusable=interactive;button.IsHitTestVisible=interactive;button.IsEnabled=!interactive||ready;
+            button.ToolTip=ready?target:L("Укажи цель ярлыка в конструкторе","Set a shortcut target in the builder");
+            return button;
+        }
         var t=Label(LayerValue(block),block.Size,ink);t.Margin=new Thickness(3,0,3,0);t.VerticalAlignment=VerticalAlignment.Center;
         t.Opacity=block.Opacity;t.TextWrapping=TextWrapping.Wrap;t.TextTrimming=TextTrimming.CharacterEllipsis;
         if(block.Bold)t.FontWeight=FontWeights.SemiBold;
         t.TextAlignment=block.Align=="center"?TextAlignment.Center:block.Align=="right"?TextAlignment.Right:TextAlignment.Left;
         return t;
     }
-    Canvas StudioLayoutView(StudioBlock[] blocks,Placement placement=null){
+    Canvas StudioLayoutView(StudioBlock[] blocks,Placement placement=null,bool interactive=false){
         var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true};
-        foreach(var block in blocks){var cell=new Border{Child=StudioBlockElement(block,placement),Width=block.Width,Height=block.Height,Tag=block,ClipToBounds=true};Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);}
+        foreach(var block in blocks){var cell=new Border{Child=StudioBlockElement(block,placement,interactive),Width=block.Width,Height=block.Height,Tag=block,ClipToBounds=true};Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);}
         return canvas;
     }
     Brush BlockInk(StudioBlock block,Placement placement){return WidgetBrush(placement,"text",block.Ink=="#F3F6F9"?ThemeWidgetInk(placement):ColorBrush(block.Ink));}
@@ -164,7 +198,7 @@ public partial class Desk {
         StudioBlock[] blocks;
         if(!p.StudioBlocks.TryGetValue(id,out blocks)||blocks==null||blocks.Length==0)return false;
         Canvas canvas=host.Children.Count==1?host.Children[0] as Canvas:null;
-        if(canvas==null || !Object.ReferenceEquals(canvas.Tag,blocks)){host.Children.Clear();canvas=StudioLayoutView(blocks,p.Layout[id]);canvas.Tag=blocks;host.Children.Add(canvas);}
+        if(canvas==null || !Object.ReferenceEquals(canvas.Tag,blocks)){host.Children.Clear();canvas=StudioLayoutView(blocks,p.Layout[id],true);canvas.Tag=blocks;host.Children.Add(canvas);}
         else foreach(Border cell in canvas.Children){
             var block=(StudioBlock)cell.Tag;var label=cell.Child as TextBlock;
             if(label!=null){var value=LayerValue(block);if(label.Text!=value)label.Text=value;label.Foreground=BlockInk(block,p.Layout[id]);}
@@ -172,6 +206,7 @@ public partial class Desk {
                 var coverImage=(Image)((Grid)cell.Child).Children[1];
                 if(coverImage.Source!=art){coverImage.Source=art;coverImage.Visibility=ShowIf(art!=null);}
             }else{
+                var shortcut=cell.Child as Button;if(shortcut!=null&&block.Content=="Ярлык")shortcut.Foreground=BlockInk(block,p.Layout[id]);
                 var shape=cell.Child as System.Windows.Shapes.Ellipse;if(shape!=null)shape.Fill=BlockInk(block,p.Layout[id]);
                 var shapeBorder=cell.Child as Border;if(shapeBorder!=null)shapeBorder.Background=BlockInk(block,p.Layout[id]);
             }
@@ -213,12 +248,12 @@ public partial class Desk {
         view.SizeChanged+=(sender,args)=>{double width=args.NewSize.Width;left.Width=Bound(width*.234,145,222);right.Width=Bound(width*.242,155,232);};
         var canvas=new Canvas{Name="BuilderCanvas",Width=420,Height=280,ClipToBounds=true,Background=StudioNeutral,AllowDrop=true,Focusable=true};
         var canvasBorder=StudioCard(canvas,0);canvasBorder.ClipToBounds=true;
-        builderMarketNeedsRates=false;
+        builderMarketNeedsRates=builderNeedsPulse=builderNeedsBattery=false;
         paintOpenBuilderMarkets=()=>{
             foreach(var cell in canvas.Children.OfType<Grid>()){
                 var b=cell.Tag as StudioBlock;
                 var label=cell.Children.Count==0?null:cell.Children[0] as TextBlock;
-                if(b!=null&&label!=null&&IsMarketBuilderBlock(b.Content)){var value=LayerValue(b);if(label.Text!=value)label.Text=value;}
+                if(b!=null&&label!=null&&(IsMarketBuilderBlock(b.Content)||IsUtilityReadout(b.Content))){var value=LayerValue(b);if(label.Text!=value)label.Text=value;}
             }
         };
         var dot=new DrawingGroup();using(var dc=dot.Open()){dc.DrawRectangle(ColorBrush("#131921"),null,new Rect(0,0,14,14));dc.DrawEllipse(ColorBrush("#546574"),null,new Point(7,7),.7,.7);}
@@ -237,8 +272,11 @@ public partial class Desk {
         Action refresh=()=>{
             bool shouldFetch=blocks.Any(b=>IsMarketBuilderBlock(b.Content));
             bool justEnabled=!builderMarketNeedsRates&&shouldFetch;builderMarketNeedsRates=shouldFetch;
+            builderNeedsPulse=blocks.Any(b=>PulseBuilderMetric(b.Content)!=null);
+            builderNeedsBattery=blocks.Any(b=>b.Content=="Заряд устройства");
             layers();paint();prop();
             if(justEnabled)RequestMarketRefresh();
+            if(builderNeedsPulse||builderNeedsBattery)RefreshSystemWidgetDemand();
         };
         Action<Stack<StudioBlock[]>,Stack<StudioBlock[]>> unwind=(from,to)=>{if(from.Count==0)return;to.Push(snapshot());blocks=from.Pop().ToList();selected=-1;refresh();};
         Action prev=()=>unwind(undo,redo);Action next=()=>unwind(redo,undo);
@@ -272,7 +310,7 @@ public partial class Desk {
             if(snap)point=new Point(Math.Round(point.X/8)*8,Math.Round(point.Y/8)*8);
             var b=NewBuilderBlock(kind,point);blocks.Add(b);selected=blocks.Count-1;refresh();
         };
-        string[] russianGroups={"Основное","Часы и дата","Погода","Музыка","Фигуры","Валюты и крипто"},englishGroups={"Basics","Time & date","Weather","Music","Shapes","Currencies & crypto"};
+        string[] russianGroups={"Основное","Часы и дата","Погода","Музыка","Фигуры","Валюты и крипто","Устройства","Задачи и ярлыки"},englishGroups={"Basics","Time & date","Weather","Music","Shapes","Currencies & crypto","Devices","Tasks & shortcuts"};
         string[] groups=russianGroups.Select((g,i)=>L(g,englishGroups[i])).ToArray();
         var cardsByKind=new Dictionary<string,Button>();var rowsByGroup=new StackPanel[groups.Length];
         for(int i=0;i<groups.Length;i++){
@@ -385,6 +423,7 @@ public partial class Desk {
             if(market){
                 AddBuilderMarketOptions(properties,b,checkpoint,redraw);
             }
+            if(kind=="Заряд устройства"||kind=="Ярлык")AddUtilityBlockOptions(properties,b,checkpoint,redraw);
             if(kind=="Текст"){
                 properties.Children.Add(Label(L("Содержимое","Content"),11,StudioMuted));
                 var literal=new TextBox{Name="BuilderTextContent",Text=LayerTitle(b),MaxLength=294,TextWrapping=TextWrapping.Wrap,MinHeight=38};
@@ -461,6 +500,33 @@ public partial class Desk {
         };
         SetStudioSection("Конструктор",view);refresh();
     }
+    void AddUtilityBlockOptions(Panel box,StudioBlock b,Action checkpoint,Action redraw){
+        if(b.Content=="Заряд устройства"){
+            box.Children.Add(Label(L("Тип устройства","Device type"),11,StudioMuted));
+            var edit=new ComboBox{Name="BatteryBuilderFilter",ItemsSource=batteryFilters.Select(BatteryName).ToArray(),
+                SelectedIndex=Array.IndexOf(batteryFilters,BatteryFilter(b.BatteryFilter)),MinHeight=28};
+            box.Children.Add(edit);
+            edit.SelectionChanged+=(sender,args)=>{
+                if(edit.SelectedIndex<0)return;
+                string value=batteryFilters[edit.SelectedIndex];if(value==BatteryFilter(b.BatteryFilter))return;
+                checkpoint();b.BatteryFilter=value;redraw();
+            };return;
+        }
+        box.Children.Add(Label(L("Подпись ярлыка","Shortcut label"),11,StudioMuted));
+        var title=new TextBox{Name="ShortcutBuilderName",Text=b.ShortcutName??"",MaxLength=60};box.Children.Add(title);
+        box.Children.Add(Label(L("Полный путь или ссылка HTTP(S)","Full path or HTTP(S) URL"),11,StudioMuted));
+        var target=new TextBox{Name="ShortcutBuilderTarget",Text=b.ShortcutTarget??"",MaxLength=2048};box.Children.Add(target);
+        var status=Label("",11,StudioMuted);status.TextWrapping=TextWrapping.Wrap;box.Children.Add(status);
+        Action commitTarget=()=>{
+            var value=target.Text.Trim();string normalized,type;
+            if(value.Length>0&&!TryLauncherTarget(value,out normalized,out type)){status.Text=L("Укажи существующую папку, EXE или веб-ссылку.","Choose an existing folder, EXE, or web link.");return;}
+            status.Text="";if(value==b.ShortcutTarget)return;checkpoint();b.ShortcutTarget=value;redraw();
+        };
+        Action commitTitle=()=>{var value=title.Text.Trim();if(value==b.ShortcutName)return;checkpoint();b.ShortcutName=value;redraw();};
+        title.LostKeyboardFocus+=(s,e)=>commitTitle();target.LostKeyboardFocus+=(s,e)=>commitTarget();
+        title.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){commitTitle();e.Handled=true;}};
+        target.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){commitTarget();e.Handled=true;}};
+    }
     void AddBuilderMarketOptions(Panel box,StudioBlock block,Action checkpoint,Action redraw){
         var source=NewMarketSource(block.MarketFrom);source.Name="MarketBuilderSource";
         box.Children.Add(Label(L("Из валюты","From currency"),11,StudioMuted));box.Children.Add(source);
@@ -485,7 +551,7 @@ public partial class Desk {
         var searchBox=StudioTestChildren(library).OfType<TextBox>().Single(x=>x.Name=="BuilderBlockSearch");
         var canvas=StudioTestChildren(studioContent).OfType<Canvas>().Single(x=>x.Name=="BuilderCanvas");
         var cards=StudioTestChildren(library).OfType<Button>().Where(b=>b.Tag is string).ToArray();
-        CheckStudio(cards.Length==BuilderKinds.Length&&cards.Length==14&&cards.All(x=>x.ContentTemplate!=null),"All constructor blocks have previews");
+        CheckStudio(cards.Length==BuilderKinds.Length&&cards.Length==22&&cards.All(x=>x.ContentTemplate!=null),"All constructor blocks have previews");
         searchBox.Text="cover";
         var coverButton=cards.Single(b=>(string)b.Tag=="Обложка");
         CheckStudio(coverButton.Visibility==Visibility.Visible&&cards.Count(b=>b.Visibility==Visibility.Visible)==1,"Bilingual builder search");
