@@ -9,13 +9,14 @@ using System.Windows.Media;
 public sealed class WidgetLook {
     public string Font="";
     public int LyricLines=2;
+    public bool LyricKeepAll=true;
     public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0;
     public double MusicCoverRound=-1;
     public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right",PlayerLayout="classic";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
     }
 }
 public partial class Desk {
@@ -62,9 +63,9 @@ public partial class Desk {
         .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray());
     static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
-    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,bool expanded=false){
+    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw){
         if(draft.Look==null)draft.Look=new WidgetLook();
-        var body=new StackPanel();
+        var body=new StackPanel();box.Children.Add(body);
         string defaultFontLabel=L(DefaultFont,"Default");
         string selected=String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont?defaultFontLabel:draft.Look.Font;
         var all=new[]{defaultFontLabel}.Concat(installedWidgetFonts.Value).Concat(new[]{selected}).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -99,7 +100,28 @@ public partial class Desk {
         var descriptors=VisualColors(id).Concat(new[]{new[]{"unified-ink",L("Общий цвет текста и значков","Shared text and icon color")}}).ToArray();
         var unifiedNote=Label("",12,StudioMuted);unifiedNote.TextWrapping=TextWrapping.Wrap;
         var role=new ComboBox{Name="WidgetColorRole",ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,6,0,6)};
-        System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));body.Children.Add(role);
+        System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));
+        var quickClockColors=new List<Action>();
+        if(id=="clock"){
+            var choices=new WrapPanel{Name="ClockColorRoleQuickChoices",Margin=new Thickness(0,4,0,1)};body.Children.Add(choices);
+            foreach(string roleKey in new[]{"time","weekday","date"}){
+                string key=roleKey;int index=Array.FindIndex(descriptors,item=>item[0]==key);
+                string name=descriptors[index][1];
+                var button=StudioButton(name,()=>role.SelectedIndex=index);button.Tag=key;button.Padding=new Thickness(8,5,8,5);
+                var content=new DockPanel();
+                var sample=new Border{Width=13,Height=13,CornerRadius=new CornerRadius(4),Margin=new Thickness(0,0,6,0),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
+                DockPanel.SetDock(sample,Dock.Left);content.Children.Add(sample);content.Children.Add(new TextBlock{Text=name});
+                button.Content=content;System.Windows.Automation.AutomationProperties.SetName(button,name);choices.Children.Add(button);
+                quickClockColors.Add(()=>{
+                    bool selectedRole=role.SelectedIndex==index;
+                    button.Background=selectedRole?StudioSelected:StudioPanel;
+                    button.FontWeight=selectedRole?FontWeights.SemiBold:FontWeights.Normal;
+                    Brush fallback=key=="time"?WidgetBrush(draft,"text",ThemeWidgetInk(draft)):ThemeWidgetAccent(draft);
+                    sample.Background=WidgetBrush(draft,key,fallback);
+                });
+            }
+        }
+        body.Children.Add(role);
         body.Children.Add(StudioButton(L("Общий цвет","Shared color"),()=>role.SelectedIndex=descriptors.Length-1));
         body.Children.Add(unifiedNote);
         var colorField=new DockPanel{Margin=new Thickness(0,0,0,5)};body.Children.Add(colorField);
@@ -116,6 +138,7 @@ public partial class Desk {
             unifiedNote.Text=unified?L("Общий цвет включён. Сбросьте его, чтобы вернуть отдельные цвета.","Shared color is on. Reset it to restore individual colors."):
                 k=="unified-ink"?L("Один цвет для текста и значков; фон не меняется.","One color for text and icons; backgrounds stay the same."):"";
             unifiedNote.Visibility=ShowIf(unifiedNote.Text.Length>0);
+            foreach(var paint in quickClockColors)paint();
         };
         chip.TextChanged+=(sender,eventArgs)=>{
             if(!changing&&role.SelectedIndex>=0){
@@ -126,19 +149,19 @@ public partial class Desk {
             paintSwatch();
         };
         role.SelectionChanged+=(sender,eventArgs)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;paintSwatch();};
-        paintSwatch();
+        paintSwatch();body.Loaded+=(sender,args)=>{showSample();paintSwatch();};
         var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,7)};body.Children.Add(picker);
         picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
         body.Children.Add(StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>chip.Clear()));
-        if(expanded)box.Children.Add(body);
-        else box.Children.Add(new Expander{Header=L("Шрифт и цвета","Font and colors"),Content=body,Foreground=StudioMuted,Margin=new Thickness(0,8,0,4)});
-        var elements=new StackPanel();
-        foreach(var part in VisualParts(id)){
-            string code=part[0];var visible=Option(elements,part[1],WidgetPart(draft,code));
+    }
+    void AddWidgetParts(StackPanel box,string id,Placement draft,Action redraw){
+        var parts=VisualParts(id);if(parts.Length==0)return;
+        var title=StudioTitle(L("Что показывать","Show these elements"),15);title.Margin=new Thickness(0,8,0,4);box.Children.Add(title);
+        foreach(var part in parts){
+            string code=part[0];var visible=Option(box,part[1],WidgetPart(draft,code));
             Action refresh=()=>{draft.Look.Parts[code]=visible.IsChecked==true;redraw();};
             visible.Checked+=(s,e)=>refresh();visible.Unchecked+=(s,e)=>refresh();
         }
-        if(elements.Children.Count>0)box.Children.Add(new Expander{Header=L("Элементы виджета","Widget elements"),Content=elements,Foreground=StudioMuted,Margin=new Thickness(0,4,0,6)});
     }
     static double ClockType(double width,double height,double scale,bool hasMetadata){
         if(Double.IsNaN(width)||width<=0)width=218;

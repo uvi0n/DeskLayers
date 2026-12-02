@@ -46,9 +46,10 @@ public partial class Desk {
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
-        box.Children.Add(Label(L("Оформление","Appearance"),18,StudioText));
+        box.Children.Add(StudioTitle(L("Тема и фон","Theme and background"),15));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
+        ThemeCards(box,theme);
         box.Children.Add(Label(L("Фон","Background"),14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
         Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=Equals(chip.Tag,materials.SelectedItem)?StudioSelected:StudioPanel;};
@@ -69,16 +70,20 @@ public partial class Desk {
         box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
         if(id=="music"){AddMusicLayoutOptions(box,draft,()=>redraw());AddMusicCoverOptions(box,draft,()=>redraw());}
+        var sizing=StudioTitle(L("Размер и положение","Size and position"),15);sizing.Margin=new Thickness(0,12,0,4);box.Children.Add(sizing);
         var inherit=Option(box,L("Масштаб по умолчанию","Use default scale"),pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
-        ThemeCards(box,theme); var locked=Option(box,L("Закрепить положение","Lock position"),pos.Locked);
-        var grid=Option(box,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(box,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(box,L("Выделять выходные","Highlight weekends"),p.Weekends);
-        foreach(var c in new[]{grid,monday,weekends})c.Visibility=ShowIf(id=="calendar");
-        if(IsMedia(id))MediaOptions(box,draft,()=>redraw());
-        if(IsBuilder(id))box.Children.Add(ActionButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
-        var typePanel=id=="music"?new StackPanel{Tag="widget-typography"}:box;
-        AddWidgetLook(typePanel,id,draft,()=>redraw(),id=="music");
-        if(id=="music")box.Children.Add(typePanel);
+        var locked=Option(box,L("Закрепить положение","Lock position"),pos.Locked);
+        var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
+        var calendarOptions=id=="calendar"?elements:new StackPanel();
+        if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
+        var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
+        if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
+        if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
+        AddWidgetParts(elements,id,draft,()=>redraw());
+        if(elements.Children.Count>0)box.Children.Add(elements);
+        var typePanel=new StackPanel{Name="WidgetInspectorTypography",Tag="widget-typography"};
+        AddWidgetLook(typePanel,id,draft,()=>redraw());box.Children.Add(typePanel);
         var options=new List<CheckBox>();
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};

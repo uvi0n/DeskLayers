@@ -95,8 +95,10 @@ public partial class Desk {
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {
         var w=new Window {Title=DisplayName(id),Language=Language,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
-        w.Left=Math.Max(SystemParameters.VirtualScreenLeft,Math.Min(pos.X,SystemParameters.VirtualScreenLeft+SystemParameters.VirtualScreenWidth-100));
-        w.Top=Math.Max(SystemParameters.VirtualScreenTop,Math.Min(pos.Y,SystemParameters.VirtualScreenTop+SystemParameters.VirtualScreenHeight-60));
+        var starting=StudioStartingSize(id);
+        var knownSize=new Size(pos.Width>0?pos.Width:starting.Width,pos.Height>0?pos.Height:starting.Height);
+        var savedPosition=LimitTilePosition(RealLayoutBounds(),knownSize,new Point(pos.X,pos.Y));
+        w.Left=savedPosition.X;w.Top=savedPosition.Y;
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         if(id=="music") {
             cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
@@ -144,7 +146,7 @@ public partial class Desk {
             if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);
         };
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(w,shell,pos);
-        shell.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!pos.Locked && e.ButtonState==MouseButtonState.Pressed){w.DragMove();pos.X=w.Left;pos.Y=w.Top;Save();}};
+        MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
         tiles[id]=w; WireTile(w);
     }
