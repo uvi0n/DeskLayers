@@ -16,7 +16,7 @@ public partial class Desk {
     sealed class TimedLine { public double Seconds; public string Text; }
     sealed class LyricsEditor { public string Key, Path; }
     sealed class LyricsRecord {public string syncedLyrics{get;set;}public string plainLyrics{get;set;}public bool instrumental{get;set;}public string trackName{get;set;}public string artistName{get;set;}public string albumName{get;set;}public double duration{get;set;}}
-    static readonly Regex creditSplit=new Regex(@"\s*(?:[,;]|\bfeat\.?\s+|\bft\.?\s+)\s*",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static readonly Regex creditSplit=new Regex(@"(?:\s*[,;•·]\s*|\s+(?:&|×|и)\s+|\s+\b(?:feat|ft)\.?\s+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     static readonly Regex lrcTime=new Regex(@"\[(\d{1,3}):(\d{2})(?:[\.:](\d{1,3}))?\]",RegexOptions.CultureInvariant);
     static readonly Regex lrcOffset=new Regex(@"\[offset\s*:\s*([+-]?\d+)\]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     readonly Dictionary<string,TimedLine[]> lyricsOnlineCache=new Dictionary<string,TimedLine[]>();
@@ -221,6 +221,11 @@ public partial class Desk {
         parsed.Look.LyricsStyle="classic";preview.SetLook(parsed,Brushes.White,Brushes.Gray);
         CheckStudio(words[1].Visibility==Visibility.Collapsed&&((SolidColorBrush)words[0].Foreground).Color==ColorBrush("#E89040").Color,"Classic preview uses a single active line");
         parsed.Look.LyricsStyle="unknown";CheckStudio(LyricStyle(parsed)=="fade","Legacy and unknown lyrics settings use fade");
+        var duet=new LyricsRecord{trackName="ДИНАСТИЯ",artistName="VILLIAN,madk1d",albumName="Красивое Зло",duration=150,syncedLyrics="[00:02]Synthetic test"};
+        foreach(var credit in new[]{"VILLIAN & madk1d","VILLIAN • madk1d","madk1d × VILLIAN","VILLIAN и madk1d"})
+            CheckStudio(ExactLyricsHit(duet,"Династия",credit,150),"Recorded duo credits match platform display separators");
+        CheckStudio(!ExactLyricsHit(duet,"Династия","VILLIAN & Another",150)&&!ExactLyricsHit(duet,"Династия (Live)","VILLIAN & madk1d",150)&&
+            !ExactLyricsHit(duet,"Династия","VILLIAN & madk1d",160),"Separator normalization does not guess the artist or edition");
         var plain=new LyricsRecord{trackName="Ёлка",artistName="Band, Guest",albumName="Album",duration=180,plainLyrics="Test plain lyrics."};
         CheckStudio(BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180)==null&&
             BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180,false)==plain&&
@@ -284,11 +289,11 @@ public partial class Desk {
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(artist)||seconds>3600)return null;
         var matches=new List<LyricsRecord>();
         var term=displayTitleTag.Replace(title,"").Trim();
-        string primary=creditSplit.Split(artist).FirstOrDefault()??artist;
+        var artists=creditSplit.Split(artist).Select(name=>name.Trim()).Where(name=>name.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
         string search="https://lrclib.net/api/search?";
         var urls=new List<string>();
         if(seconds>0)urls.Add(LyricsServiceUrl(title,artist,album,seconds));
-        urls.Add(search+"track_name="+Uri.EscapeDataString(term)+"&artist_name="+Uri.EscapeDataString(primary));
+        foreach(var credit in artists)urls.Add(search+"track_name="+Uri.EscapeDataString(term)+"&artist_name="+Uri.EscapeDataString(credit));
         urls.Add(search+"q="+Uri.EscapeDataString(term));
         for(int i=0;i<urls.Count;i++){
             if(!valid()||DateTime.UtcNow<lyricsRateUntil)break;
