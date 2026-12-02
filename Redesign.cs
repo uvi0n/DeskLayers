@@ -345,7 +345,7 @@ public partial class Desk {
             var area=RealLayoutBounds();
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
-                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)layoutDraft.Remove(key);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
+                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)layoutDraft.Remove(key);if(key=="music")RefreshMusicResizeGrips(pos);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
                 var hide=StudioButton("◉",()=>Toggle(key));hide.ToolTip=L("Скрыть с рабочего стола","Hide from desktop");DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
                 row.Children.Add(StudioButton(DisplayName(key),()=>EditWidget(key)));right.Children.Add(row);
                 double bw=key=="music"?170:key=="clock"?105:116, bh=key=="music"?72:52;

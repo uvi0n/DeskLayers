@@ -37,7 +37,7 @@ public partial class Desk {
     LyricView studioLyricsPanel;
     Grid lyricViewport;
     DockPanel lyricRegion;
-    System.Windows.Controls.Primitives.Thumb lyricSizer;
+    System.Windows.Controls.Primitives.Thumb lyricSizer,musicHeaderSizer;
     const int LyricMaxLines=8;
     static double LyricSetting(double raw,double fallback,double low,double high){
         return Double.IsNaN(raw)||Double.IsInfinity(raw)?fallback:Bound(raw,low,high);
@@ -80,9 +80,9 @@ public partial class Desk {
         readonly RectangleGeometry clip=new RectangleGeometry(),completedClip=new RectangleGeometry();
         double filled;
         string mode;
-        public LyricView(){
+        public LyricView(bool divider=true){
             Margin=new Thickness(0,8,0,0);ClipToBounds=true;
-            Children.Add(new Border{Height=1,Background=ColorBrush("#546879"),Margin=new Thickness(0,0,0,6)});
+            if(divider)Children.Add(new Border{Height=1,Background=ColorBrush("#546879"),Margin=new Thickness(0,0,0,6)});
             current=Label("",13,Brushes.White);current.FontWeight=FontWeights.SemiBold;current.TextTrimming=TextTrimming.None;
             current.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
             highlight=new LyricHighlight{FontSize=13,TextTrimming=TextTrimming.None,Margin=current.Margin,FontWeight=FontWeights.SemiBold,
@@ -352,7 +352,7 @@ public partial class Desk {
     void BuildStudioLyrics(StackPanel parent){
         lyricRegion=new DockPanel{Name="SongLyricsRegion",Visibility=Visibility.Collapsed};
         lyricViewport=new Grid{Name="SongLyricsViewport",ClipToBounds=true};
-        studioLyricsPanel=new LyricView{Visibility=Visibility.Collapsed};
+        studioLyricsPanel=new LyricView(false){Visibility=Visibility.Collapsed};
         syncedLyricScroll=new ScrollViewer{Name="SyncedLyricsScroll",Content=studioLyricsPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Visibility=Visibility.Collapsed};
         lyricViewport.Children.Add(syncedLyricScroll);
@@ -388,8 +388,45 @@ public partial class Desk {
             var pos=p.Layout["music"];if(args.Canceled){pos.Look.LyricHeight=previousHeight;ApplyLyricArea(pos);}
             else if(LyricRegionHeight(pos)!=previousHeight)Save();
         };
+        musicHeaderSizer=BuildMusicHeaderSizer();
+        DockPanel.SetDock(musicHeaderSizer,Dock.Top);lyricRegion.Children.Add(musicHeaderSizer);
         DockPanel.SetDock(lyricSizer,Dock.Bottom);lyricRegion.Children.Add(lyricSizer);lyricRegion.Children.Add(lyricViewport);parent.Children.Add(lyricRegion);
         lyricsPoll.Tick+=(sender,args)=>CheckAutoLyrics();
+    }
+    System.Windows.Controls.Primitives.Thumb BuildMusicHeaderSizer(){
+        var grip=new System.Windows.Controls.Primitives.Thumb{Name="MusicHeaderResizeGrip",Height=12,
+            Cursor=System.Windows.Input.Cursors.SizeNS,ToolTip=L("Потяни вверх, чтобы сжать верх плеера","Drag up to shrink the top of the player")};
+        grip.Template=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Thumb'><Grid Background='Transparent'><Border Height='1' Background='#546879' VerticalAlignment='Center' IsHitTestVisible='False'/><Border Name='handle' Width='32' Height='3' CornerRadius='2' Background='#9CB7C7' Opacity='.6' HorizontalAlignment='Center' VerticalAlignment='Center' IsHitTestVisible='False'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='handle' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='handle' Property='Visibility' Value='Collapsed'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+        System.Windows.Automation.AutomationProperties.SetName(grip,L("Изменить высоту верхней части плеера","Resize the top of the player"));
+        double previous=1,startScale=1,startY=0,pixelsAtOne=100,syntheticDelta=0;bool active=false,screenDrag=false;
+        grip.DragStarted+=(sender,args)=>{
+            var pos=p.Layout["music"];active=!pos.Locked;if(!active)return;
+            previous=pos.Look.MusicHeaderScale;startScale=MusicHeaderScale(pos);syntheticDelta=0;
+            screenDrag=grip.IsDragging&&PresentationSource.FromVisual(liveMusicHeader)!=null;
+            if(screenDrag){
+                startY=liveMusicBody.PointToScreen(System.Windows.Input.Mouse.GetPosition(liveMusicBody)).Y;
+                double displayedHeight=liveMusicHeader.PointToScreen(new Point(0,liveMusicHeader.ActualHeight)).Y-liveMusicHeader.PointToScreen(new Point()).Y;
+                pixelsAtOne=Math.Max(48,displayedHeight/startScale);
+            }else pixelsAtOne=Math.Max(48,liveMusicHeader.ActualHeight>0?liveMusicHeader.ActualHeight:100);
+        };
+        grip.DragDelta+=(sender,args)=>{
+            var pos=p.Layout["music"];if(!active||pos.Locked)return;
+            syntheticDelta+=args.VerticalChange;
+            double offset=screenDrag?liveMusicBody.PointToScreen(System.Windows.Input.Mouse.GetPosition(liveMusicBody)).Y-startY:syntheticDelta;
+            pos.Look.MusicHeaderScale=Math.Round(Bound(startScale+offset/pixelsAtOne,.55,1.35),3);
+            ApplyMusicHeaderSize(pos);
+        };
+        grip.DragCompleted+=(sender,args)=>{
+            if(!active)return;active=false;
+            var pos=p.Layout["music"];
+            if(args.Canceled){pos.Look.MusicHeaderScale=previous;ApplyMusicHeaderSize(pos);}
+            else if(pos.Look.MusicHeaderScale!=previous)Save();
+        };
+        return grip;
+    }
+    void RefreshMusicResizeGrips(Placement pos){
+        if(musicHeaderSizer!=null)musicHeaderSizer.IsEnabled=!pos.Locked;
+        if(lyricSizer!=null)lyricSizer.Visibility=ShowIf(!pos.Locked);
     }
     void ApplyLyricArea(Placement pos){
         if(lyricViewport==null)return;
@@ -398,7 +435,7 @@ public partial class Desk {
         plainLyricPane.MaxHeight=syncedLyricScroll.MaxHeight=Double.PositiveInfinity;
         plainLyricText.FontSize=lyricTeaser.FontSize=size;
         lyricTeaser.Foreground=WidgetBrush(pos,"lyrics-next",ThemeWidgetAccent(pos));
-        lyricSizer.Visibility=ShowIf(!pos.Locked);
+        RefreshMusicResizeGrips(pos);ApplyMusicHeaderSize(pos);
         studioLyricsPanel.FitWithin(lyricViewport.ActualWidth,lyricViewport.Height);
     }
     void UpdateLyricRegion(){
@@ -832,7 +869,7 @@ public partial class Desk {
         AddLyricRange(box,"LyricFontSize",L("Размер шрифта","Font size"),10,42,1,LyricTextSize(draft),x=>draft.Look.LyricFontSize=x,x=>x.ToString("0"),redraw);
         AddLyricRange(box,"LyricBlockHeight",L("Высота блока","Lyrics block height"),0,420,10,LyricRegionHeight(draft),x=>draft.Look.LyricHeight=x,
             x=>x==0?L("Авто","Auto"):Math.Max(36,x).ToString("0"),redraw);
-        var resizeHint=Label(L("Потяни полоску под текстом на рабочем столе, чтобы изменить только его высоту.","Drag the grip beneath the desktop lyrics to resize only that block."),11,StudioMuted);
+        var resizeHint=Label(L("Пока виджет не закреплён, полоска над текстом меняет размер плеера, а под текстом — высоту строк.","When the widget is unlocked, drag above the lyrics to resize the player, or below to resize the lyrics."),11,StudioMuted);
         resizeHint.TextWrapping=TextWrapping.Wrap;box.Children.Add(resizeHint);
         box.Children.Add(Label(L("Появление строк","Line animation"),13,StudioMuted));
         var mode=new ComboBox{Name="LyricAppearanceMode",ItemsSource=LyricStyles.Select(LyricStyleName).ToArray(),SelectedIndex=Array.IndexOf(LyricStyles,LyricStyle(draft)),Margin=new Thickness(0,3,0,4)};

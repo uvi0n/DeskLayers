@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 public partial class Desk {
     static readonly string[] MusicLayoutKeys={"classic","compact","cover"};
-    StackPanel liveMusicBody,liveMusicMetadata,liveMusicLyrics;
+    StackPanel liveMusicBody,liveMusicHeader,liveMusicMetadata,liveMusicLyrics;
     string appliedMusicLayout;
     static string MusicLayoutKey(Placement pos){
         var key=pos==null||pos.Look==null?null:pos.Look.PlayerLayout;
@@ -87,19 +87,32 @@ public partial class Desk {
     void ApplyMusicLayout(Placement pos){
         if(liveMusicBody==null)return;
         string key=MusicLayoutKey(pos);if(appliedMusicLayout==key)return;
-        PlaceMusicParts(liveMusicBody,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,liveMusicLyrics);
+        liveMusicBody.Children.Clear();
+        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null);
+        liveMusicBody.Children.Add(liveMusicHeader);liveMusicBody.Children.Add(liveMusicLyrics);
         appliedMusicLayout=key;
+    }
+    static double MusicHeaderScale(Placement pos){
+        return LyricSetting(pos.Look==null?1:pos.Look.MusicHeaderScale,1,.55,1.35);
+    }
+    void ApplyMusicHeaderSize(Placement pos){
+        if(liveMusicHeader==null)return;
+        double scale=MusicHeaderScale(pos);
+        var transform=liveMusicHeader.LayoutTransform as ScaleTransform;
+        if(transform==null)liveMusicHeader.LayoutTransform=new ScaleTransform(scale,scale);
+        else if(transform.ScaleX!=scale)transform.ScaleX=transform.ScaleY=scale;
     }
     double CoverLayoutMinimum(Placement pos){
         bool coverLayout=MusicLayoutKey(pos)=="cover";
         double lyricHeight=lyricRegion!=null&&lyricRegion.Visibility==Visibility.Visible?LyricRegionHeight(pos):0;
         if(!coverLayout&&lyricHeight==0)return 48;
-        double height=24;
+        double height=0;
         double details=(pos.Title?28:0)+(pos.Artist?20:0),artHeight=pos.Art&&cover!=null&&cover.Visibility==Visibility.Visible?MusicCoverSize(MusicLayoutKey(pos)):0;
         height+=coverLayout?details+(artHeight>0?artHeight+8:0):Math.Max(details,artHeight);
         if(pos.Player)height+=18;
         if(pos.Controls)height+=46;if(pos.Time||pos.TrackBar)height+=34;if(pos.Volume)height+=25;
-        if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+11);
+        height=24+height*MusicHeaderScale(pos);
+        if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+23);
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
     static FrameworkElement MusicTimelinePreview(Placement draft,Brush ink){
@@ -140,8 +153,8 @@ public partial class Desk {
                 CheckStudio(volume.Visibility==Visibility.Collapsed&&ReferenceEquals(volumeRow.Parent,volume),"Live volume toggle keeps its owning row "+key);
                 pos.Volume=true;UpdatePlayer();
                 CheckStudio(volume.Visibility==Visibility.Visible&&ReferenceEquals(volumeRow.Parent,volume),"Live volume reappears "+key);
-                CheckStudio(ReferenceEquals(transport.Parent,key=="compact"?liveMusicMetadata:liveMusicBody),"Transport layout "+key);
-                CheckStudio(key=="cover"?ReferenceEquals(liveMusicBody.Children[0],cover):ReferenceEquals(((DockPanel)liveMusicBody.Children[0]).Children[0],cover),"Live cover location "+key);
+                CheckStudio(ReferenceEquals(transport.Parent,key=="compact"?liveMusicMetadata:liveMusicHeader),"Transport layout "+key);
+                CheckStudio(key=="cover"?ReferenceEquals(liveMusicHeader.Children[0],cover):ReferenceEquals(((DockPanel)liveMusicHeader.Children[0]).Children[0],cover),"Live cover location "+key);
             }
             CheckStudio(MusicLayoutKey(json.Deserialize<Placement>(json.Serialize(pos.Draft())))=="cover","Player layout survives serialization");
         }finally{pos.Look=original;pos.Volume=volumeWas;ApplyMusicLayout(pos);UpdatePlayer();}
