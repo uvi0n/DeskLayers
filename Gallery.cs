@@ -37,8 +37,11 @@ public partial class Desk {
     FrameworkElement Preview(string id,double height){
         var body=new Grid{Height=height,ClipToBounds=true};
         if(IsMedia(id)){
-            var img=new Image{Source=Sample("Alpine"),Stretch=Stretch.UniformToFill};body.Children.Add(img);
-            Action refresh=delegate{img.Source=Sample("Alpine");string path=p.Layout[id].MediaPath;if(File.Exists(path) && !Video(path))try{img.Source=Still(path,600);}catch(Exception){}};
+            var empty=EmptyMedia(height);body.Children.Add(empty);
+            var img=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};body.Children.Add(img);
+            Action refresh=delegate{img.Source=null;img.Visibility=Visibility.Collapsed;empty.Visibility=Visibility.Visible;string path=p.Layout[id].MediaPath;
+                if(File.Exists(path)&&!Video(path))try{img.Source=Still(path,600);img.Visibility=Visibility.Visible;empty.Visibility=Visibility.Collapsed;}catch(Exception){}
+            };
             body.Loaded+=(s,e)=>refresh();return body;
         }
         if(id=="music")return MusicExample();
@@ -58,16 +61,17 @@ public partial class Desk {
         var host=new Grid{Width=width,ClipToBounds=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};var pos=draft??p.Layout[id];
         var timer=new DispatcherTimer();System.Drawing.Image gif=null;System.Drawing.Imaging.FrameDimension dim=null;int frame=0,total=0;byte[] timing=null;
         var picture=new Image();var video=new MediaElement{LoadedBehavior=MediaState.Manual,UnloadedBehavior=MediaState.Close,IsMuted=true};var error=Label("",13,white);error.VerticalAlignment=VerticalAlignment.Bottom;error.TextWrapping=TextWrapping.Wrap;
-        host.Children.Add(picture);host.Children.Add(video);host.Children.Add(error);video.MediaEnded+=(s,e)=>{video.Position=TimeSpan.Zero;video.Play();};video.MediaFailed+=(s,e)=>error.Text="Не удалось воспроизвести файл";
+        var placeholder=EmptyMedia(118);placeholder.VerticalAlignment=VerticalAlignment.Stretch;placeholder.Height=double.NaN;
+        host.Children.Add(placeholder);host.Children.Add(picture);host.Children.Add(video);host.Children.Add(error);video.MediaEnded+=(s,e)=>{video.Position=TimeSpan.Zero;video.Play();};video.MediaFailed+=(s,e)=>{video.Visibility=Visibility.Collapsed;placeholder.Visibility=Visibility.Visible;error.Text="Не удалось воспроизвести файл";};
         Action stop=delegate{timer.Stop();if(gif!=null){gif.Dispose();gif=null;}video.Close();video.Source=null;};
         Action paint=delegate{gif.SelectActiveFrame(dim,frame);using(var bmp=new System.Drawing.Bitmap(gif)){var handle=bmp.GetHbitmap();try{picture.Source=Imaging.CreateBitmapSourceFromHBitmap(handle,IntPtr.Zero,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());}finally{DeleteObject(handle);}}timer.Interval=TimeSpan.FromMilliseconds(timing!=null && timing.Length>4*frame+3?Math.Max(30,BitConverter.ToInt32(timing,frame*4)*10):100);frame=(frame+1)%total;};
         timer.Tick+=(s,e)=>paint();
-        Action refresh=delegate{stop();host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);if(!host.IsVisible)return;error.Text="";picture.Source=Sample("Alpine");video.Visibility=Visibility.Collapsed;
+        Action refresh=delegate{stop();host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);if(!host.IsVisible)return;error.Text="";picture.Source=null;placeholder.Visibility=Visibility.Visible;video.Visibility=Visibility.Collapsed;
             picture.Stretch=video.Stretch=pos.Fit=="Вписать"?Stretch.Uniform:Stretch.UniformToFill;
             string path=pos.MediaPath;if(String.IsNullOrEmpty(path))return;if(!File.Exists(path)){error.Text="Файл не найден";return;}
             try{if(Video(path)){picture.Source=null;video.Visibility=Visibility.Visible;video.Source=new Uri(path);video.Play();}
             else if(Path.GetExtension(path).Equals(".gif",StringComparison.OrdinalIgnoreCase)){gif=System.Drawing.Image.FromFile(path);dim=new System.Drawing.Imaging.FrameDimension(gif.FrameDimensionsList[0]);total=gif.GetFrameCount(dim);timing=gif.PropertyIdList.Contains(0x5100)?gif.GetPropertyItem(0x5100).Value:null;frame=0;paint();if(total>1)timer.Start();}
-            else picture.Source=Still(path,1200);}catch(Exception){stop();error.Text="Не удалось открыть файл";}};
+            else picture.Source=Still(path,1200);placeholder.Visibility=Visibility.Collapsed;}catch(Exception){stop();placeholder.Visibility=Visibility.Visible;error.Text="Не удалось открыть файл";}};
         host.SizeChanged+=(s,e)=>{if(e.WidthChanged)host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);};Action<string> changed=k=>{if(k==id)refresh();};host.Loaded+=(s,e)=>{MediaChanged-=changed;MediaChanged+=changed;refresh();};host.Unloaded+=(s,e)=>{MediaChanged-=changed;stop();};host.IsVisibleChanged+=(s,e)=>{if(host.IsLoaded)refresh();};return host;
     }
     void MediaOptions(StackPanel box,Placement pos,Action apply){

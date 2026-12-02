@@ -82,7 +82,10 @@ public partial class Desk {
         if(note){stack.Width=double.NaN;stack.MinWidth=190;}
         w.MinWidth=id=="calendar"?275:id=="music"?218:note?225:160;w.MinHeight=note?130:48;
         if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}
-        else if(note || id=="music"){w.SizeToContent=SizeToContent.Height;w.Width=note?306:324;}
+        else{var initial=StudioStartingSize(id);w.Width=initial.Width;
+            if(IsMedia(id)||id=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
+            else{w.SizeToContent=SizeToContent.Manual;w.Height=initial.Height;}
+        }
         if(note)w.SizeChanged+=delegate{if(w.SizeToContent==SizeToContent.Manual)((Grid)stack.Children[1]).Height=Math.Max(45,shell.ActualHeight-shell.Padding.Top-shell.Padding.Bottom-36);};
         if(id=="music")stack.LayoutUpdated+=delegate{double min=(stack.DesiredSize.Height+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale);if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);};
         ResizeEdges(w,shell,pos);ShowGrip(shell,pos);RefreshFrostOnMove(w,shell,pos);
@@ -102,7 +105,8 @@ public partial class Desk {
         if(!p.StudioBlocks.ContainsKey(entry.Key))foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme,ink);
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
-        StudioMaterial(b,pos,entry.Value);var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper || sorbet?"#535447":pixel?"#ACEA89":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){symbolInk=ink;TransportIcons();track.Foreground=ink;artist.Foreground=playerName.Foreground=elapsed.Foreground=endTime.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
+        if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:paper||sorbet?ColorBrush("#E7DDCE"):ColorBrush("#222931");
+        StudioMaterial(b,pos,entry.Value);if(entry.Key=="music")ResetMusicBase(b.Background);var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper || sorbet?"#535447":pixel?"#ACEA89":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){symbolInk=ink;TransportIcons();track.Foreground=ink;artist.Foreground=playerName.Foreground=elapsed.Foreground=endTime.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
     }
     void UpdateExtras(){
         RenderMonth();RefreshBlocks();

@@ -18,6 +18,11 @@ public partial class Desk {
         var b=StudioTestChildren(root).OfType<Button>().FirstOrDefault(candidate=>Equals(candidate.Content,label));
         CheckStudio(b!=null,"Missing button "+label);b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
+    static void StudioTestOutside(Grid shade){
+        shade.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left){
+            RoutedEvent=UIElement.PreviewMouseLeftButtonDownEvent,Source=shade
+        });
+    }
     static void RunDesignSelfTest(string path){
         var log=new List<string>();
         try{
@@ -31,15 +36,28 @@ public partial class Desk {
             };
             Action measure=()=>{d.stage.Measure(new Size(1100,740));d.stage.Arrange(new Rect(0,0,1100,740));d.stage.UpdateLayout();};
             measure();
+            CheckStudio(d.tiles["music"].Width==344&&d.tiles["clock"].Width==218&&d.tiles["textnote"].Height==215,"Per-widget starting sizes");
+            d.p.Layout["note-fixture"]=new Placement{Width=401,Height=291};
+            d.p.Titles["note-fixture"]="User size fixture";d.CreateTile("note-fixture",d.p.Layout["note-fixture"]);
+            CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
+            CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
+            CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
             CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==8,"Initial gallery");
+            CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
+            CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
+            CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
             capture("01-library");d.search.Text="Часы";CheckStudio(d.covers["clock"].Visibility==Visibility.Visible&&d.covers["music"].Visibility==Visibility.Collapsed,"Gallery search");d.search.Clear();
             log.Add("PASS gallery and search");
             d.p.Layout["weather"].Visible=false;d.EditWidget("weather");measure();
             CheckStudio(d.stage.Children.Count==2&&!d.home.IsEnabled,"Inspector opened");
-            var drawer=d.stage.Children[1];var options=StudioTestChildren(drawer).OfType<ComboBox>().First(box=>Object.ReferenceEquals(box.ItemsSource,MaterialValues));
+            var drawer=d.stage.Children[1];
+            var pinned=StudioTestChildren(drawer).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
+            CheckStudio(!StudioTestChildren(drawer).OfType<ScrollViewer>().Any(scroll=>StudioTestChildren(scroll).Contains(pinned)),"Widget preview is outside settings scroll");
+            var options=StudioTestChildren(drawer).OfType<ComboBox>().First(box=>Object.ReferenceEquals(box.ItemsSource,MaterialValues));
             options.SelectedItem="Стекло";measure();capture("02-widget");
             StudioTestClick(drawer,"Добавить на рабочий стол");
-            CheckStudio(d.p.Layout["weather"].Visible&&d.p.Layout["weather"].Material=="Стекло"&&d.stage.Children.Count==1,"Inspector save");
+            CheckStudio(d.p.Layout["weather"].Visible&&d.p.Layout["weather"].Material=="Стекло"&&d.stage.Children.Count==2,"Inspector saves without closing");
+            StudioTestClick(drawer,"Сохранить");StudioTestOutside((Grid)drawer);CheckStudio(d.stage.Children.Count==1,"Outside click dismisses widget settings");
             var crop=GlassCrop(new Rect(-1600,-100,3200,1200),new Rect(-900,20,370,180),new Size(112,62));
             CheckStudio(crop.X>=0&&crop.Y>=0&&crop.Right<=1&&crop.Bottom<=1&&crop.Width>0,"Glass crop bounded");
             var bitmap=SoftWallpaper(false);CheckStudio(bitmap.IsFrozen&&bitmap.PixelWidth<=112&&bitmap.PixelHeight<=112,"Glass caches tiny blurred bitmap");
@@ -51,6 +69,11 @@ public partial class Desk {
             CheckStudio(StudioTestChildren(d.stage.Children[1]).OfType<TextBlock>().Any(x=>x.Text=="Яркость подсветки"),"Music light tab and brightness");
             capture("08-music");
             StudioTestClick(d.stage.Children[1],"×");
+            var synced=ReadTimedLyrics("[offset:+100]\n[00:02.30][00:05.1]Alpha\n[00:04]Beta\n[00:08.010]");
+            CheckStudio(synced.Length==4&&TimedIndex(synced,1)==-1&&synced[TimedIndex(synced,4.1)].Text=="Beta"&&synced[TimedIndex(synced,5.1)].Text=="Alpha","LRC offset, repeated timestamps and seeking");
+            CheckStudio(ReadTimedLyrics("[00:99]invalid").Length==0&&TimedIndex(synced,20)==3&&synced[3].Text=="","Invalid timestamp and blank line");
+            CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
+            log.Add("PASS lyric parser, offsets, repeated timestamps and seeking");
             log.Add("PASS adaptive wallpaper, album light and brightness controls");
             log.Add("PASS inspector, blurred wallpaper glass and add widget");
             d.ShowStudioPlacements();measure();
@@ -89,10 +112,18 @@ public partial class Desk {
             CheckStudio(d.p.StudioBlocks[widget].Length==2&&d.tiles.ContainsKey(widget)&&d.blockPanels[widget].Children[0] is Canvas,"Builder save");
             var record=json.Deserialize<Profile>(json.Serialize(d.p));CheckStudio(record.StudioBlocks[widget][0].Content=="Время"&&record.LayoutPresets["Фокус"]["weather"].X==250,"Profile roundtrip");
             log.Add("PASS builder, undo/redo, layout serialization");
-            d.Settings();measure();capture("05-settings");StudioTestClick(d.studioContent,"Анимации");
-            var motion=StudioTestChildren(d.studioContent).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
-            motion.IsChecked=false;StudioTestClick(d.studioContent,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.studioSection=="Библиотека","Motion setting");
-            d.Settings();d.ShowStudioPlacements();d.Settings();CheckStudio(d.studioSection=="Настройки","Settings can reopen");
+            d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
+            var expanded=StudioTestChildren(settings).OfType<Expander>().Single(x=>Equals(x.Header,"Свой цвет"));expanded.IsExpanded=true;measure();
+            var colorSample=StudioTestChildren(settings).OfType<Button>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="Увеличить образец цвета");
+            CheckStudio(colorSample.MinHeight==70,"Default color sample size");colorSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(colorSample.MinHeight==108,"Color sample expands");capture("10-colors");
+            StudioTestClick(settings,"Анимации");
+            var motion=StudioTestChildren(settings).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
+            motion.IsChecked=false;StudioTestClick(settings,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.stage.Children.Count==2,"Settings saves without closing");
+            StudioTestClick(settings,"Дополнительно");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий DeskLayers на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать DeskLayers.exe вручную")),"GitHub and manual download buttons");
+            measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
+            d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");
             log.Add("PASS");
         }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}

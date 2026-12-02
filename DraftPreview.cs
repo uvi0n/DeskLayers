@@ -15,9 +15,13 @@ public partial class Desk {
         var body=new StackPanel{Width=IsMedia(id)?300:255};
         if(id=="music"){
             var line=new DockPanel();body.Children.Add(line);
-            if(draft.Art)line.Children.Add(new Image{Source=Sample("Dynasty"),Width=62,Height=62,Margin=new Thickness(0,0,10,0)});
+            if(draft.Art){
+                if(art!=null)line.Children.Add(new Image{Source=art,Width=62,Height=62,Margin=new Thickness(0,0,10,0)});
+                else{var glyph=StudioTitle("♫",23);glyph.HorizontalAlignment=HorizontalAlignment.Center;glyph.VerticalAlignment=VerticalAlignment.Center;
+                    line.Children.Add(new Border{Width=62,Height=62,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,10,0),Background=ColorBrush("#303C46"),Child=glyph});}
+            }
             var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};line.Children.Add(details);
-            if(draft.Title)details.Children.Add(Caption("ДИНАСТИЯ",20,ink,true));if(draft.Artist)details.Children.Add(Label("VILLIAN, madk1d",14,ink));
+            if(draft.Title)details.Children.Add(Caption(art==null?"Название трека":status,20,ink,true));if(draft.Artist)details.Children.Add(Label(art==null?"Исполнитель":performer,14,ink));
             if(draft.Player)body.Children.Add(Label("Spotify",11,ink));if(draft.TrackBar)body.Children.Add(new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=4,Foreground=ink,Margin=new Thickness(0,8,0,5)});
             if(draft.Time)body.Children.Add(Label("0:57                                   2:30",11,ink));
             if(draft.Controls){var transport=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
@@ -32,6 +36,6 @@ public partial class Desk {
         else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(Label(t.Text,t.FontSize,ink));
         double scale=draft.Scale>0?draft.Scale:p.Scale;
         var frame=new Border{Child=body,Padding=new Thickness(16),CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=theme=="Pixel Arcade"?PixelPaper():(Brush)new LinearGradientBrush(ColorBrush(top).Color,ColorBrush(bottom).Color,25),LayoutTransform=new ScaleTransform(scale,scale)};
-        frame.ToolTip=draft.Locked?"Положение закреплено":"Положение свободно";StudioMaterial(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art??Sample("Dynasty"));return frame;
+        frame.ToolTip=draft.Locked?"Положение закреплено":"Положение свободно";if(id=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=light?ColorBrush("#E7DDCE"):ColorBrush("#222931");StudioMaterial(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art);return frame;
     }
 }

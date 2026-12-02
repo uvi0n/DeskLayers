@@ -30,7 +30,9 @@ public partial class Desk {
         var check=new CheckBox {Content=caption,IsChecked=value,Margin=new Thickness(0,4,0,3)}; box.Children.Add(check);return check;
     }
     void EditWidget(string id){
-        var pos=p.Layout[id];var draft=pos.Draft();var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
+        var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=id=="music"?CurrentLyricsTrack():""};
+        if(id=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
+        var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(Label("Оформление",18,Brushes.Black));
@@ -57,7 +59,7 @@ public partial class Desk {
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
             var effectPanel=new StackPanel{Tag="music-effects"};
-            StudioMusicOptions(effectPanel,draft,()=>redraw());box.Children.Add(effectPanel);
+            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(effectPanel,draft,lyricEdit);box.Children.Add(effectPanel);
             var detail=new StackPanel();for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
             box.Children.Add(new Expander{Header="Поля и кнопки плеера",Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
         }
@@ -72,11 +74,15 @@ public partial class Desk {
             if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,"Выберите хотя бы один элемент.");return;}
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
             if(id=="music"){
-                pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;
+                pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;
+                if(!String.IsNullOrEmpty(lyricEdit.Key)){
+                    if(IsLocalLrc(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
+                }
+                InvalidateLyrics();
             }
             pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
-            ApplyTheme();ShowTrack();if(!pos.Visible)Toggle(id);Save();w.Close();
+            ApplyTheme();ShowTrack();if(!pos.Visible)Toggle(id);Save();var saved=w.Tag as Action;if(saved!=null)saved();
         }));Inspector(w,id,preview);
     }
     TextBlock level;
@@ -98,7 +104,7 @@ public partial class Desk {
         Glyph(less,"Тише","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L16,8");
         Glyph(more,"Громче","M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,8 L17,8 M14,5 L14,11");
         volume.Children.Add(less);volume.Children.Add(more);level=Metric(volume,12);level.VerticalAlignment=VerticalAlignment.Center;
-        progress.Tick+=delegate {PaintTime();};
+        BuildStudioLyrics(stack);progress.Tick+=delegate {PaintTime();};
     }
     async void Command(int action){
         var s=session;if(s==null)return;
@@ -120,7 +126,7 @@ public partial class Desk {
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
         canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
-        if(session==null){RefreshMusicScenery();return;}
+        if(session==null){RefreshMusicScenery();RenderStudioLyrics(0);return;}
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             TransportIcons();canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
@@ -128,13 +134,14 @@ public partial class Desk {
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
             var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
-            PaintTime();if(playing && duration.TotalSeconds>0 && (pos.Time || pos.TrackBar) && pos.Visible && !studioFocus)progress.Start();
+            PaintTime();progress.Interval=TimeSpan.FromMilliseconds(pos.StudioLyrics?160:1000);
+            if(playing && (pos.Time || pos.TrackBar || pos.StudioLyrics) && pos.Visible && !studioFocus)progress.Start();
         }catch(Exception){}
         RefreshMusicScenery();
     }
     void PaintTime(){
-        if(duration.TotalSeconds<=0){elapsed.Text="";return;}
         double seconds=position.TotalSeconds+(playing?(DateTimeOffset.UtcNow-sampled).TotalSeconds*speed:0);
+        RenderStudioLyrics(Math.Max(0,seconds));if(duration.TotalSeconds<=0){elapsed.Text="";return;}
         var cursor=TimeSpan.FromSeconds(Math.Max(0,Math.Min(duration.TotalSeconds,seconds)));
         string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";elapsed.Text=cursor.ToString(format);endTime.Text=duration.ToString(format);if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
     }

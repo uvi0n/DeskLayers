@@ -74,7 +74,7 @@ public partial class Desk {
         var tools=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(tools,Dock.Right);header.Children.Add(tools);header.Children.Add(StudioTitle("Конструктор",30));
         var leftPanel=new StackPanel();var left=StudioCard(new ScrollViewer{Content=leftPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},10);left.Width=155;DockPanel.SetDock(left,Dock.Left);view.Children.Add(left);
         var properties=new StackPanel();var right=StudioCard(new ScrollViewer{Content=properties,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},12);right.Width=185;right.Margin=new Thickness(10,0,0,0);DockPanel.SetDock(right,Dock.Right);view.Children.Add(right);
-        var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true,Background=new ImageBrush(Sample("Alpine")){Stretch=Stretch.UniformToFill}};
+        var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true,Background=StudioNeutral};
         var canvasBorder=StudioCard(canvas,0);canvasBorder.ClipToBounds=true;
         var dot=new DrawingGroup();using(var dc=dot.Open()){dc.DrawRectangle(ColorBrush("#131921"),null,new Rect(0,0,14,14));dc.DrawEllipse(ColorBrush("#546574"),null,new Point(7,7),.7,.7);}
         var mesh=new DrawingBrush(dot){Viewport=new Rect(0,0,14,14),TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute};

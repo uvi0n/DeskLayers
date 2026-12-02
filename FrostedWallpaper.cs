@@ -32,7 +32,7 @@ public partial class Desk {
     }
     static BitmapSource SoftWallpaper(bool tryActual){
         if(tryActual)try{
-            string path;using(var key=Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"))path=key==null?null:key.GetValue("WallPaper") as string;
+            string path=LocalWallpaperFile();
             if(!String.IsNullOrEmpty(path)&&File.Exists(path)){
                 DateTime stamp=File.GetLastWriteTimeUtc(path);
                 if(glassWallpaper==null || !String.Equals(path,glassPath,StringComparison.OrdinalIgnoreCase)||stamp!=glassStamp){
@@ -41,7 +41,7 @@ public partial class Desk {
                 return glassWallpaper;
             }
         }catch(Exception){}
-        if(glassDemo==null)glassDemo=MakeSoftWallpaper(Sample("Alpine"));return glassDemo;
+        if(glassDemo==null)glassDemo=MakeSoftWallpaper(NeutralWallpaperImage());return glassDemo;
     }
     static Rect GlassCrop(Rect region,Rect window,Size source){
         double ratio=Math.Max(region.Width/source.Width,region.Height/source.Height);

@@ -11,6 +11,7 @@ using Microsoft.Win32;
 
 public partial class Desk {
     Border musicLight;
+    Brush musicBase, musicCombined;
     bool visualAnimated;
     double previousLightStrength;
     Color musicAmbientColor;
@@ -50,11 +51,17 @@ public partial class Desk {
         return new LinearGradientBrush(tone,Color.FromRgb((byte)(tone.R*.47),(byte)(tone.G*.48),(byte)(tone.B*.54)),46){Opacity=.48+.52*Bound(draft.MaterialOpacity,0,1)};
     }
     void BuildMusicScenery(Border shell,StackPanel content,Window tile){
-        shell.Child=null;
-        var grid=new Grid{ClipToBounds=true};
-        musicLight=new Border{IsHitTestVisible=false,Visibility=Visibility.Collapsed};grid.Children.Add(musicLight);
-        grid.Children.Add(content);shell.Child=grid;
+        musicLight=shell;
         tile.IsVisibleChanged+=(s,e)=>RefreshMusicScenery();
+    }
+    void ResetMusicBase(Brush background){
+        musicBase=background;hasAmbientColor=false;
+    }
+    static Brush FullCardGlow(Brush background,Brush glow){
+        var group=new DrawingGroup();using(var dc=group.Open()){
+            var rect=new Rect(0,0,1,1);dc.DrawRectangle(background??StudioNeutral,null,rect);dc.DrawRectangle(glow,null,rect);
+        }
+        return new DrawingBrush(group){Stretch=Stretch.Fill};
     }
     void RefreshMusicScenery(){
         if(musicLight==null)return;
@@ -75,9 +82,10 @@ public partial class Desk {
                 glow.BeginAnimation(RadialGradientBrush.CenterProperty,drift);
                 glow.BeginAnimation(Brush.OpacityProperty,new DoubleAnimation(.13+.26*amount,.28+.62*amount,TimeSpan.FromSeconds(3.2)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});
             }
-            musicLight.Background=glow;
+            musicCombined=FullCardGlow(musicBase,glow);
         }
-        musicLight.Visibility=ShowIf(shown&&(pos.StudioMusicArt||pos.StudioMusicGlow));
+        var result=shown&&(pos.StudioMusicArt||pos.StudioMusicGlow)?musicCombined:musicBase;
+        if(!Object.ReferenceEquals(musicLight.Background,result))musicLight.Background=result??StudioNeutral;
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
         box.Children.Add(StudioTitle("Подсветка плеера",16));
@@ -94,7 +102,7 @@ public partial class Desk {
     static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
         if(!draft.StudioMusicArt&&!draft.StudioMusicGlow)return;
         var tint=draft.StudioMusicArt?VisualTone(image,new Rect(0,0,1,1),Color.FromRgb(71,143,130)):Color.FromRgb(71,143,130);
-        var root=new Grid();var backdrop=new Border{CornerRadius=frame.CornerRadius,Background=new RadialGradientBrush(Color.FromArgb(155,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.18,.15),RadiusX=1,RadiusY=1.25,Opacity=.30+.70*Bound(draft.StudioMusicLight,.15,1)}};
-        frame.Child=null;root.Children.Add(backdrop);root.Children.Add(foreground);frame.Child=root;
+        var glow=new RadialGradientBrush(Color.FromArgb(155,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.18,.15),RadiusX=1,RadiusY=1.25,Opacity=.30+.70*Bound(draft.StudioMusicLight,.15,1)};
+        frame.Background=FullCardGlow(frame.Background,glow);
     }
 }
