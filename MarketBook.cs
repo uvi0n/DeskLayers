@@ -155,12 +155,15 @@ sealed class MarketBook {
         }
         return prices.Count==0?null:new Quotes(now,prices);
     }
-    internal static void SelfTest(){
+    internal void LoadSelfTestQuotes(){
         var date=new DateTime(2026,1,3);
         const string fx="<ValCurs Date='02.01.2026'><Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>80,00</Value></Valute><Valute><CharCode>EUR</CharCode><Nominal>1</Nominal><Value>100,00</Value></Valute><Valute><CharCode>KZT</CharCode><Nominal>100</Nominal><Value>20,00</Value></Valute></ValCurs>";
-        var m=new MarketBook();
-        using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(fx)))m.fiat=ParseFiat(stream,date);
-        m.crypto=ParseCrypto("{\"error\":[],\"result\":{\"XXBTZUSD\":{\"c\":[\"50000.0\",\"1\"]},\"XETHZUSD\":{\"c\":[\"2500.0\",\"1\"]},\"TONUSD\":{\"c\":[\"5.0\",\"1\"]}}}",new DateTimeOffset(date,TimeSpan.Zero));
+        using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(fx)))fiat=ParseFiat(stream,date);
+        crypto=ParseCrypto("{\"error\":[],\"result\":{\"XXBTZUSD\":{\"c\":[\"50000.0\",\"1\"]},\"XETHZUSD\":{\"c\":[\"2500.0\",\"1\"]},\"TONUSD\":{\"c\":[\"5.0\",\"1\"]}}}",new DateTimeOffset(date,TimeSpan.Zero));
+    }
+    internal static void SelfTest(){
+        var date=new DateTime(2026,1,3);
+        var m=new MarketBook();m.LoadSelfTestQuotes();
         decimal value;
         if(m.FiatAt!=new DateTimeOffset(date.AddDays(-1),MoscowOffset)||m.CryptoAt!=new DateTimeOffset(date,TimeSpan.Zero)||
             !m.TryConvert(1,"USD","RUB",out value)||value!=80||
