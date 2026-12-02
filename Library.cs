@@ -68,8 +68,10 @@ public partial class Desk {
         w.Top=Math.Max(SystemParameters.VirtualScreenTop,Math.Min(pos.Y,SystemParameters.VirtualScreenTop+SystemParameters.VirtualScreenHeight-60));
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         if(id=="music") {
-            var row=new DockPanel();stack.Children.Add(row);cover=new Image {Width=60,Height=60,Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,12,0)};row.Children.Add(cover);
-            var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};row.Children.Add(info);title=Metric(info,20);artist=Metric(info,13);BuildPlayer(stack);BuildMusicScenery(shell,stack,w);ShowTrack();
+            cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
+            liveMusicBody=stack;liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
+            title=Metric(liveMusicMetadata,20);artist=Metric(liveMusicMetadata,13);BuildPlayer(liveMusicLyrics);
+            ApplyMusicLayout(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
         } else if(id=="clock"){
             clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;
             var secondary=new WrapPanel();stack.Children.Add(secondary);
@@ -101,7 +103,7 @@ public partial class Desk {
         if(note)shell.SizeChanged+=delegate{
             if(w.SizeToContent==SizeToContent.Manual)notes[id].Fit(shell.ActualHeight-shell.Padding.Top-shell.Padding.Bottom-shell.BorderThickness.Top-shell.BorderThickness.Bottom);
         };
-        if(id=="music")stack.LayoutUpdated+=delegate{double min=(stack.DesiredSize.Height+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale);if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);};
+        if(id=="music")stack.LayoutUpdated+=delegate{double min=Math.Max(CoverLayoutMinimum(pos),(stack.DesiredSize.Height+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale));if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);};
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(w,shell,pos);
         shell.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!pos.Locked && e.ButtonState==MouseButtonState.Pressed){w.DragMove();pos.X=w.Left;pos.Y=w.Top;Save();}};
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
@@ -117,7 +119,7 @@ public partial class Desk {
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music")ResetMusicBase(b.Background);var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
+        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
         ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
     }
     void UpdateExtras(){

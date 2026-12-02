@@ -8,11 +8,12 @@ using System.Windows.Media;
 
 public sealed class WidgetLook {
     public string Font="";
-    public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right";
+    public double MusicCoverRound=-1;
+    public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right",PlayerLayout="classic";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",LyricsStyle=LyricsStyle,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,LyricsStyle=LyricsStyle,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
     }
 }
 public partial class Desk {
@@ -49,7 +50,7 @@ public partial class Desk {
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
         if(id=="weather")items.AddRange(new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
         if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
-        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Кнопки плеера","Playback buttons")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
+        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Общий цвет кнопок и громкости","Shared button and volume color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
     }
@@ -172,6 +173,7 @@ public partial class Desk {
         else if(IsNote(id))notes[id].Personalize(pos,WidgetFont(pos,"Segoe UI"),WidgetBrush(pos,"note-text",ink));
         else if(IsBuilder(id)){var stack=frame.Child as StackPanel;if(stack!=null)stack.Visibility=ShowIf(WidgetPart(pos,"content"));}
         if(id=="music"){
+            ApplyMusicCoverLook(pos);
             title.Foreground=WidgetBrush(pos,"title",ink);artist.Foreground=WidgetBrush(pos,"artist",accent);
             var timelineInk=WidgetBrush(pos,"timeline",accent);elapsed.Foreground=endTime.Foreground=track.Foreground=timelineInk;
             playerName.Foreground=WidgetBrush(pos,"player-name",accent);
