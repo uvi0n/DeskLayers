@@ -128,7 +128,22 @@ public partial class Desk {
         while(lo<=hi){int m=lo+(hi-lo)/2;if(rows[m].Seconds<=second){best=m;lo=m+1;}else hi=m-1;}
         return best;
     }
-    string CurrentLyricsTrack(){return session==null||!studioTrackHasMetadata||String.IsNullOrWhiteSpace(status)?"":(status.Trim()+"\n"+(performer??"").Trim()).ToUpperInvariant();}
+    static bool ResolveLyricNames(string reportedTitle,string reportedArtist,string albumArtist,out string title,out string artist){
+        title=(reportedTitle??"").Trim();artist=(reportedArtist??"").Trim();
+        if(title.Length==0)return false;
+        // Some players publish “Artist — Title” as one field and leave the artist field blank.
+        string[] pair=Regex.Split(title,@"\s+(?:—|–|-)\s+",RegexOptions.CultureInvariant);
+        if(artist.Length==0&&pair.Length==2&&pair.All(item=>!String.IsNullOrWhiteSpace(item))){
+            var availableArtist=CleanTrackString(albumArtist);
+            if(availableArtist.Length==0||availableArtist==CleanTrackString(pair[0])){
+                artist=pair[0].Trim();title=pair[1].Trim();
+            }
+        }
+        if(artist.Length==0)artist=(albumArtist??"").Trim();
+        string check=CleanTrackString(artist);
+        return check.Length>0&&check!="VARIOUS ARTISTS"&&check!="РАЗНЫЕ ИСПОЛНИТЕЛИ"&&check!="ЯНДЕКС МУЗЫКА";
+    }
+    string CurrentLyricsTrack(){return session==null||!studioTrackHasMetadata?"":(lyricTrackTitle+"\n"+lyricTrackArtist).ToUpperInvariant();}
     static bool IsLocalLrc(string filename){
         Uri uri;return !String.IsNullOrWhiteSpace(filename)&&Uri.TryCreate(filename,UriKind.Absolute,out uri)&&uri.IsFile&&!uri.IsUnc&&Path.GetExtension(filename).Equals(".lrc",StringComparison.OrdinalIgnoreCase);
     }
@@ -226,6 +241,11 @@ public partial class Desk {
             CheckStudio(ExactLyricsHit(duet,"Династия",credit,150),"Recorded duo credits match platform display separators");
         CheckStudio(!ExactLyricsHit(duet,"Династия","VILLIAN & Another",150)&&!ExactLyricsHit(duet,"Династия (Live)","VILLIAN & madk1d",150)&&
             !ExactLyricsHit(duet,"Династия","VILLIAN & madk1d",160),"Separator normalization does not guess the artist or edition");
+        string browserTitle,browserArtist;
+        CheckStudio(ResolveLyricNames("VILLIAN & madk1d — ДИНАСТИЯ","","",out browserTitle,out browserArtist)&&browserTitle=="ДИНАСТИЯ"&&
+            ExactLyricsHit(duet,browserTitle,browserArtist,150),"Combined Windows media metadata can find the exact duet");
+        CheckStudio(ResolveLyricNames("Династия","","VILLIAN, madk1d",out browserTitle,out browserArtist)&&ExactLyricsHit(duet,browserTitle,browserArtist,150)&&
+            !ResolveLyricNames("Династия","","Various Artists",out browserTitle,out browserArtist),"Use the album artist only when the track artist is missing");
         var plain=new LyricsRecord{trackName="Ёлка",artistName="Band, Guest",albumName="Album",duration=180,plainLyrics="Test plain lyrics."};
         CheckStudio(BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180)==null&&
             BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180,false)==plain&&
@@ -328,7 +348,7 @@ public partial class Desk {
                     else if(delay!=null&&delay.Date.HasValue)until=delay.Date.Value.UtcDateTime;
                     lyricsRateUntil=until>DateTime.UtcNow?until:DateTime.UtcNow.AddMinutes(2);
                 }
-                if((int)reply.StatusCode>=500)reply.EnsureSuccessStatusCode();
+                if((int)reply.StatusCode!=404&&(int)reply.StatusCode!=429)reply.EnsureSuccessStatusCode();
                 if(!reply.IsSuccessStatusCode)return new LyricsRecord[0];
                 var raw=await reply.Content.ReadAsStringAsync();
                 if(raw.Length>2097152)return new LyricsRecord[0];
@@ -352,7 +372,7 @@ public partial class Desk {
         DateTime reset;if(lyricsRetry.TryGetValue(key,out reset)&&DateTime.UtcNow<reset)return;
         if(lyricsRetry.Count>=80)lyricsRetry.Clear();
         lyricsRetry[key]=DateTime.UtcNow.AddSeconds(35);
-        string name=status,artistName=performer,album=studioTrackAlbum;
+        string name=lyricTrackTitle,artistName=lyricTrackArtist,album=studioTrackAlbum;
         findingLyrics=true;SetLyricStatus(key,"search");
         try{
             var match=await FindLyrics(name,artistName,album,span,()=>key==CurrentLyricsTrack()&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus));
@@ -369,7 +389,8 @@ public partial class Desk {
     }
     string AutomaticLyricStatus(){
         if(!p.Layout["music"].StudioAutoLyrics)return L("Включите автопоиск и сохраните один раз.","Turn on auto lookup and save once.");
-        if(String.IsNullOrEmpty(CurrentLyricsTrack()))return L("Сначала запустите трек.","Play a track first.");
+        if(session==null)return L("Windows не видит плеер. Запустите музыку и проверьте, есть ли трек в панели громкости Windows.","Windows cannot see a player. Start playback and check the Windows media panel.");
+        if(String.IsNullOrEmpty(CurrentLyricsTrack()))return L("Плеер не передал название или исполнителя трека.","The player did not supply the track title or artist.");
         if(lyricLookupKey!=CurrentLyricsTrack())return L("Ожидаю данные трека…","Waiting for track information…");
         switch(lyricLookupState){
             case "ready":return L("Синхронный текст найден.","Synced lyrics found.");
@@ -434,7 +455,7 @@ public partial class Desk {
             if(edit.Key!=CurrentLyricsTrack()){note.Text=L("Трек изменился. Откройте настройки снова.","The track changed. Reopen settings.");return;}
             findingLyrics=true;searchLyrics.IsEnabled=false;note.Text=L("Ищу синхронный текст…","Looking for synced lyrics…");
             try{
-                var payload=await FindLyrics(status,performer,studioTrackAlbum,LookupDuration(),()=>edit.Key==CurrentLyricsTrack());
+                var payload=await FindLyrics(lyricTrackTitle,lyricTrackArtist,studioTrackAlbum,LookupDuration(),()=>edit.Key==CurrentLyricsTrack());
                 if(edit.Key!=CurrentLyricsTrack()){note.Text=L("Для другого трека откройте настройки заново.","Reopen settings to look up another track.");return;}
                 if(!CacheLyrics(edit.Key,payload)){
                     note.Text=DateTime.UtcNow<lyricsRateUntil?L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later."):
