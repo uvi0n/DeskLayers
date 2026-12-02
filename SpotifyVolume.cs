@@ -26,7 +26,7 @@ public partial class Desk {
     int? volumePaintedLevel;
     bool updatingVolume,draggingVolume;
     int lastAudibleVolume=55;
-    string queuedVolumeSource,volumeReadSource;
+    string queuedVolumeSource,volumeReadSource,volumeDragSource;
     DateTime nextVolumeRead;
     readonly DispatcherTimer volumeCommit=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(125)};
     const string SpeakerOn="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,5 L13,7 13,9 11,11 M14,3 L16,6 16,10 14,13";
@@ -36,6 +36,16 @@ public partial class Desk {
         var geometry=Geometry.Parse(data);geometry.Freeze();return geometry;
     }
     static double VolumeDelta(int current,double target){return (Bound(target,0,100)-Bound(current,0,100))/100;}
+    static double VolumeWriteDelta(int current,double requested){
+        // Native reads quantize the level. Make slider endpoints exact, not merely rounded to 0/100.
+        return requested<=0?-1:requested>=100?1:VolumeDelta(current,requested);
+    }
+    static bool SameVolumeSource(string expected,string actual){
+        return !String.IsNullOrEmpty(expected)&&String.Equals(expected,actual,StringComparison.OrdinalIgnoreCase);
+    }
+    string CurrentVolumeSource(){
+        return session==null||studioFocus||!p.Layout["music"].Visible||!p.Layout["music"].Volume?null:session.SourceAppUserModelId;
+    }
     static Slider VolumeControl(double value,Brush ink){
         var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=22,Width=CompactVolumeWidth,TickFrequency=1,SmallChange=2,LargeChange=10,
             IsMoveToPointEnabled=true,IsSnapToTickEnabled=true,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft,
@@ -58,17 +68,31 @@ public partial class Desk {
         volumeToggle=Flat("",L("Вернуть звук","Unmute"),MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
         volumeSpeaker=new System.Windows.Shapes.Path{Data=SpeakerOffGeometry,Stroke=Brushes.White,StrokeThickness=1.7,
             StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform,Width=15,Height=15};
-        volumeToggle.Content=volumeSpeaker;volumeToggle.Width=25;volumeToggle.Height=23;volumeToggle.Padding=new Thickness(7);
+        volumeToggle.Content=volumeSpeaker;volumeToggle.Width=25;volumeToggle.Height=23;volumeToggle.Padding=new Thickness(3);
         DockPanel.SetDock(volumeToggle,Dock.Left);row.Children.Add(volumeToggle);
         volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
         volumeSlider.ToolTip=L("Нет аудиосессии","No audio session");
         row.Children.Add(volumeSlider);
         volumePoll.Tick+=(s,e)=>ReadVolumeControl();
         volumeCommit.Tick+=(s,e)=>{volumeCommit.Stop();if(!draggingVolume)StoreVolume(queuedVolumeSource,volumeSlider.Value);};
-        volumeSlider.ValueChanged+=(s,e)=>{if(updatingVolume||session==null)return;queuedVolumeSource=session.SourceAppUserModelId;
-            volumeSlider.ToolTip=Math.Round(volumeSlider.Value)+" %";if(!draggingVolume){volumeCommit.Stop();volumeCommit.Start();}};
-        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler((s,e)=>{draggingVolume=true;volumeCommit.Stop();}));
-        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler((s,e)=>{draggingVolume=false;StoreVolume(queuedVolumeSource,volumeSlider.Value);}));
+        // The widget behind this control is draggable; only the slider owns clicks on its track.
+        volumeSlider.MouseLeftButtonDown+=(s,e)=>e.Handled=true;
+        volumeSlider.ValueChanged+=(s,e)=>{
+            if(updatingVolume)return;
+            volumeSlider.ToolTip=Math.Round(volumeSlider.Value)+" %";
+            if(draggingVolume)return;
+            queuedVolumeSource=CurrentVolumeSource();
+            if(!SameVolumeSource(queuedVolumeSource,volumeReadSource))return;
+            volumeCommit.Stop();volumeCommit.Start();
+        };
+        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler((s,e)=>{
+            draggingVolume=true;volumeCommit.Stop();volumeDragSource=volumeReadSource;
+        }));
+        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler((s,e)=>{
+            string source=volumeDragSource;draggingVolume=false;volumeDragSource=null;
+            if(e.Canceled){nextVolumeRead=DateTime.MinValue;ReadVolumeControl();return;}
+            StoreVolume(source,volumeSlider.Value);
+        }));
     }
     void PaintVolume(int? value){
         if(volumeSlider==null||draggingVolume)return;
@@ -91,24 +115,27 @@ public partial class Desk {
     }
     void ReadVolumeControl(){
         if(volumeSlider==null||IsDesignSelfTest||draggingVolume||volumeCommit.IsEnabled||studioFocus||!p.Layout["music"].Visible||!p.Layout["music"].Volume)return;
-        string source=session==null?null:session.SourceAppUserModelId;
-        if(!String.Equals(source,volumeReadSource,StringComparison.Ordinal)){volumeReadSource=source;nextVolumeRead=DateTime.MinValue;lastAudibleVolume=55;}
+        string source=CurrentVolumeSource();
+        if(!String.Equals(source,volumeReadSource,StringComparison.OrdinalIgnoreCase)){volumeReadSource=source;nextVolumeRead=DateTime.MinValue;lastAudibleVolume=55;}
         if(DateTime.UtcNow<nextVolumeRead)return;
         nextVolumeRead=DateTime.UtcNow.AddSeconds(3);
         try{PaintVolume(source==null?null:PlayerAudio.Adjust(source,0));}catch(Exception){PaintVolume(null);}
     }
     void StoreVolume(string source,double requested){
-        if(volumeSlider==null||IsDesignSelfTest||session==null||!String.Equals(source,session.SourceAppUserModelId,StringComparison.Ordinal))return;
+        if(volumeSlider==null||IsDesignSelfTest)return;
+        if(!SameVolumeSource(source,CurrentVolumeSource())){
+            nextVolumeRead=DateTime.MinValue;ReadVolumeControl();return;
+        }
         try{
             var value=PlayerAudio.Adjust(source,0);
             if(!value.HasValue){PaintVolume(null);return;}
             if(value.Value>0&&requested==0)lastAudibleVolume=value.Value;
-            var changed=PlayerAudio.Adjust(source,(float)VolumeDelta(value.Value,requested));
+            var changed=PlayerAudio.Adjust(source,(float)VolumeWriteDelta(value.Value,requested));
             PaintVolume(changed);
         }catch(Exception){PaintVolume(null);}
     }
     void MutePlayerVolume(){
-        if(session==null||!volumeSlider.IsEnabled)return;
-        StoreVolume(session.SourceAppUserModelId,volumeSlider.Value>0?0:Math.Max(1,lastAudibleVolume));
+        if(!volumeSlider.IsEnabled)return;
+        StoreVolume(volumeReadSource,volumeSlider.Value>0?0:Math.Max(1,lastAudibleVolume));
     }
 }

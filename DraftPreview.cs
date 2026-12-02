@@ -20,13 +20,11 @@ public partial class Desk {
             var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};line.Children.Add(details);
             if(draft.Title)details.Children.Add(Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true));if(draft.Artist)details.Children.Add(Label(art==null?L("Исполнитель","Artist"):performer,14,WidgetBrush(draft,"artist",accent)));
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
-            if(draft.Player)body.Children.Add(Label("Spotify",11,accent));if(draft.TrackBar)body.Children.Add(new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=4,Foreground=timelineInk,Margin=new Thickness(0,8,0,5)});
+            if(draft.Player)body.Children.Add(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)));if(draft.TrackBar)body.Children.Add(new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=4,Foreground=timelineInk,Margin=new Thickness(0,8,0,5)});
             if(draft.Time)body.Children.Add(Label("0:57                                   2:30",11,timelineInk));
-            if(draft.Controls){var transport=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
-                var circle=WidgetBrush(draft,"transport",ink);
-                transport.Children.Add(ExampleIcon("M1,1 H4 V15 H1 Z M15,1 L5,8 L15,15 Z",transportInk,14));transport.Children.Add(new Border{Width=36,Height=36,Margin=new Thickness(18,4,18,4),CornerRadius=new CornerRadius(18),Background=circle,Child=ExampleIcon("M2,1 H6 V15 H2 Z M10,1 H14 V15 H10 Z",SwatchInk(((SolidColorBrush)circle).Color),14)});transport.Children.Add(ExampleIcon("M12,1 H15 V15 H12 Z M1,1 L11,8 L1,15 Z",transportInk,14));body.Children.Add(transport);}
+            if(draft.Controls)body.Children.Add(TransportPreview(TransportStyle(draft),transportInk));
             if(draft.Volume)body.Children.Add(SpotifyVolumePreview(transportInk));
-            if(draft.StudioLyrics){var lineText=Label(L("Здесь появится строка трека","Synced lyrics appear here"),14,WidgetBrush(draft,"lyrics",ink));lineText.TextAlignment=TextAlignment.Center;body.Children.Add(lineText);}
+            if(draft.StudioLyrics)body.Children.Add(LyricPreview(draft,ink,accent));
         }else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)));

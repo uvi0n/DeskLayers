@@ -9,17 +9,64 @@ using Windows.Media.Control;
 
 public partial class Desk {
     static readonly string[] palettes={"Midnight","Paper","Orchid","Pixel Arcade","Vinyl","Sorbet","Glacier"};
-    static readonly ControlTemplate transportSkin=(ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='disc' Background='{TemplateBinding Background}' CornerRadius='40'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.78'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.6'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='disc' Property='Opacity' Value='.35'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+    static readonly string[] transportStyles={"spotify","square","outline","minimal"};
+    static readonly ControlTemplate[] transportSkins={TransportSkin(40),TransportSkin(7),TransportSkin(9)};
+    const string prevGeometry="M1,1 H4 V15 H1 Z M15,1 L5,8 L15,15 Z";
+    const string nextGeometry="M12,1 H15 V15 H12 Z M1,1 L11,8 L1,15 Z";
+    const string pauseGeometry="M2,1 H6 V15 H2 Z M10,1 H14 V15 H10 Z";
+    const string playGeometry="M3,1 L15,8 L3,15 Z";
     Brush symbolInk=Brushes.White;
-    void Symbol(Button b,string name,string geometry,bool primary){
-        var icon=new System.Windows.Shapes.Path {Data=Geometry.Parse(geometry),Fill=primary?SwatchInk(((SolidColorBrush)symbolInk).Color):symbolInk,Stretch=Stretch.Uniform,Width=primary?16:14,Height=primary?16:14};
-        b.Content=icon;b.Template=transportSkin;b.Background=primary?symbolInk:Brushes.Transparent;b.Width=b.Height=primary?40:32;
+    static ControlTemplate TransportSkin(int radius){
+        return (ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='disc' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='"+radius+"'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.75'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.56'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='disc' Property='Opacity' Value='.35'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+    }
+    static string TransportStyle(Placement pos){
+        var style=pos!=null&&pos.Look!=null?pos.Look.TransportStyle:null;
+        return Array.IndexOf(transportStyles,style)>=0?style:transportStyles[0];
+    }
+    static void Symbol(Button b,string name,string geometry,bool primary,string style,Brush ink){
+        var color=ink as SolidColorBrush;
+        bool square=style=="square", outlined=style=="outline", minimal=style=="minimal";
+        bool filled=primary&&!outlined&&!minimal;
+        var fill=filled&&color!=null?SwatchInk(color.Color):ink;
+        var key=style+geometry+fill+ink;
+        if(!Equals(b.Tag,key)){
+            b.Tag=key;b.Content=ExampleIcon(geometry,fill,primary?16:13);
+            b.Template=transportSkins[square?1:outlined?2:0];
+            b.Background=filled?ink:square&&color!=null?new SolidColorBrush(Color.FromArgb(30,color.Color.R,color.Color.G,color.Color.B)):Brushes.Transparent;
+            b.BorderBrush=outlined?ink:Brushes.Transparent;b.BorderThickness=new Thickness(outlined?1:0);
+            b.Width=b.Height=primary?40:32;b.Padding=new Thickness(0);b.Margin=new Thickness(3,3,3,3);
+        }
         b.ToolTip=name;AutomationProperties.SetName(b,name);
     }
     void TransportIcons(){
-        Symbol(previous,L("Предыдущий трек","Previous track"),"M1,1 H4 V15 H1 Z M15,1 L5,8 L15,15 Z",false);
-        Symbol(toggle,playing?L("Пауза","Pause"):L("Воспроизвести","Play"),playing?"M2,1 H6 V15 H2 Z M10,1 H14 V15 H10 Z":"M3,1 L15,8 L3,15 Z",true);
-        Symbol(next,L("Следующий трек","Next track"),"M12,1 H15 V15 H12 Z M1,1 L11,8 L1,15 Z",false);
+        var style=TransportStyle(p.Layout["music"]);
+        Symbol(previous,L("Предыдущий трек","Previous track"),prevGeometry,false,style,symbolInk);
+        Symbol(toggle,playing?L("Пауза","Pause"):L("Воспроизвести","Play"),playing?pauseGeometry:playGeometry,true,style,symbolInk);
+        Symbol(next,L("Следующий трек","Next track"),nextGeometry,false,style,symbolInk);
+    }
+    static StackPanel TransportPreview(string style,Brush ink){
+        var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,IsHitTestVisible=false};
+        foreach(var geometry in new[]{prevGeometry,pauseGeometry,nextGeometry}){
+            var b=new Button{Focusable=false};
+            Symbol(b,"",geometry,geometry==pauseGeometry,style,ink);row.Children.Add(b);
+        }
+        return row;
+    }
+    void AddTransportOptions(StackPanel box,Placement draft,Action redraw){
+        box.Children.Add(StudioTitle(L("Стиль кнопок","Button style"),15));
+        var hint=Label(L("Для кнопок назад, пауза и вперёд.","Applies to previous, play/pause, and next."),12,StudioMuted);
+        hint.Margin=new Thickness(0,4,0,8);box.Children.Add(hint);
+        var names=new[]{L("Как в Spotify","Spotify-style"),L("Квадратные","Square"),L("Контурные","Outline"),L("Минимализм","Minimal")};
+        var row=new WrapPanel{Margin=new Thickness(0,0,0,12)};box.Children.Add(row);
+        Action highlight=()=>{foreach(Button b in row.Children)b.Background=Equals(b.Tag,TransportStyle(draft))?StudioSelected:StudioPanel;};
+        for(int i=0;i<names.Length;i++){
+            string style=transportStyles[i],name=names[i];
+            var button=StudioButton("",()=>{draft.Look.TransportStyle=style;highlight();redraw();});button.Tag=style;button.Width=158;
+            var content=new StackPanel();content.Children.Add(TransportPreview(style,StudioText));
+            var label=Label(name,12,StudioText);label.HorizontalAlignment=HorizontalAlignment.Center;content.Children.Add(label);
+            button.Content=content;AutomationProperties.SetName(button,name);row.Children.Add(button);
+        }
+        highlight();
     }
     Grid timeline;
     ProgressBar track;

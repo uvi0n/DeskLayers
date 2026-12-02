@@ -75,15 +75,21 @@ public partial class Desk {
         foreach(var c in new[]{grid,monday,weekends})c.Visibility=ShowIf(id=="calendar");
         if(IsMedia(id))MediaOptions(box,draft,()=>redraw());
         if(IsBuilder(id))box.Children.Add(ActionButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
-        AddWidgetLook(box,id,draft,()=>redraw());
+        var typePanel=id=="music"?new StackPanel{Tag="widget-typography"}:box;
+        AddWidgetLook(typePanel,id,draft,()=>redraw(),id=="music");
+        if(id=="music")box.Children.Add(typePanel);
         var options=new List<CheckBox>();
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={L("Обложка","Album art"),L("Название трека","Track title"),L("Исполнитель","Artist"),L("Название плеера","Player name"),L("Время и длительность","Elapsed time and duration"),L("Управление треком","Playback controls"),L("Громкость плеера","Player volume"),L("Полоса трека и перемотка","Progress bar and seeking")};
             var effectPanel=new StackPanel{Tag="music-effects"};
-            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(effectPanel,draft,lyricEdit,()=>redraw());box.Children.Add(effectPanel);
-            var detail=new StackPanel();for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
-            box.Children.Add(new Expander{Header=L("Поля и кнопки плеера","Player details and controls"),Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
+            var lyricsPanel=new StackPanel{Tag="music-lyrics"};
+            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
+            var detail=new StackPanel{Tag="music-controls"};
+            AddTransportOptions(detail,draft,()=>redraw());
+            detail.Children.Add(StudioTitle(L("Элементы плеера","Player elements"),15));
+            for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
+            box.Children.Add(detail);
         }
         redraw=delegate{
             draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;
@@ -148,14 +154,14 @@ public partial class Desk {
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
             var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
-            PaintTime();progress.Interval=TimeSpan.FromMilliseconds(pos.StudioLyrics?160:1000);
+            PaintTime();progress.Interval=TimeSpan.FromMilliseconds(!pos.StudioLyrics?1000:LyricStyle(pos)=="karaoke"?90:160);
             if(playing && (pos.Time || pos.TrackBar || pos.StudioLyrics) && pos.Visible && !studioFocus)progress.Start();
         }catch(Exception){}
         ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
     }
     void PaintTime(){
-        double seconds=position.TotalSeconds+(playing?(DateTimeOffset.UtcNow-sampled).TotalSeconds*speed:0);
-        RenderStudioLyrics(Math.Max(0,seconds));if(duration.TotalSeconds<=0){elapsed.Text="";return;}
+        double seconds=CurrentMediaSeconds();
+        RenderStudioLyrics(seconds);if(duration.TotalSeconds<=0){elapsed.Text="";return;}
         var cursor=TimeSpan.FromSeconds(Math.Max(0,Math.Min(duration.TotalSeconds,seconds)));
         string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";elapsed.Text=cursor.ToString(format);endTime.Text=duration.ToString(format);if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
     }

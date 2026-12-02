@@ -100,7 +100,7 @@ public partial class Desk : Window {
             }
         } catch(Exception) { }
     }
-    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery();RenderStudioLyrics(position.TotalSeconds);CheckAutoLyrics(); }
+    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery();RenderStudioLyrics(CurrentMediaSeconds());CheckAutoLyrics(); }
     void UpdateClock() {
         var now=DateTime.Now;
         if(clock!=null&&clockDay!=null&&date!=null&&calendar!=null){
@@ -182,8 +182,8 @@ public partial class Desk : Window {
         weatherPanel.Children.Add(StudioTitle(L("Город · Open-Meteo","City · Open-Meteo"),21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
         advanced.Children.Add(StudioTitle(L("Запуск и обновления","Startup and updates"),21));
         advanced.Children.Add(StudioButton(L("Быстрый старт","Quick Start"),()=>{w.Close();ShowWelcome(false);}));
-        advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
-        advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
+        advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
+        advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://raw.githubusercontent.com/uvi0n/Slot/main/DeskLayers.exe")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
