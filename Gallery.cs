@@ -52,7 +52,7 @@ public partial class Desk {
             var label=Label(caption,id=="clock"?54:26,white);label.HorizontalAlignment=HorizontalAlignment.Center;label.VerticalAlignment=VerticalAlignment.Center;body.Children.Add(label);
         }return body;
     }
-    void Inspector(Window token,string id,FrameworkElement preview){StudioInspector(token,id,preview);}
+    void Inspector(Window token,string id,FrameworkElement preview,Action<bool> colorPreview){StudioInspector(token,id,preview,colorPreview);}
     static bool Video(string path){return new[]{".mp4",".wmv",".mov",".m4v",".avi"}.Contains(Path.GetExtension(path).ToLowerInvariant());}
     static BitmapSource Still(string path,int width){var img=new BitmapImage();using(var f=File.OpenRead(path)){img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;img.DecodePixelWidth=width;img.StreamSource=f;img.EndInit();}img.Freeze();return img;}
     event Action<string> MediaChanged;

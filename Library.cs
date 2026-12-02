@@ -107,10 +107,12 @@ public partial class Desk {
             title=Metric(liveMusicMetadata,20);artist=Metric(liveMusicMetadata,13);BuildPlayer(liveMusicLyrics);
             ApplyMusicLayout(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
         } else if(id=="clock"){
-            clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;
-            var secondary=new WrapPanel();stack.Children.Add(secondary);
-            clockDay=Label("",13,white);clockDay.Margin=new Thickness(0,0,9,0);secondary.Children.Add(clockDay);
-            date=Label("",13,white);secondary.Children.Add(date);
+            stack.MinWidth=0;stack.ClipToBounds=true;shell.ClipToBounds=true;
+            clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;clock.TextAlignment=TextAlignment.Center;
+            clock.TextTrimming=TextTrimming.None;clock.Margin=new Thickness(0,1,0,1);
+            var secondary=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,ClipToBounds=true};stack.Children.Add(secondary);
+            clockDay=Label("",13,white);clockDay.Margin=new Thickness(0,1,9,1);secondary.Children.Add(clockDay);
+            date=Label("",13,white);date.Margin=new Thickness(0,1,0,1);secondary.Children.Add(date);
             w.SizeChanged+=(sender,args)=>ClockLooks(w,pos);
         }
         else if(id=="weather"){

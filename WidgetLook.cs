@@ -68,7 +68,7 @@ public partial class Desk {
         .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray());
     static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
-    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw){
+    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor){
         if(draft.Look==null)draft.Look=new WidgetLook();
         var body=new StackPanel();box.Children.Add(body);
         string defaultFontLabel=L(DefaultFont,"Default");
@@ -104,6 +104,9 @@ public partial class Desk {
         body.Children.Add(StudioTitle(L("Цвета элементов","Element colors"),15));
         var descriptors=VisualColors(id).Concat(new[]{new[]{"unified-ink",L("Общий цвет текста и значков","Shared text and icon color")}}).ToArray();
         var unifiedNote=Label("",12,StudioMuted);unifiedNote.TextWrapping=TextWrapping.Wrap;
+        Action<string> clearColor=null;
+        var resetShared=StudioButton(L("Сбросить общий цвет","Reset shared color"),()=>clearColor("unified-ink"));
+        resetShared.Name="ResetSharedWidgetColor";resetShared.Visibility=Visibility.Collapsed;
         var role=new ComboBox{Name="WidgetColorRole",ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,6,0,6)};
         System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));
         var quickClockColors=new List<Action>();
@@ -127,7 +130,10 @@ public partial class Desk {
             }
         }
         body.Children.Add(role);
-        body.Children.Add(StudioButton(L("Общий цвет","Shared color"),()=>role.SelectedIndex=descriptors.Length-1));
+        var sharedActions=new DockPanel();
+        resetShared.Margin=new Thickness(7,0,0,0);DockPanel.SetDock(resetShared,Dock.Right);sharedActions.Children.Add(resetShared);
+        sharedActions.Children.Add(StudioButton(L("Общий цвет","Shared color"),()=>role.SelectedIndex=descriptors.Length-1));
+        body.Children.Add(sharedActions);
         body.Children.Add(unifiedNote);
         var colorField=new DockPanel{Margin=new Thickness(0,0,0,5)};body.Children.Add(colorField);
         var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
@@ -143,6 +149,7 @@ public partial class Desk {
             unifiedNote.Text=unified?L("Общий цвет включён. Сбросьте его, чтобы вернуть отдельные цвета.","Shared color is on. Reset it to restore individual colors."):
                 k=="unified-ink"?L("Один цвет для текста и значков; фон не меняется.","One color for text and icons; backgrounds stay the same."):"";
             unifiedNote.Visibility=ShowIf(unifiedNote.Text.Length>0);
+            resetShared.Visibility=ShowIf(unified);
             foreach(var paint in quickClockColors)paint();
         };
         chip.TextChanged+=(sender,eventArgs)=>{
@@ -153,11 +160,22 @@ public partial class Desk {
             }
             paintSwatch();
         };
-        role.SelectionChanged+=(sender,eventArgs)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;paintSwatch();};
+        clearColor=key=>{
+            if(String.IsNullOrEmpty(key))return;
+            bool removed=draft.Look.Colors.Remove(key);
+            if(role.SelectedIndex>=0&&descriptors[role.SelectedIndex][0]==key){changing=true;chip.Clear();changing=false;}
+            paintSwatch();if(removed)redraw();
+        };
+        role.SelectionChanged+=(sender,eventArgs)=>{
+            if(role.SelectedIndex<0)return;
+            var key=descriptors[role.SelectedIndex][0];changing=true;chip.Text=WidgetColor(draft,key)??"";changing=false;
+            paintSwatch();selectPreviewColor(key);
+        };
         paintSwatch();body.Loaded+=(sender,args)=>{showSample();paintSwatch();};
         var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,7)};body.Children.Add(picker);
         picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
-        body.Children.Add(StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>chip.Clear()));
+        var resetRole=StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>{if(role.SelectedIndex>=0)clearColor(descriptors[role.SelectedIndex][0]);});
+        resetRole.Name="ResetSelectedWidgetColor";body.Children.Add(resetRole);
     }
     void AddWidgetParts(StackPanel box,string id,Placement draft,Action redraw){
         var parts=VisualParts(id);if(parts.Length==0)return;
@@ -168,22 +186,109 @@ public partial class Desk {
             visible.Checked+=(s,e)=>refresh();visible.Unchecked+=(s,e)=>refresh();
         }
     }
+    struct ClockTextExtent {
+        public double Width,Height;
+        public ClockTextExtent(double width,double height){Width=width;Height=height;}
+    }
+    static readonly Dictionary<Typeface,ClockTextExtent> clockNumberExtents=new Dictionary<Typeface,ClockTextExtent>();
+    static readonly Dictionary<Typeface,ClockTextExtent[]> clockMetaExtents=new Dictionary<Typeface,ClockTextExtent[]>();
+    static ClockTextExtent MeasureClockText(string value,Typeface font){
+        var measurement=new FormattedText(value,UiCulture,FlowDirection.LeftToRight,font,100,Brushes.White);
+        double width=measurement.WidthIncludingTrailingWhitespace+Math.Abs(measurement.OverhangLeading)+Math.Abs(measurement.OverhangTrailing);
+        return new ClockTextExtent(width/100,Math.Max(measurement.Height,measurement.Extent)/100);
+    }
+    static ClockTextExtent ClockNumberExtent(Typeface font){
+        ClockTextExtent extent;
+        if(clockNumberExtents.TryGetValue(font,out extent))return extent;
+        double digit=0,colon=0,height=0;
+        foreach(char symbol in "0123456789:"){
+            var measured=MeasureClockText(symbol.ToString(),font);
+            if(symbol==':')colon=measured.Width;else digit=Math.Max(digit,measured.Width);
+            height=Math.Max(height,measured.Height);
+        }
+        extent=new ClockTextExtent((digit*4+colon)*1.035,height*1.035);
+        foreach(char symbol in "0123456789"){
+            var run=MeasureClockText(""+symbol+symbol+":"+symbol+symbol,font);
+            extent.Width=Math.Max(extent.Width,run.Width*1.035);extent.Height=Math.Max(extent.Height,run.Height*1.035);
+        }
+        clockNumberExtents[font]=extent;return extent;
+    }
+    static ClockTextExtent[] ClockMetaExtent(Typeface font){
+        ClockTextExtent[] cache;
+        if(clockMetaExtents.TryGetValue(font,out cache))return cache;
+        var fullDay=UiCulture.DateTimeFormat.DayNames.Select(day=>MeasureClockText(day,font)).ToArray();
+        var fullDate=Enumerable.Range(1,12).SelectMany(m=>new[]{1,8,18,28}.Select(day=>new DateTime(2000,m,day)))
+            .Select(day=>MeasureClockText(day.ToString("d MMMM",UiCulture),font)).ToArray();
+        cache=new[]{new ClockTextExtent(fullDay.Max(x=>x.Width)*1.025,fullDay.Max(x=>x.Height)*1.035),
+            new ClockTextExtent(fullDate.Max(x=>x.Width)*1.025,fullDate.Max(x=>x.Height)*1.035)};
+        clockMetaExtents[font]=cache;return cache;
+    }
+    static double ClockScale(double scale){return Double.IsNaN(scale)||Double.IsInfinity(scale)||scale<=0?1:scale;}
+    static Thickness ClockContentPadding(double width,double height,double scale){
+        scale=ClockScale(scale);
+        return new Thickness(Math.Min(20,width/scale*.19),Math.Min(12,height/scale*.18),
+            Math.Min(20,width/scale*.19),Math.Min(14,height/scale*.20));
+    }
+    static ClockTextExtent FitClockFonts(double width,double height,double scale,Thickness padding,Thickness border,
+        Typeface digits,Typeface secondary,bool showTime,bool showWeekday,bool showDate){
+        width=Double.IsNaN(width)||Double.IsInfinity(width)||width<=0?218:width;
+        height=Double.IsNaN(height)||Double.IsInfinity(height)||height<=0?105:height;
+        scale=ClockScale(scale);
+        double insideWidth=Math.Max(1,width/scale-padding.Left-padding.Right-border.Left-border.Right-2);
+        double insideHeight=Math.Max(1,height/scale-padding.Top-padding.Bottom-border.Top-border.Bottom-2);
+        bool metadata=showWeekday||showDate;
+        var number=ClockNumberExtent(digits);
+        var side=metadata?ClockMetaExtent(secondary):null;
+        double combinedWidth=metadata?(showWeekday?side[0].Width:0)+(showDate?side[1].Width:0):1;
+        double combinedHeight=metadata?Math.Max(showWeekday?side[0].Height:0,showDate?side[1].Height:0):0;
+        double sideLimit=metadata?(insideWidth-(showWeekday&&showDate?9:0))/Math.Max(.1,combinedWidth):0;
+        double preferred=Bound(46*Math.Min(width/218,height/(metadata?105:82)),1,250);
+        Func<double,double> metaSize=digitsSize=>metadata?Math.Max(1,Math.Min(45,Math.Min(sideLimit,showTime?digitsSize*.32:preferred*.52))):1;
+        if(!showTime)return new ClockTextExtent(1,Bound(Math.Min(metaSize(1),(insideHeight-2)/Math.Max(.1,combinedHeight)),1,45));
+        double low=1,high=Math.Max(1,Math.Min(preferred,insideWidth/number.Width));
+        for(int i=0;i<12;i++){
+            double size=(low+high)*.5;
+            double caption=metadata?metaSize(size)*combinedHeight+2:0;
+            double needed=size*number.Height+caption+2;
+            if(needed<=insideHeight)low=size;else high=size;
+        }
+        return new ClockTextExtent(Math.Floor(low*10)/10,Math.Floor(metaSize(low)*10)/10);
+    }
     static double ClockType(double width,double height,double scale,bool hasMetadata){
-        if(Double.IsNaN(width)||width<=0)width=218;
-        if(Double.IsNaN(height)||height<=0)height=105;
-        double scene=Math.Min(width/218,height/(hasMetadata?105:82));
-        double maxWidth=(width/Math.Max(.5,scale)-38)/3.35;
-        double maxHeight=(height/Math.Max(.5,scale)-23)/(hasMetadata?1.33:1.04);
-        return Bound(Math.Min(46*scene,Math.Min(maxWidth,maxHeight)),13,250);
+        var font=new FontFamily("Segoe UI");
+        return FitClockFonts(width,height,scale,ClockContentPadding(width>0?width:218,height>0?height:105,scale),new Thickness(0),
+            new Typeface(font,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),new Typeface(font,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),
+            true,hasMetadata,hasMetadata).Width;
+    }
+    void CheckClockFontFits(){
+        var digits=new Typeface(new FontFamily("Arial Black"),FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal);
+        var secondary=new Typeface(new FontFamily("Georgia"),FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
+        var pad=ClockContentPadding(162,74,1.85);var border=new Thickness(2);
+        var visible=FitClockFonts(162,74,1.85,pad,border,digits,secondary,true,true,true);
+        var plain=FitClockFonts(162,74,1.85,pad,border,digits,secondary,true,false,false);
+        double interior=162/1.85-pad.Left-pad.Right-border.Left-border.Right;
+        CheckStudio(visible.Width>1&&plain.Width>=visible.Width&&visible.Height>1&&
+            new[]{"02:48","08:58","23:59"}.All(run=>MeasureClockText(run,digits).Width*plain.Width<interior),
+            "Clock fits the widest digits inside narrow scaled frames irrespective of the time");
     }
     void ClockLooks(Window w,Placement pos){
         if(clock==null||date==null||clockDay==null)return;
         var accent=ThemeWidgetAccent(pos);
         clock.Foreground=WidgetBrush(pos,"time",WidgetBrush(pos,"text",ThemeWidgetInk(pos)));
         clockDay.Foreground=WidgetBrush(pos,"weekday",accent);date.Foreground=WidgetBrush(pos,"date",accent);
-        clock.Visibility=ShowIf(WidgetPart(pos,"time"));clockDay.Visibility=ShowIf(WidgetPart(pos,"weekday"));date.Visibility=ShowIf(WidgetPart(pos,"date"));
-        double size=ClockType(w.ActualWidth>0?w.ActualWidth:w.Width,w.ActualHeight>0?w.ActualHeight:w.Height,pos.Scale>0?pos.Scale:p.Scale,clockDay.Visibility==Visibility.Visible||date.Visibility==Visibility.Visible);
-        clock.FontSize=size;clockDay.FontSize=date.FontSize=Bound(size*.32,11,45);
+        bool showTime=WidgetPart(pos,"time"),showWeekday=WidgetPart(pos,"weekday"),showDate=WidgetPart(pos,"date");
+        clock.Visibility=ShowIf(showTime);clockDay.Visibility=ShowIf(showWeekday);date.Visibility=ShowIf(showDate);
+        var secondary=(Panel)clockDay.Parent;secondary.Visibility=ShowIf(showWeekday||showDate);
+        bool separate=showWeekday&&showDate;
+        clockDay.Margin=new Thickness(0,1,separate?9:0,1);
+        var frame=(Border)w.Content;
+        double width=w.ActualWidth>0?w.ActualWidth:w.Width,height=w.ActualHeight>0?w.ActualHeight:w.Height;
+        double scale=ClockScale(pos.Scale>0?pos.Scale:p.Scale);
+        frame.Padding=ClockContentPadding(width>0?width:218,height>0?height:105,scale);
+        var sizes=FitClockFonts(width,height,scale,frame.Padding,frame.BorderThickness,
+            new Typeface(clock.FontFamily,clock.FontStyle,clock.FontWeight,clock.FontStretch),new Typeface(date.FontFamily,date.FontStyle,date.FontWeight,date.FontStretch),
+            showTime,showWeekday,showDate);
+        clock.FontSize=sizes.Width;clockDay.FontSize=date.FontSize=sizes.Height;
     }
     void ApplyWeatherLooks(Placement pos){
         if(weather==null)return;

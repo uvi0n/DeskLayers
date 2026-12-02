@@ -427,7 +427,7 @@ public partial class Desk {
         };
         refreshPlacementPage=draw;SetStudioSection("Мои виджеты",page);draw();
     }
-    void StudioInspector(Window token,string id,FrameworkElement preview){
+    void StudioInspector(Window token,string id,FrameworkElement preview,Action<bool> colorPreview){
         var box=(StackPanel)token.Content;token.Content=null;
         var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");cta.Background=StudioMint;cta.Foreground=StudioOnAccent;cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
         var sheet=new DockPanel{Margin=new Thickness(18)};var titleRow=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(titleRow,Dock.Top);sheet.Children.Add(titleRow);
@@ -455,6 +455,7 @@ public partial class Desk {
         var tabBody=new ContentControl{Name="WidgetInspectorActiveTab"};
         Action<StackPanel> select=panel=>{
             if(!ReferenceEquals(tabBody.Content,panel)){tabBody.Content=panel;scroll.ScrollToTop();}
+            colorPreview(Equals(panel.Tag,"widget-typography"));
             foreach(Button choice in tabs.Children){
                 bool active=ReferenceEquals(choice.Tag,panel);
                 choice.Background=active?StudioSelected:StudioPanel;choice.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;

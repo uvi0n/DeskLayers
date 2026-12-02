@@ -166,7 +166,7 @@ public partial class Desk {
             d.PaintVolume(42);CheckStudio(d.volumeSlider.Value==42&&ReferenceEquals(speaker,d.volumeToggle.Content)&&ReferenceEquals(unchanged,speaker.Data),"External volume updates keep the icon");
             log.Add("PASS added-only, undo, empty search, focus affordance and idle glow release");
             capture("01-library");d.search.Text="Часы";CheckStudio(d.covers["clock"].Visibility==Visibility.Visible&&d.covers["music"].Visibility==Visibility.Collapsed,"Gallery search");d.search.Clear();
-            CheckStudio(ClockType(436,210,1,true)>ClockType(218,105,1,true),"Clock digits grow with window");
+            CheckStudio(ClockType(436,210,1,true)>ClockType(218,105,1,true),"Clock digits grow with window");d.CheckClockFontFits();
             foreach(string tileId in ids.Where(id=>id!="clock").Concat(new[]{"custom-fixture"})){
                 var baseline=StudioStartingSize(tileId);var draftTile=new Placement();
                 CheckStudio(Math.Abs(ResponsiveTileZoom(tileId,draftTile,baseline.Width,baseline.Height,false)-1)<.01&&
@@ -205,6 +205,19 @@ public partial class Desk {
             CheckStudio(((SolidColorBrush)d.clock.Foreground).Color==ColorBrush("#2A5CEF").Color&&
                 ((SolidColorBrush)d.date.Foreground).Color==ColorBrush("#FF872A").Color&&WidgetColor(untouched,"weekday")=="#A184FE","Clock quick color choices update separate date and digit colors");
             StudioTestOutside((Grid)appearance);
+            var calColor=d.p.Layout["calendar"];var oldCalColors=calColor.Look.Copy();var calendarWasVisible=calColor.Visible;
+            calColor.Look.Colors["unified-ink"]="#22AA55";calColor.Look.Colors["days"]="#CC2299";calColor.Look.Colors["border"]="#2255AA";
+            d.EditWidget("calendar");var calDrawer=(Grid)d.stage.Children[1];StudioTestClick(calDrawer,"Шрифт и цвета");
+            var calRoles=StudioTestChildren(calDrawer).OfType<ComboBox>().Single(x=>x.Name=="WidgetColorRole");
+            calRoles.SelectedItem="Рамка";measure();capture("17-calendar-color-highlight");
+            var sharedReset=StudioTestChildren(calDrawer).OfType<Button>().Single(x=>x.Name=="ResetSharedWidgetColor");
+            CheckStudio(sharedReset.Visibility==Visibility.Visible&&WidgetColor(calColor,"unified-ink")=="#22AA55","Shared reset is discoverable when a different element is selected");
+            sharedReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(sharedReset.Visibility==Visibility.Collapsed&&WidgetColor(calColor,"unified-ink")=="#22AA55","Reset updates the draft and preview without immediately altering saved colors");
+            var calSave=StudioTestChildren(calDrawer).OfType<Button>().First(item=>Equals(item.Content,"Сохранить")||Equals(item.Content,"Добавить на рабочий стол"));calSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(WidgetColor(calColor,"unified-ink")==null&&WidgetColor(calColor,"days")=="#CC2299"&&WidgetColor(calColor,"border")=="#2255AA","Saving a reset removes only the shared color");
+            StudioTestOutside(calDrawer);if(calColor.Visible!=calendarWasVisible)d.Toggle("calendar");calColor.Look=oldCalColors;d.ApplyTheme();
+            d.CheckDraftColorHighlights();log.Add("PASS reset shared color and highlight selected preview parts");
             foreach(string widgetKey in ids.Where(widgetKey=>widgetKey!="music")){
                 d.EditWidget(widgetKey);var panel=(Grid)d.stage.Children[1];
                 var previewPane=StudioTestChildren(panel).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
@@ -488,7 +501,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.29","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.30","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

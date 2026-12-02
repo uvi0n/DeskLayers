@@ -1,11 +1,92 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 public partial class Desk {
+    static readonly DependencyProperty DraftColorRoleProperty=DependencyProperty.RegisterAttached(
+        "DraftColorRole",typeof(string),typeof(Desk),new PropertyMetadata(""));
+    static T MarkDraftRole<T>(T node,string roles) where T:FrameworkElement{
+        if(node!=null)node.SetValue(DraftColorRoleProperty,roles);
+        return node;
+    }
+    static string DraftRole(FrameworkElement node){return (string)node.GetValue(DraftColorRoleProperty);}
+    static IEnumerable<FrameworkElement> DraftPreviewNodes(FrameworkElement element){
+        if(element.Visibility!=Visibility.Visible||element.Opacity<=0)yield break;
+        yield return element;
+        foreach(var child in LogicalTreeHelper.GetChildren(element).OfType<FrameworkElement>())
+            foreach(var next in DraftPreviewNodes(child))yield return next;
+    }
+    static bool DraftMatchesRole(FrameworkElement node,string key){
+        var roles=DraftRole(node).Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+        if(key=="unified-ink")return roles.Length>0&&!roles.Contains("border")&&!roles.Contains("note-ink");
+        return roles.Contains(key);
+    }
+    sealed class DraftColorOverlay : FrameworkElement {
+        readonly FrameworkElement preview;
+        readonly string selectedRole;
+        static readonly Pen shadow=FrozenPen("#C8101720",3.4);
+        static readonly Pen focus=FrozenPen("#FFF1B0",1.35);
+        static Pen FrozenPen(string color,double weight){var pen=new Pen(ColorBrush(color),weight);pen.Freeze();return pen;}
+        public DraftColorOverlay(FrameworkElement view,string key){
+            preview=view;selectedRole=key;Name="PinnedPreviewColorHighlight";
+            IsHitTestVisible=false;Focusable=false;ClipToBounds=true;
+        }
+        protected override void OnRender(DrawingContext dc){
+            if(RenderSize.Width<1||RenderSize.Height<1)return;
+            var viewport=new Rect(1,1,Math.Max(0,RenderSize.Width-2),Math.Max(0,RenderSize.Height-2));
+            var groups=DraftPreviewNodes(preview).Where(x=>DraftMatchesRole(x,selectedRole)).ToArray();
+            var rectangles=new List<Rect>();
+            bool combine=selectedRole=="weekdays"||selectedRole=="days"||selectedRole=="market-code"||selectedRole=="market-value";
+            foreach(var node in groups){
+                if(node.RenderSize.Width<1||node.RenderSize.Height<1)continue;
+                var text=node as TextBlock;
+                if(text!=null&&String.IsNullOrWhiteSpace(text.Text))continue;
+                Rect box;
+                try{
+                    box=node.TransformToVisual(this).TransformBounds(new Rect(node.RenderSize));
+                    if(text!=null&&text.TextAlignment==TextAlignment.Left&&text.TextWrapping==TextWrapping.NoWrap&&text.Text.IndexOf('\n')<0){
+                        var metrics=new FormattedText(text.Text,System.Globalization.CultureInfo.CurrentCulture,text.FlowDirection,
+                            new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,Brushes.Transparent);
+                        if(node.RenderSize.Width>0&&metrics.Width>0)
+                            box.Width=Math.Min(box.Width,metrics.Width*box.Width/node.RenderSize.Width);
+                    }
+                }catch(InvalidOperationException){continue;}catch(ArgumentException){continue;}
+                box.Inflate(selectedRole=="border"?-2:2,selectedRole=="border"?-2:1);
+                box.Intersect(viewport);
+                if(box.IsEmpty||box.Width<3||box.Height<3)continue;
+                if(combine&&rectangles.Count>0){var merged=rectangles[0];merged.Union(box);rectangles[0]=merged;}
+                else rectangles.Add(box);
+            }
+            foreach(var box in rectangles){
+                double round=selectedRole=="border"?8:3;
+                dc.DrawRoundedRectangle(null,shadow,box,round,round);
+                dc.DrawRoundedRectangle(null,focus,box,round,round);
+            }
+        }
+    }
+    FrameworkElement HighlightDraftPreview(FrameworkElement view,string key){
+        if(view==null||String.IsNullOrEmpty(key)||!DraftPreviewNodes(view).Any(x=>DraftMatchesRole(x,key)))return view;
+        var root=new Grid{ClipToBounds=true,Name="HighlightedPinnedPreview"};
+        root.Children.Add(view);root.Children.Add(new DraftColorOverlay(view,key));return root;
+    }
+    void CheckDraftColorHighlights(){
+        var calendarDraft=p.Layout["calendar"].Draft();
+        var preview=DraftPreview("calendar",calendarDraft,true,true,true);
+        Func<string,int> count=key=>DraftPreviewNodes(preview).Count(x=>DraftMatchesRole(x,key));
+        CheckStudio(preview is Border&&count("border")==1&&count("heading")==1&&count("month-nav")==1&&count("weekdays")==7&&count("days")==42,
+            "Calendar preview marks the frame, date, month, seven week headings and 42 date cells separately");
+        CheckStudio(count("unified-ink")>42&&!DraftMatchesRole(preview,"unified-ink"),"Shared ink never marks the widget frame");
+        var wrapped=HighlightDraftPreview(preview,"weekdays") as Grid;
+        CheckStudio(wrapped!=null&&ReferenceEquals(wrapped.Children[0],preview)&&!wrapped.Children[1].IsHitTestVisible,
+            "Pinned color highlight is an overlay, not a widget style or mouse target");
+        calendarDraft.Look.Parts["weekdays"]=false;
+        var hidden=DraftPreview("calendar",calendarDraft,true,true,true);
+        CheckStudio(ReferenceEquals(HighlightDraftPreview(hidden,"weekdays"),hidden),"Disabled widget parts are not highlighted");
+    }
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
         string theme=WidgetTheme(draft);
         var ink=WidgetBrush(draft,"text",ThemeWidgetInk(draft));var accent=ThemeWidgetAccent(draft);
@@ -13,52 +94,83 @@ public partial class Desk {
         if(id=="music"){
             string playLayout=MusicLayoutKey(draft);
             var details=new StackPanel();
-            var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(titlePreview);
-            if(draft.Artist)details.Children.Add(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)));
+            var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
+            if(draft.Artist)details.Children.Add(MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent"));
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
             var coverPreview=draft.Art?DraftCover(draft,MusicCoverSize(playLayout),0):null;
-            var barPreview=MusicTimelinePreview(draft,timelineInk);
-            var buttonPreview=draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null;
+            var barPreview=MarkDraftRole(MusicTimelinePreview(draft,timelineInk),"timeline accent");
+            var buttonPreview=draft.Controls?MarkDraftRole(TransportPreview(TransportStyle(draft),transportInk,draft),"transport text"):null;
+            var lyrics=draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null;
+            if(lyrics!=null)foreach(var part in DraftPreviewNodes(lyrics).ToArray()){
+                if(part.Name=="CurrentLyricRow")MarkDraftRole(part,"lyrics text");
+                if(part.Name=="UpcomingLyricLines")foreach(var row in LogicalTreeHelper.GetChildren(part).OfType<FrameworkElement>())MarkDraftRole(row,"lyrics-next accent");
+            }
             SetMusicControlMargins(draft,barPreview,buttonPreview);
             PlaceMusicParts(body,playLayout,coverPreview,details,
-                draft.Player?Label("Spotify",11,WidgetBrush(draft,"player-name",accent)):null,
+                draft.Player?MarkDraftRole(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)),"player-name accent"):null,
                 barPreview,buttonPreview,
-                draft.Volume?SpotifyVolumePreview(transportInk,draft):null,
-                draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null,WavePreview(draft),MusicWaveSlot(draft));
-        }else if(id=="markets")body.Children.Add(MarketsWidgetPreview(draft));
-        else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
+                draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"transport text"):null,
+                lyrics,WavePreview(draft),MusicWaveSlot(draft));
+        }else if(id=="markets"){
+            var marketPreview=(StackPanel)MarketsWidgetPreview(draft);body.Children.Add(marketPreview);
+            foreach(var node in DraftPreviewNodes(marketPreview).ToArray()){
+                if(node.Name=="MarketCurrencyCode")MarkDraftRole(node,"market-code accent");
+                else if(node.Name=="MarketCellAmount")MarkDraftRole(node,"market-value text");
+            }
+            var header=marketPreview.Children.OfType<TextBlock>().ToArray();
+            if(header.Length>0)MarkDraftRole(header[0],"heading text");
+            if(header.Length>1)MarkDraftRole(header[1],"market-status accent");
+        }
+        else if(IsMedia(id)){
+            var media=MediaSurface(id,300,draft);body.Children.Add(media);
+            var placeholder=((Panel)media).Children.OfType<Border>().FirstOrDefault();
+            if(placeholder!=null&&placeholder.Child is Panel){
+                var labels=((Panel)placeholder.Child).Children.OfType<TextBlock>().ToArray();
+                for(int i=0;i<labels.Length;i++)MarkDraftRole(labels[i],i==1?"text":"accent");
+            }
+            foreach(var message in ((Panel)media).Children.OfType<TextBlock>())MarkDraftRole(message,"text");
+        }
         else if(id=="calendar"){
-            if(WidgetPart(draft,"heading"))body.Children.Add(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)));
+            if(WidgetPart(draft,"heading"))body.Children.Add(MarkDraftRole(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)),"heading text"));
             if(month)body.Children.Add(CalendarMonth(draft,DateTime.Today,monthOffset,monday,weekends,null));
         }
         else if(id=="clock"){
-            double timeSize=ClockType(draft.Width>0?draft.Width:218,draft.Height>0?draft.Height:105,draft.Scale>0?draft.Scale:p.Scale,WidgetPart(draft,"weekday")||WidgetPart(draft,"date"));
-            if(WidgetPart(draft,"time"))body.Children.Add(Label(clock.Text,timeSize,WidgetBrush(draft,"time",ink)));
-            var cc=new WrapPanel();if(WidgetPart(draft,"weekday")){var word=Label(clockDay.Text,Bound(timeSize*.32,11,45),WidgetBrush(draft,"weekday",accent));word.Margin=new Thickness(0,0,8,0);cc.Children.Add(word);}
-            if(WidgetPart(draft,"date"))cc.Children.Add(Label(date.Text,Bound(timeSize*.32,11,45),WidgetBrush(draft,"date",accent)));body.Children.Add(cc);
+            bool time=WidgetPart(draft,"time"),day=WidgetPart(draft,"weekday"),showDate=WidgetPart(draft,"date");
+            var font=WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI");
+            double width=draft.Width>0?draft.Width:218,height=draft.Height>0?draft.Height:105,clockScale=draft.Scale>0?draft.Scale:p.Scale;
+            var sizes=FitClockFonts(width,height,clockScale,ClockContentPadding(width,height,clockScale),new Thickness(WidgetColor(draft,"border")==null?0:1),
+                new Typeface(font,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),new Typeface(font,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),
+                time,day,showDate);
+            if(time){var readout=Label(clock.Text,sizes.Width,WidgetBrush(draft,"time",ink));readout.FontWeight=FontWeights.SemiBold;body.Children.Add(MarkDraftRole(readout,"time text"));}
+            var cc=new StackPanel{Orientation=Orientation.Horizontal};
+            if(day){var word=Label(clockDay.Text,sizes.Height,WidgetBrush(draft,"weekday",accent));word.Margin=new Thickness(0,0,showDate?9:0,0);cc.Children.Add(MarkDraftRole(word,"weekday accent"));}
+            if(showDate)cc.Children.Add(MarkDraftRole(Label(date.Text,sizes.Height,WidgetBrush(draft,"date",accent)),"date accent"));body.Children.Add(cc);
         }
         else if(id=="weather"){
-            if(WidgetPart(draft,"city"))body.Children.Add(Label(weatherCity.Text,14,WidgetBrush(draft,"city",ink)));
+            if(WidgetPart(draft,"city"))body.Children.Add(MarkDraftRole(Label(weatherCity.Text,14,WidgetBrush(draft,"city",ink)),"city text"));
             var conditions=new DockPanel();body.Children.Add(conditions);
-            var glyph=NewWeatherGlyph();PaintWeatherGlyph(glyph,draft);DockPanel.SetDock(glyph,Dock.Left);conditions.Children.Add(glyph);
+            var glyph=NewWeatherGlyph();PaintWeatherGlyph(glyph,draft);DockPanel.SetDock(glyph,Dock.Left);conditions.Children.Add(MarkDraftRole(glyph,"weather-icon accent"));
             if(WidgetPart(draft,"temperature")){
                 var degrees=Label(weather.Text,27,WidgetBrush(draft,"temperature",ink));degrees.VerticalAlignment=VerticalAlignment.Center;degrees.FontWeight=FontWeights.SemiBold;
-                conditions.Children.Add(degrees);
+                conditions.Children.Add(MarkDraftRole(degrees,"temperature text"));
             }else conditions.LastChildFill=false;
-            if(WidgetPart(draft,"updated")&&weatherUpdated.Text.Length>0)body.Children.Add(Label(weatherUpdated.Text,11,WidgetBrush(draft,"updated",accent)));
-            if(WidgetPart(draft,"zone")&&weatherZone.Text.Length>0)body.Children.Add(Label(weatherZone.Text,11,WidgetBrush(draft,"zone",accent)));
+            if(WidgetPart(draft,"updated")&&weatherUpdated.Text.Length>0)body.Children.Add(MarkDraftRole(Label(weatherUpdated.Text,11,WidgetBrush(draft,"updated",accent)),"updated accent"));
+            if(WidgetPart(draft,"zone")&&weatherZone.Text.Length>0)body.Children.Add(MarkDraftRole(Label(weatherZone.Text,11,WidgetBrush(draft,"zone",accent)),"zone accent"));
         }
         else if(IsNote(id)){
             var noteInk=WidgetBrush(draft,"note-text",ink);
             if(WidgetPart(draft,"note-toolbar")){var row=new WrapPanel();foreach(string mark in new[]{"↶","↷","B","I","U","☷","⋯"}){
                 var button=NoteTool(mark,mark,null);button.Foreground=noteInk;button.Background=Brushes.Transparent;button.IsHitTestVisible=false;row.Children.Add(button);}
                 body.Children.Add(row);}
-            if(WidgetPart(draft,"note-text"))body.Children.Add(Label(L("На сегодня\n\n□  Завершить макет","Today\n\n□  Finish the mockup"),18,noteInk));
-            if(id=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(new System.Windows.Shapes.Path{
-                Data=Geometry.Parse("M2,18 Q15,1 30,12 T66,10 T112,12"),Stroke=WidgetBrush(draft,"note-ink",ColorBrush("#6280D9")),StrokeThickness=2,Margin=new Thickness(2,3,0,0)});
+            if(WidgetPart(draft,"note-text"))body.Children.Add(MarkDraftRole(Label(L("На сегодня\n\n□  Завершить макет","Today\n\n□  Finish the mockup"),18,noteInk),"note-text text"));
+            if(id=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(MarkDraftRole(new System.Windows.Shapes.Path{
+                Data=Geometry.Parse("M2,18 Q15,1 30,12 T66,10 T112,12"),Stroke=WidgetBrush(draft,"note-ink",ColorBrush("#6280D9")),StrokeThickness=2,Margin=new Thickness(2,3,0,0)},"note-ink"));
         }
-        else if(p.StudioBlocks.ContainsKey(id)){body.Width=420;body.Children.Add(StudioLayoutView(p.StudioBlocks[id],draft));}
-        else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(Label(t.Text,t.FontSize,ink));
+        else if(p.StudioBlocks.ContainsKey(id)){
+            body.Width=420;var layout=StudioLayoutView(p.StudioBlocks[id],draft);body.Children.Add(layout);
+            foreach(var cell in layout.Children.OfType<Border>())if(cell.Child is TextBlock||cell.Child is System.Windows.Shapes.Ellipse||cell.Child is Border)MarkDraftRole((FrameworkElement)cell.Child,"text");
+        }
+        else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(MarkDraftRole(Label(t.Text,t.FontSize,ink),"text"));
         double scale=draft.Scale>0?draft.Scale:p.Scale;
         if(draft.Width>0&&draft.Height>0){
             double zoom=ResponsiveTileZoom(id,draft,draft.Width,draft.Height,false);
@@ -67,6 +179,6 @@ public partial class Desk {
         if(IsBuilder(id)&&!WidgetPart(draft,"content"))body.Visibility=Visibility.Collapsed;
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
         var frame=new Border{Child=body,Padding=new Thickness(16),CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
-        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(id=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art);return frame;
+        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(id=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
     }
 }
