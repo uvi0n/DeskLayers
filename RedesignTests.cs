@@ -419,8 +419,18 @@ public partial class Desk {
             CheckStudio(d.studioSection=="Мои виджеты"&&StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Погода")),"Placement page showing weather");
             var weatherPos=d.p.Layout["weather"];var homePosition=new Point(weatherPos.X,weatherPos.Y);
             var testArea=new Rect(-1500,-120,3400,1300);
-            var clamp=LimitLayoutPoint(testArea,new Size(200,150),new Point(-1800,1500));
-            CheckStudio(clamp.X==-1500&&clamp.Y==1030,"Clamps across negative monitor coordinates");
+            var clamp=LimitTilePosition(testArea,new Size(200,150),new Point(-1800,1500));
+            CheckStudio(clamp.X==-1664&&clamp.Y==1144,"Layout map uses the same partially offscreen bounds as desktop");
+            var map=StudioTestChildren(d.studioContent).OfType<Canvas>().Single(x=>x.Name=="DesktopWidgetMap");
+            var mapWeather=map.Children.OfType<Button>().Single(x=>Equals(x.Tag,"layout:weather"));
+            var live=(VisualBrush)((Border)mapWeather.Content).Background;
+            CheckStudio(ReferenceEquals(live.Visual,d.tiles["weather"].Content)&&live.ViewboxUnits==BrushMappingMode.Absolute&&live.Viewbox.Width>0,
+                "The map paints the actual widget, not gallery sample artwork");
+            var real=RealLayoutBounds();double mapScale=map.Width/real.Width;
+            CheckStudio(Math.Abs(map.Height/real.Height-mapScale)<.00001&&Math.Abs(mapWeather.Width-d.LayoutTileSize("weather").Width*mapScale)<.01&&
+                Math.Abs(Canvas.GetLeft(mapWeather)-(d.tiles["weather"].Left-real.Left)*mapScale)<.01,"Map preserves aspect, size and desktop position");
+            var targetSize=DesktopMapSize(testArea);
+            CheckStudio(Math.Abs(targetSize.Width/testArea.Width-targetSize.Height/testArea.Height)<.00001,"Map geometry supports negative and multi-monitor origins");
             CheckStudio(d.SetLayoutDraft("weather",new Point(250,160))&&d.p.Layout["weather"].X==homePosition.X,"No immediate desktop move");
             weatherPos.Locked=true;CheckStudio(!d.SetLayoutDraft("weather",new Point(400,200)),"Locked widgets cannot move");weatherPos.Locked=false;
             d.refreshPlacementPage();measure();CheckStudio(d.RememberLayout("Фокус")==null&&d.RememberLayout("фокус")!=null,"Named preset and duplicate guard");
@@ -428,7 +438,7 @@ public partial class Desk {
             StudioTestClick(d.studioContent,"Сбросить изменения");CheckStudio(d.layoutDraft.Count==0&&weatherPos.X==homePosition.X,"Discard keeps the layout");
             d.SetLayoutDraft("weather",new Point(250,160));d.refreshPlacementPage();StudioTestClick(d.studioContent,"Применить раскладку");
             CheckStudio(d.layoutDraft.Count==0&&weatherPos.X==250&&weatherPos.Y==160&&d.tiles["weather"].Left==250,"Apply moves only saved layout");
-            weatherPos.X=300;weatherPos.Y=210;
+            weatherPos.X=300;weatherPos.Y=210;d.tiles["weather"].Left=300;d.tiles["weather"].Top=210;
             CheckStudio(d.PreviewLayout("Фокус",new Rect(0,0,1200,900))&&d.layoutDraft["weather"].X==250&&weatherPos.X==300,"Preset restoration remains a draft");
             d.layoutDraft.Clear();
             log.Add("PASS layout staging, discard, apply, lock and negative monitor coordinates");
@@ -456,7 +466,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.25","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.26","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
