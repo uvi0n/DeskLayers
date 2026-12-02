@@ -355,6 +355,23 @@ public partial class Desk {
             CheckStudio(lyricAppearance.Height==160&&lyricAppearance.Children.OfType<Grid>().Single().Children.OfType<TextBlock>().First().FontSize==21&&
                 lyricAppearance.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().Count(row=>row.Visibility==Visibility.Visible)==5,
                 "Pinned lyric preview uses 6 configured lines and their size");
+            var headerGrip=d.musicHeaderSizer;double lyricHeightBefore=d.lyricViewport.Height;
+            CheckStudio(InteractiveResizeTarget(headerGrip)&&DockPanel.GetDock(headerGrip)==Dock.Top,"Player resize handle owns the upper lyric divider");
+            var oldHeaderScale=MusicHeaderScale(music);
+            Action<double,bool> resizeHeader=(delta,canceled)=>{
+                headerGrip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=headerGrip});
+                headerGrip.RaiseEvent(new DragDeltaEventArgs(0,delta){RoutedEvent=Thumb.DragDeltaEvent,Source=headerGrip});
+                headerGrip.RaiseEvent(new DragCompletedEventArgs(0,delta,canceled){RoutedEvent=Thumb.DragCompletedEvent,Source=headerGrip});
+            };
+            resizeHeader(-1000,false);
+            CheckStudio(MusicHeaderScale(music)==.55&&ContentZoom(d.liveMusicHeader)==.55&&d.lyricViewport.Height==lyricHeightBefore,
+                "Shrinking the music header preserves the lyric block size");
+            resizeHeader(1000,true);
+            CheckStudio(MusicHeaderScale(music)==.55&&ContentZoom(d.liveMusicHeader)==.55,"Cancelled header drag restores the size");
+            music.Locked=true;d.RefreshMusicResizeGrips(music);resizeHeader(1000,false);
+            CheckStudio(!headerGrip.IsEnabled&&MusicHeaderScale(music)==.55&&MusicHeaderScale(json.Deserialize<Placement>(json.Serialize(music.Draft())))==.55,
+                "Locked header cannot be resized and header zoom survives serialization");
+            music.Locked=false;d.RefreshMusicResizeGrips(music);music.Look.MusicHeaderScale=oldHeaderScale;d.ApplyMusicHeaderSize(music);
             var grip=d.lyricSizer;double coverSize=d.cover.Width;
             CheckStudio(InteractiveResizeTarget(grip),"Lyrics grip does not trigger resizing the music window");
             grip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=grip});
@@ -412,7 +429,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.21","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.22","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

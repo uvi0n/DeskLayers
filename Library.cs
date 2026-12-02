@@ -102,9 +102,9 @@ public partial class Desk {
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         if(id=="music") {
             cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
-            liveMusicBody=stack;liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
+            liveMusicBody=stack;liveMusicHeader=new StackPanel{Name="MusicUpperPanel"};liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
             title=Metric(liveMusicMetadata,20);artist=Metric(liveMusicMetadata,13);BuildPlayer(liveMusicLyrics);
-            ApplyMusicLayout(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
+            ApplyMusicLayout(pos);ApplyMusicHeaderSize(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
         } else if(id=="clock"){
             clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;
             var secondary=new WrapPanel();stack.Children.Add(secondary);
@@ -125,7 +125,7 @@ public partial class Desk {
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
         var menu=new ContextMenu();var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
-        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;Save();};
+        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);Save();};
         var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         bool note=IsNote(id);
         stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:id=="music"?VerticalAlignment.Top:VerticalAlignment.Center;

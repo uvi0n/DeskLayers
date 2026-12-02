@@ -10,13 +10,14 @@ public sealed class WidgetLook {
     public string Font="";
     public int LyricLines=2;
     public bool LyricKeepAll=true;
+    public double MusicHeaderScale=1;
     public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0;
     public double MusicCoverRound=-1;
     public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right",PlayerLayout="classic";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicHeaderScale=MusicHeaderScale,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
     }
 }
 public partial class Desk {
