@@ -73,7 +73,7 @@ public partial class Desk {
         if(Double.IsNaN(height)||Double.IsInfinity(height)||height<=0)height=start.Height;
         double horizontal=Math.Max(.15,(width-40)/Math.Max(1,start.Width-40));
         double vertical=Math.Max(.15,(height-24)/Math.Max(1,start.Height-24));
-        if(automaticHeight)return Bound(horizontal,.65,3.2);
+        if(automaticHeight||id=="music")return Bound(horizontal,.65,3.2);
         // Keep aspect ratio and leave room for the narrow dimension.
         var balanced=Math.Pow(horizontal,.64)*Math.Pow(vertical,.36);
         return Bound(Math.Min(balanced,Math.Min(horizontal*1.16,vertical*1.22)),.65,3.2);
@@ -126,7 +126,7 @@ public partial class Desk {
         menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;Save();};
         var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         bool note=IsNote(id);
-        stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:VerticalAlignment.Center;
+        stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:id=="music"?VerticalAlignment.Top:VerticalAlignment.Center;
         if(note){stack.Width=double.NaN;stack.MinWidth=190;}
         w.MinWidth=id=="calendar"?275:id=="music"?218:note?225:160;w.MinHeight=note?130:48;
         if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}

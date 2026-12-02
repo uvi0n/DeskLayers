@@ -312,6 +312,23 @@ public partial class Desk {
             measure();capture("17-typography");
             StudioTestClick(musicDrawer,"Текст песни");
             CheckStudio(StudioTestChildren(musicDrawer).OfType<Expander>().Any(e=>Equals(e.Header,"Текст песни")),"Lyrics opens in its own tab");
+            var lyricSliders=StudioTestChildren(musicDrawer).OfType<Slider>().ToDictionary(slider=>slider.Name);
+            lyricSliders["LyricLineCount"].Value=6;lyricSliders["LyricFontSize"].Value=21;
+            lyricSliders["LyricBlockHeight"].Value=160;lyricSliders["LyricFadeDuration"].Value=450;
+            StudioTestClick(musicDrawer,"Сохранить");
+            var savedLyrics=json.Deserialize<Placement>(json.Serialize(music));
+            CheckStudio(VisibleLyricLines(savedLyrics)==6&&LyricTextSize(savedLyrics)==21&&LyricMotionLength(savedLyrics)==450&&LyricRegionHeight(savedLyrics)==160,
+                "Lyrics sliders save line count, font, height and animation independently");
+            var lyricAppearance=(LyricView)d.LyricPreview(savedLyrics,Brushes.White,Brushes.Gray);
+            CheckStudio(lyricAppearance.Height==160&&lyricAppearance.Children.OfType<Grid>().Single().Children.OfType<TextBlock>().First().FontSize==21&&
+                lyricAppearance.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().Count(row=>row.Visibility==Visibility.Visible)==5,
+                "Pinned lyric preview uses 6 configured lines and their size");
+            var grip=d.lyricSizer;double coverSize=d.cover.Width;
+            CheckStudio(InteractiveResizeTarget(grip),"Lyrics grip does not trigger resizing the music window");
+            grip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=grip});
+            grip.RaiseEvent(new DragDeltaEventArgs(0,55){RoutedEvent=Thumb.DragDeltaEvent,Source=grip});
+            grip.RaiseEvent(new DragCompletedEventArgs(0,55,false){RoutedEvent=Thumb.DragCompletedEvent,Source=grip});
+            CheckStudio(LyricRegionHeight(music)!=160&&d.lyricViewport.Height==LyricRegionHeight(music)&&d.cover.Width==coverSize,"Drag resizes only lyrics, not playback controls or artwork");
             StudioTestClick(musicDrawer,"×");
             log.Add("PASS searchable fonts, separate settings tabs, and four music button styles");
             var synced=ReadTimedLyrics("[offset:+100]\n[00:02.30][00:05.1]Alpha\n[00:04]Beta\n[00:08.010]");
@@ -362,7 +379,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.16","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.17","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

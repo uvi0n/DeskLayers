@@ -91,12 +91,15 @@ public partial class Desk {
         appliedMusicLayout=key;
     }
     double CoverLayoutMinimum(Placement pos){
-        if(MusicLayoutKey(pos)!="cover")return 48;
+        bool coverLayout=MusicLayoutKey(pos)=="cover";
+        double lyricHeight=lyricRegion!=null&&lyricRegion.Visibility==Visibility.Visible?LyricRegionHeight(pos):0;
+        if(!coverLayout&&lyricHeight==0)return 48;
         double height=24;
-        if(pos.Art&&cover!=null&&cover.Visibility==Visibility.Visible)height+=MusicCoverSize("cover")+8;
-        if(pos.Title)height+=28;if(pos.Artist)height+=20;if(pos.Player)height+=18;
+        double details=(pos.Title?28:0)+(pos.Artist?20:0),artHeight=pos.Art&&cover!=null&&cover.Visibility==Visibility.Visible?MusicCoverSize(MusicLayoutKey(pos)):0;
+        height+=coverLayout?details+(artHeight>0?artHeight+8:0):Math.Max(details,artHeight);
+        if(pos.Player)height+=18;
         if(pos.Controls)height+=46;if(pos.Time||pos.TrackBar)height+=34;if(pos.Volume)height+=25;
-        if(liveMusicLyrics!=null)height+=liveMusicLyrics.DesiredSize.Height;
+        if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+11);
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
     static FrameworkElement MusicTimelinePreview(Placement draft,Brush ink){
