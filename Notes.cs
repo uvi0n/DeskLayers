@@ -17,7 +17,7 @@ public partial class Desk {
     static bool IsNote(string id){return id.StartsWith("note-") || id=="textnote" || id=="sketchnote";}
     static bool IsSticky(string theme){return theme==Lemon||theme==Mint||theme==Rose;}
 
-    static readonly string fakeNotes=Path.Combine(Path.GetTempPath(),"DeskLayers-Notes-"+Guid.NewGuid().ToString("N"));
+    static readonly string fakeNotes=Path.Combine(Path.GetTempPath(),"Slot-Notes-"+Guid.NewGuid().ToString("N"));
     void BuildNote(string id,StackPanel stack){notes.Add(id,new NoteSurface(IsDesignSelfTest?fakeNotes:Path.Combine(folder,"notes"),id,stack));}
     static readonly ControlTemplate noteToolSkin=(ControlTemplate)XamlReader.Parse(
         "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Grid><Border CornerRadius='5' Background='{TemplateBinding Background}'/><Border Name='hover' CornerRadius='5' Background='{TemplateBinding Foreground}' Opacity='0'/><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='hover' Property='Opacity' Value='.12'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='hover' Property='Opacity' Value='.22'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.38'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");

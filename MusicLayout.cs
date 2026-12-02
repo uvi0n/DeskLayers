@@ -7,7 +7,7 @@ using System.Windows.Media;
 public partial class Desk {
     static readonly string[] MusicLayoutKeys={"classic","compact","cover"};
     StackPanel liveMusicBody,liveMusicHeader,liveMusicMetadata,liveMusicLyrics;
-    string appliedMusicLayout;
+    string appliedMusicLayout,appliedWaveSlot;
     static string MusicLayoutKey(Placement pos){
         var key=pos==null||pos.Look==null?null:pos.Look.PlayerLayout;
         return Array.IndexOf(MusicLayoutKeys,key)>=0?key:"classic";
@@ -40,8 +40,8 @@ public partial class Desk {
         var panel=element.Parent as Panel;if(panel!=null)panel.Children.Remove(element);
     }
     static void PlaceMusicParts(StackPanel body,string key,FrameworkElement artwork,StackPanel info,
-        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics){
-        foreach(var part in new FrameworkElement[]{artwork,info,player,timeline,buttons,volume,lyrics})DetachMusicPart(part);
+        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null){
+        foreach(var part in new FrameworkElement[]{artwork,info,player,timeline,buttons,volume,lyrics,wave})DetachMusicPart(part);
         body.Children.Clear();
         bool compact=key=="compact",coverFirst=key=="cover";
         info.HorizontalAlignment=HorizontalAlignment.Stretch;info.VerticalAlignment=VerticalAlignment.Center;
@@ -61,7 +61,9 @@ public partial class Desk {
         }
         if(coverFirst){
             if(artwork!=null)body.Children.Add(artwork);
-            body.Children.Add(info);
+            if(wave!=null&&(slot=="left"||slot=="right")){
+                var row=new DockPanel{Name="CoverTrackDetails"};DockPanel.SetDock(wave,slot=="left"?Dock.Left:Dock.Right);row.Children.Add(wave);row.Children.Add(info);body.Children.Add(row);
+            }else body.Children.Add(info);
             if(player!=null)body.Children.Add(player);
             if(buttons!=null)body.Children.Add(buttons);
             if(timeline!=null)body.Children.Add(timeline);
@@ -69,6 +71,7 @@ public partial class Desk {
         }else{
             var header=new DockPanel{Name="PlayerHeaderRow"};
             if(artwork!=null){DockPanel.SetDock(artwork,Dock.Left);header.Children.Add(artwork);}
+            if(wave!=null&&(slot=="left"||slot=="right")){DockPanel.SetDock(wave,slot=="left"?Dock.Left:Dock.Right);header.Children.Add(wave);}
             header.Children.Add(info);body.Children.Add(header);
             if(compact){
                 if(player!=null)info.Children.Add(player);
@@ -82,15 +85,25 @@ public partial class Desk {
                 if(volume!=null)body.Children.Add(volume);
             }
         }
+        if(wave!=null){
+            if(slot=="top")body.Children.Insert(0,wave);
+            else if(slot=="track"){int index=timeline==null?-1:body.Children.IndexOf(timeline);body.Children.Insert(index<0?body.Children.Count:index,wave);}
+            else if(slot=="controls")body.Children.Add(wave);
+        }
         if(lyrics!=null)body.Children.Add(lyrics);
+        if(wave!=null&&slot=="bottom")body.Children.Add(wave);
     }
     void ApplyMusicLayout(Placement pos){
         if(liveMusicBody==null)return;
-        string key=MusicLayoutKey(pos);if(appliedMusicLayout==key)return;
-        liveMusicBody.Children.Clear();
-        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null);
-        liveMusicBody.Children.Add(liveMusicHeader);liveMusicBody.Children.Add(liveMusicLyrics);
-        appliedMusicLayout=key;
+        string key=MusicLayoutKey(pos),slot=MusicWaveSlot(pos);if(appliedMusicLayout==key&&appliedWaveSlot==slot)return;
+        DetachMusicPart(liveWave);liveMusicBody.Children.Clear();
+        var headerWave=slot!="off"&&slot!="bottom"&&slot!="controls"?liveWave:null;
+        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null,headerWave,slot);
+        liveMusicBody.Children.Add(liveMusicHeader);
+        if(slot=="controls")liveMusicBody.Children.Add(liveWave);
+        liveMusicBody.Children.Add(liveMusicLyrics);
+        if(slot=="bottom")liveMusicBody.Children.Add(liveWave);
+        appliedMusicLayout=key;appliedWaveSlot=slot;
     }
     static double MusicHeaderScale(Placement pos){
         return LyricSetting(pos.Look==null?1:pos.Look.MusicHeaderScale,1,.55,1.35);

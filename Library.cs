@@ -102,6 +102,7 @@ public partial class Desk {
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         if(id=="music") {
             cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
+            liveWave=new MusicWave(false);PaintVisualizerLook(pos);
             liveMusicBody=stack;liveMusicHeader=new StackPanel{Name="MusicUpperPanel"};liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
             title=Metric(liveMusicMetadata,20);artist=Metric(liveMusicMetadata,13);BuildPlayer(liveMusicLyrics);
             ApplyMusicLayout(pos);ApplyMusicHeaderSize(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
@@ -160,7 +161,7 @@ public partial class Desk {
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
+        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
         ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);
         var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
         if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();

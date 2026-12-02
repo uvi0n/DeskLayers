@@ -4,14 +4,14 @@ $fx = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/UnionMetadata" -Directory | Where-Object Name -Match '^10\.' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (!$sdk) { throw 'Install Windows 10 or 11 SDK to compile.' }
 $refs = @('System.Xaml.dll','System.dll','System.Core.dll','System.Web.Extensions.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Net.Http.dll','System.Runtime.WindowsRuntime.dll','WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/WindowsBase.dll','Facades/System.Runtime.dll','Facades/System.Threading.Tasks.dll','Facades/System.Runtime.InteropServices.WindowsRuntime.dll') | ForEach-Object { if ($_ -like "Facades/*") { "/r:${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/$_" } else { "/r:$fx/$_" } }
-$buildOutput = if ($env:DESKLAYERS_BUILD_OUTPUT) { $env:DESKLAYERS_BUILD_OUTPUT } else { "DeskLayers.exe" }
+$buildOutput = if ($env:DESKLAYERS_BUILD_OUTPUT) { $env:DESKLAYERS_BUILD_OUTPUT } else { "Slot.exe" }
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'native/audio/target' }
-$audio = $env:DESKLAYERS_AUDIO_DLL
+$audio = if ($env:SLOT_AUDIO_DLL) { $env:SLOT_AUDIO_DLL } else { $env:DESKLAYERS_AUDIO_DLL }
 if (!$audio) {
     cargo rustc --release --locked --target x86_64-pc-windows-msvc --target-dir $targetDir --manifest-path native/audio/Cargo.toml -- -C target-feature=+crt-static
     if ($LASTEXITCODE) { throw 'Rust audio build failed' }
-    $audio = Join-Path $targetDir 'x86_64-pc-windows-msvc/release/desklayers_audio.dll'
+    $audio = Join-Path $targetDir 'x86_64-pc-windows-msvc/release/slot_audio.dll'
 }
 if (!(Test-Path -LiteralPath $audio -PathType Leaf)) { throw 'Missing native audio library' }
-& "$fx/csc.exe" /platform:x64 /resource:StudioSkin.xaml,StudioSkin /resource:Memo.png,Memo /resource:Dynasty.jpg,Dynasty /resource:Mark.png,Mark /resource:Sleeve.jpg,Sleeve "/resource:$audio,DeskLayers.Audio.dll" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs Workshop.cs Gallery.cs Reference.cs MusicExample.cs DraftPreview.cs Redesign.cs CanvasBuilder.cs RedesignTests.cs FrostedWallpaper.cs MusicScenery.cs StudioColorPicker.cs StudioLyrics.cs WidgetLook.cs MusicLayout.cs SpotifyVolume.cs AppTheme.cs Welcome.cs UiLanguage.cs WeatherGlyph.cs
+& "$fx/csc.exe" /platform:x64 /resource:StudioSkin.xaml,StudioSkin /resource:Memo.png,Memo /resource:Dynasty.jpg,Dynasty /resource:Mark.png,Mark /resource:Sleeve.jpg,Sleeve "/resource:$audio,Slot.Audio.dll" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:Slot.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" Slot.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs Workshop.cs Gallery.cs Reference.cs MusicExample.cs DraftPreview.cs Redesign.cs CanvasBuilder.cs RedesignTests.cs FrostedWallpaper.cs MusicScenery.cs StudioColorPicker.cs StudioLyrics.cs WidgetLook.cs MusicLayout.cs SpotifyVolume.cs AppTheme.cs Welcome.cs UiLanguage.cs WeatherGlyph.cs MusicWave.cs SessionPeaks.cs
 if ($LASTEXITCODE) { throw 'Build failed' }
