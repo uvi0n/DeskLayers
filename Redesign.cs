@@ -92,17 +92,81 @@ public partial class Desk {
         var tagline=Label("Добавляйте виджеты на рабочий стол и настраивайте их прямо здесь.",14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
         var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
-        foreach(var mode in new[]{"Все","Системные","Мои"}){
-            string current=mode;var b=StudioButton(current,()=>{filter=current;Filter();foreach(Button f in filters.Children)f.Background=Equals(f.Content,current)?StudioSelected:StudioPanel;});
-            if(mode=="Все")b.Background=StudioSelected;filters.Children.Add(b);
+        foreach(var mode in new[]{"Все","Системные","Мои",DesktopFilter}){
+            string current=mode;var b=StudioButton(current,()=>SetLibraryFilter(current));
+            b.Tag=current;b.Padding=new Thickness(9,6,9,6);
+            if(mode=="Все")b.Background=StudioSelected;filters.Children.Add(b);libraryFilters[current]=b;
         }
         search=new TextBox{MinWidth=95,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ToolTip="Поиск виджетов"};
         System.Windows.Automation.AutomationProperties.SetName(search,"Поиск виджетов");
         var searchShell=new Grid();var placeholder=Label("Поиск виджетов…",14,StudioMuted);placeholder.Margin=new Thickness(13,0,5,0);placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.IsHitTestVisible=false;
         searchShell.Children.Add(search);searchShell.Children.Add(placeholder);line.Children.Add(searchShell);
         search.TextChanged+=(s,e)=>{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;Filter();};
-        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};view.Children.Add(scroll);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
+        view.Children.Add(BuildLibraryNotice());
+        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var results=new Grid();results.Children.Add(scroll);results.Children.Add(BuildLibraryEmpty());view.Children.Add(results);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
         return view;
+    }
+    const string DesktopFilter="На столе";
+    readonly Dictionary<string,Button> libraryFilters=new Dictionary<string,Button>();
+    Border libraryNotice,libraryEmpty;
+    TextBlock libraryNoticeText,libraryEmptyTitle,libraryEmptyDetail;
+    Button libraryUndo,libraryEmptyAction,libraryLeaveFocus,libraryDismiss;
+    string libraryUndoId;
+    void SetLibraryFilter(string mode){filter=mode;Filter();}
+    Border BuildLibraryNotice(){
+        var row=new DockPanel{LastChildFill=true};
+        libraryDismiss=StudioButton("×",()=>{libraryUndoId=null;RefreshLibraryNotice();});
+        libraryDismiss.ToolTip="Закрыть сообщение";System.Windows.Automation.AutomationProperties.SetName(libraryDismiss,"Закрыть сообщение");
+        libraryUndo=StudioButton("Вернуть",UndoLibraryRemoval);libraryUndo.Name="LibraryUndoRemoval";
+        libraryLeaveFocus=StudioButton("Выключить фокус",()=>SetStudioFocus(false));
+        foreach(var button in new[]{libraryDismiss,libraryUndo,libraryLeaveFocus}){DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);}
+        libraryNoticeText=GuideText("",13,StudioText);libraryNoticeText.VerticalAlignment=VerticalAlignment.Center;libraryNoticeText.Margin=new Thickness(8,0,8,0);row.Children.Add(libraryNoticeText);
+        var notice=StudioCard(row,4);notice.Name="LibraryNotice";notice.Margin=new Thickness(0,0,8,10);notice.Visibility=Visibility.Collapsed;DockPanel.SetDock(notice,Dock.Top);
+        libraryNotice=notice;return notice;
+    }
+    Border BuildLibraryEmpty(){
+        var content=new StackPanel{Margin=new Thickness(19),MaxWidth=340};
+        libraryEmptyTitle=GuideText("",20,StudioText);libraryEmptyTitle.FontWeight=FontWeights.SemiBold;content.Children.Add(libraryEmptyTitle);
+        libraryEmptyDetail=GuideText("",13,StudioMuted);libraryEmptyDetail.Margin=new Thickness(0,6,0,12);content.Children.Add(libraryEmptyDetail);
+        libraryEmptyAction=StudioButton("Показать все",()=>{
+            if(search.Text.Trim().Length>0)search.Clear();else SetLibraryFilter("Все");
+        },true);libraryEmptyAction.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(libraryEmptyAction);
+        libraryEmpty=StudioCard(content,0);libraryEmpty.Name="LibraryEmptyState";libraryEmpty.HorizontalAlignment=HorizontalAlignment.Center;libraryEmpty.VerticalAlignment=VerticalAlignment.Center;
+        libraryEmpty.Visibility=Visibility.Collapsed;return libraryEmpty;
+    }
+    void RefreshLibraryResults(int placed,int matched,bool query){
+        if(libraryEmpty==null)return;
+        libraryFilters[DesktopFilter].Content=DesktopFilter+" · "+placed;
+        System.Windows.Automation.AutomationProperties.SetName(libraryFilters[DesktopFilter],"Добавленные на рабочий стол: "+placed);
+        foreach(var pair in libraryFilters)pair.Value.Background=pair.Key==filter?StudioSelected:StudioPanel;
+        libraryEmpty.Visibility=ShowIf(matched==0);
+        if(matched==0){
+            libraryEmptyTitle.Text=query?"Ничего не нашлось":filter==DesktopFilter?"На столе пока пусто":"Здесь пока нет виджетов";
+            libraryEmptyDetail.Text=query?"Попробуй другой запрос или сбрось поиск.":filter==DesktopFilter?"Добавь часы, музыку или заметку из общей библиотеки.":"Перейди ко всем виджетам, чтобы выбрать что-нибудь.";
+            libraryEmptyAction.Content=query?"Сбросить поиск":"Показать все";
+        }
+    }
+    void RefreshLibraryNotice(){
+        if(libraryNotice==null)return;
+        bool undo=libraryUndoId!=null;
+        libraryNotice.Visibility=ShowIf(undo||studioFocus);
+        libraryUndo.Visibility=libraryDismiss.Visibility=ShowIf(undo);
+        libraryLeaveFocus.Visibility=ShowIf(!undo&&studioFocus);
+        libraryNoticeText.Text=undo?"Виджет «"+DisplayName(libraryUndoId)+"» скрыт.":"Включён фокус: добавленные виджеты временно скрыты.";
+    }
+    void ToggleFromLibrary(string id){
+        bool wasVisible=p.Layout[id].Visible;
+        libraryUndoId=null;
+        Toggle(id);
+        if(wasVisible&&!p.Layout[id].Visible)libraryUndoId=id;
+        RefreshLibraryNotice();
+        if(wasVisible&&filter==DesktopFilter&&!IsDesignSelfTest&&libraryUndo.IsVisible)libraryUndo.Focus();
+    }
+    void UndoLibraryRemoval(){
+        string id=libraryUndoId;libraryUndoId=null;
+        Placement pos;if(id!=null&&p.Layout.TryGetValue(id,out pos)&&!pos.Visible)Toggle(id);
+        RefreshLibraryNotice();
     }
     readonly Dictionary<string,Button> desktopCardActions=new Dictionary<string,Button>();
     readonly Dictionary<string,Border> desktopCardBadges=new Dictionary<string,Border>();
@@ -116,6 +180,7 @@ public partial class Desk {
         toggle.ToolTip=active?"Убрать с рабочего стола. Настройки и содержимое сохранятся.":"Добавить на рабочий стол";
         System.Windows.Automation.AutomationProperties.SetName(toggle,(active?"Убрать с рабочего стола: ":"Добавить на рабочий стол: ")+DisplayName(id));
         badge.Visibility=ShowIf(active);
+        if(active&&libraryUndoId==id){libraryUndoId=null;RefreshLibraryNotice();}
     }
     void AddStudioCard(string id,string name){
         var body=new DockPanel();
@@ -127,7 +192,7 @@ public partial class Desk {
         var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;header.Children.Add(text);
         var foot=new Grid{Margin=new Thickness(10,6,10,8)};DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
         foot.ColumnDefinitions.Add(new ColumnDefinition());foot.ColumnDefinitions.Add(new ColumnDefinition());
-        var toggle=StudioButton("",()=>Toggle(id),true);
+        var toggle=StudioButton("",()=>ToggleFromLibrary(id),true);
         toggle.Name="WidgetDesktopToggle";toggle.MinHeight=31;toggle.Padding=new Thickness(4,4,4,4);toggle.Margin=new Thickness(0,0,3,0);
         foot.Children.Add(toggle);
         var configure=StudioButton("Настроить",()=>EditWidget(id));
@@ -141,7 +206,7 @@ public partial class Desk {
         var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=181;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
         else{Border last;int index=covers.TryGetValue("textnote",out last)?cards.Children.IndexOf(last):-1;
             if(index>=0)cards.Children.Insert(index,card);else cards.Children.Add(card);}
-        covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);
+        covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);Filter();
     }
     FrameworkElement StudioGalleryArt(string id){
         if(id=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
@@ -166,7 +231,7 @@ public partial class Desk {
                 entry.Value.Hide();
             }
         }
-        Tick();UpdatePlayer();SyncDesktop();
+        RefreshLibraryNotice();Tick();UpdatePlayer();SyncDesktop();
         if(refreshPlacementPage!=null)refreshPlacementPage();
     }
     readonly Dictionary<string,Point> layoutDraft=new Dictionary<string,Point>();
