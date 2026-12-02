@@ -48,8 +48,8 @@ public partial class Desk {
         string[] labels={"Библиотека","Мои виджеты","Конструктор","Настройки"},glyphs={ "\uE80A","\uE7F4","\uE81E","\uE713" };
         for(int i=0;i<labels.Length;i++){
             int index=i;string label=labels[i];
-            var b=Flat("",label,()=>{if(index==0)ShowStudioLibrary();else if(index==1)ShowStudioPlacements();else if(index==2)Builder(null);else Settings();});
-            var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(new TextBlock{Text=glyphs[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,Width=27,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioMuted});row.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
+            var b=Flat("",SectionName(label),()=>{if(index==0)ShowStudioLibrary();else if(index==1)ShowStudioPlacements();else if(index==2)Builder(null);else Settings();});
+            var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(new TextBlock{Text=glyphs[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,Width=27,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioMuted});row.Children.Add(new TextBlock{Text=SectionName(label),VerticalAlignment=VerticalAlignment.Center});
             b.Content=row;b.Tag=label;b.FontSize=14;b.Height=43;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,0,0,5);studioNav.Children.Add(b);
         }
         return new Border{Width=181,Background=StudioRail,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=studioNav};
@@ -76,8 +76,8 @@ public partial class Desk {
     FrameworkElement EmptyMedia(double height,Placement look=null){
         var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         var icon=new TextBlock{Text="\uE91B",FontFamily=new FontFamily("Segoe MDL2 Assets"),Foreground=look==null?StudioMuted:ThemeWidgetAccent(look),FontSize=25,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,7)};
-        empty.Children.Add(icon);var title=StudioTitle("Нет медиа",14);if(look!=null)title.Foreground=WidgetBrush(look,"text",ThemeWidgetInk(look));title.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(title);
-        var hint=Label("Фото, GIF или видео",11,look==null?StudioMuted:ThemeWidgetAccent(look));hint.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(hint);
+        empty.Children.Add(icon);var title=StudioTitle(L("Нет медиа","No media"),14);if(look!=null)title.Foreground=WidgetBrush(look,"text",ThemeWidgetInk(look));title.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(title);
+        var hint=Label(L("Фото, GIF или видео","Photo, GIF, or video"),11,look==null?StudioMuted:ThemeWidgetAccent(look));hint.HorizontalAlignment=HorizontalAlignment.Center;empty.Children.Add(hint);
         return new Border{Child=empty,Height=height,Background=look==null?StudioRail:Brushes.Transparent,BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)};
     }
     static void AddBlankDismiss(Grid shade,Window token){shade.PreviewMouseLeftButtonDown+=(s,e)=>{if(Object.ReferenceEquals(e.OriginalSource,shade)){e.Handled=true;token.Close();}};}
@@ -85,21 +85,21 @@ public partial class Desk {
     UIElement StudioLibrary(){
         var view=new DockPanel{Margin=new Thickness(25,1,14,12)};
         var header=new DockPanel();DockPanel.SetDock(header,Dock.Top);view.Children.Add(header);
-        var quick=StudioButton("Быстрый старт",()=>ShowWelcome(false));quick.Name="StudioQuickStart";
-        quick.ToolTip="Открыть короткий гид по DeskLayers";quick.VerticalAlignment=VerticalAlignment.Center;
+        var quick=StudioButton(L("Быстрый старт","Quick Start"),()=>ShowWelcome(false));quick.Name="StudioQuickStart";
+        quick.ToolTip=L("Открыть короткий гид по DeskLayers","Open the DeskLayers quick guide");quick.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(quick,Dock.Right);header.Children.Add(quick);
-        section=StudioTitle("Библиотека",31);header.Children.Add(section);
-        var tagline=Label("Добавляйте виджеты на рабочий стол и настраивайте их прямо здесь.",14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
+        section=StudioTitle(SectionName("Библиотека"),31);header.Children.Add(section);
+        var tagline=Label(L("Добавляйте виджеты на рабочий стол и настраивайте их прямо здесь.","Add widgets to your desktop and customize them here."),14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
         var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
         foreach(var mode in new[]{"Все","Системные","Мои",DesktopFilter}){
-            string current=mode;var b=StudioButton(current,()=>SetLibraryFilter(current));
+            string current=mode;var b=StudioButton(FilterName(current),()=>SetLibraryFilter(current));
             b.Tag=current;b.Padding=new Thickness(9,6,9,6);
             if(mode=="Все")b.Background=StudioSelected;filters.Children.Add(b);libraryFilters[current]=b;
         }
-        search=new TextBox{MinWidth=95,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ToolTip="Поиск виджетов"};
-        System.Windows.Automation.AutomationProperties.SetName(search,"Поиск виджетов");
-        var searchShell=new Grid();var placeholder=Label("Поиск виджетов…",14,StudioMuted);placeholder.Margin=new Thickness(13,0,5,0);placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.IsHitTestVisible=false;
+        search=new TextBox{MinWidth=95,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ToolTip=L("Поиск виджетов","Search widgets")};
+        System.Windows.Automation.AutomationProperties.SetName(search,L("Поиск виджетов","Search widgets"));
+        var searchShell=new Grid();var placeholder=Label(L("Поиск виджетов…","Search widgets…"),14,StudioMuted);placeholder.Margin=new Thickness(13,0,5,0);placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.IsHitTestVisible=false;
         searchShell.Children.Add(search);searchShell.Children.Add(placeholder);line.Children.Add(searchShell);
         search.TextChanged+=(s,e)=>{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;Filter();};
         view.Children.Add(BuildLibraryNotice());
@@ -117,9 +117,9 @@ public partial class Desk {
     Border BuildLibraryNotice(){
         var row=new DockPanel{LastChildFill=true};
         libraryDismiss=StudioButton("×",()=>{libraryUndoId=null;RefreshLibraryNotice();});
-        libraryDismiss.ToolTip="Закрыть сообщение";System.Windows.Automation.AutomationProperties.SetName(libraryDismiss,"Закрыть сообщение");
-        libraryUndo=StudioButton("Вернуть",UndoLibraryRemoval);libraryUndo.Name="LibraryUndoRemoval";
-        libraryLeaveFocus=StudioButton("Выключить фокус",()=>SetStudioFocus(false));
+        libraryDismiss.ToolTip=L("Закрыть сообщение","Dismiss message");System.Windows.Automation.AutomationProperties.SetName(libraryDismiss,L("Закрыть сообщение","Dismiss message"));
+        libraryUndo=StudioButton(L("Вернуть","Undo"),UndoLibraryRemoval);libraryUndo.Name="LibraryUndoRemoval";
+        libraryLeaveFocus=StudioButton(L("Выключить фокус","Turn off Focus"),()=>SetStudioFocus(false));
         foreach(var button in new[]{libraryDismiss,libraryUndo,libraryLeaveFocus}){DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);}
         libraryNoticeText=GuideText("",13,StudioText);libraryNoticeText.VerticalAlignment=VerticalAlignment.Center;libraryNoticeText.Margin=new Thickness(8,0,8,0);row.Children.Add(libraryNoticeText);
         var notice=StudioCard(row,4);notice.Name="LibraryNotice";notice.Margin=new Thickness(0,0,8,10);notice.Visibility=Visibility.Collapsed;DockPanel.SetDock(notice,Dock.Top);
@@ -129,7 +129,7 @@ public partial class Desk {
         var content=new StackPanel{Margin=new Thickness(19),MaxWidth=340};
         libraryEmptyTitle=GuideText("",20,StudioText);libraryEmptyTitle.FontWeight=FontWeights.SemiBold;content.Children.Add(libraryEmptyTitle);
         libraryEmptyDetail=GuideText("",13,StudioMuted);libraryEmptyDetail.Margin=new Thickness(0,6,0,12);content.Children.Add(libraryEmptyDetail);
-        libraryEmptyAction=StudioButton("Показать все",()=>{
+        libraryEmptyAction=StudioButton(L("Показать все","Show all"),()=>{
             if(search.Text.Trim().Length>0)search.Clear();else SetLibraryFilter("Все");
         },true);libraryEmptyAction.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(libraryEmptyAction);
         libraryEmpty=StudioCard(content,0);libraryEmpty.Name="LibraryEmptyState";libraryEmpty.HorizontalAlignment=HorizontalAlignment.Center;libraryEmpty.VerticalAlignment=VerticalAlignment.Center;
@@ -137,14 +137,14 @@ public partial class Desk {
     }
     void RefreshLibraryResults(int placed,int matched,bool query){
         if(libraryEmpty==null)return;
-        libraryFilters[DesktopFilter].Content=DesktopFilter+" · "+placed;
-        System.Windows.Automation.AutomationProperties.SetName(libraryFilters[DesktopFilter],"Добавленные на рабочий стол: "+placed);
+        libraryFilters[DesktopFilter].Content=FilterName(DesktopFilter)+" · "+placed;
+        System.Windows.Automation.AutomationProperties.SetName(libraryFilters[DesktopFilter],L("Добавленные на рабочий стол: ","Widgets on the desktop: ")+placed);
         foreach(var pair in libraryFilters)pair.Value.Background=pair.Key==filter?StudioSelected:StudioPanel;
         libraryEmpty.Visibility=ShowIf(matched==0);
         if(matched==0){
-            libraryEmptyTitle.Text=query?"Ничего не нашлось":filter==DesktopFilter?"На столе пока пусто":"Здесь пока нет виджетов";
-            libraryEmptyDetail.Text=query?"Попробуй другой запрос или сбрось поиск.":filter==DesktopFilter?"Добавь часы, музыку или заметку из общей библиотеки.":"Перейди ко всем виджетам, чтобы выбрать что-нибудь.";
-            libraryEmptyAction.Content=query?"Сбросить поиск":"Показать все";
+            libraryEmptyTitle.Text=query?L("Ничего не нашлось","No widgets found"):filter==DesktopFilter?L("На столе пока пусто","Nothing on your desktop yet"):L("Здесь пока нет виджетов","No widgets here yet");
+            libraryEmptyDetail.Text=query?L("Попробуй другой запрос или сбрось поиск.","Try a different search or clear it."):filter==DesktopFilter?L("Добавь часы, музыку или заметку из общей библиотеки.","Add a clock, music player, or note from the Library."):L("Перейди ко всем виджетам, чтобы выбрать что-нибудь.","Browse all widgets to find something you like.");
+            libraryEmptyAction.Content=query?L("Сбросить поиск","Clear search"):L("Показать все","Show all");
         }
     }
     void RefreshLibraryNotice(){
@@ -153,7 +153,7 @@ public partial class Desk {
         libraryNotice.Visibility=ShowIf(undo||studioFocus);
         libraryUndo.Visibility=libraryDismiss.Visibility=ShowIf(undo);
         libraryLeaveFocus.Visibility=ShowIf(!undo&&studioFocus);
-        libraryNoticeText.Text=undo?"Виджет «"+DisplayName(libraryUndoId)+"» скрыт.":"Включён фокус: добавленные виджеты временно скрыты.";
+        libraryNoticeText.Text=undo?L("Виджет «","Widget “")+DisplayName(libraryUndoId)+L("» скрыт.","” was hidden."):L("Включён фокус: добавленные виджеты временно скрыты.","Focus is on. Your widgets are temporarily hidden.");
     }
     void ToggleFromLibrary(string id){
         bool wasVisible=p.Layout[id].Visible;
@@ -174,11 +174,11 @@ public partial class Desk {
         Button toggle;Border badge;Placement placement;
         if(!desktopCardActions.TryGetValue(id,out toggle)||!desktopCardBadges.TryGetValue(id,out badge)||!p.Layout.TryGetValue(id,out placement))return;
         bool active=placement.Visible;
-        toggle.Content=active?"− Убрать":"＋ Добавить";
+        toggle.Content=active?L("− Убрать","− Remove"):L("＋ Добавить","＋ Add");
         toggle.Background=active?StudioSelected:StudioMint;
         toggle.Foreground=active?StudioText:StudioOnAccent;
-        toggle.ToolTip=active?"Убрать с рабочего стола. Настройки и содержимое сохранятся.":"Добавить на рабочий стол";
-        System.Windows.Automation.AutomationProperties.SetName(toggle,(active?"Убрать с рабочего стола: ":"Добавить на рабочий стол: ")+DisplayName(id));
+        toggle.ToolTip=active?L("Убрать с рабочего стола. Настройки и содержимое сохранятся.","Remove from the desktop without deleting settings or content."):L("Добавить на рабочий стол","Add to desktop");
+        System.Windows.Automation.AutomationProperties.SetName(toggle,(active?L("Убрать с рабочего стола: ","Remove from desktop: "):L("Добавить на рабочий стол: ","Add to desktop: "))+DisplayName(id));
         badge.Visibility=ShowIf(active);
         if(active&&libraryUndoId==id){libraryUndoId=null;RefreshLibraryNotice();}
     }
@@ -186,7 +186,7 @@ public partial class Desk {
         var body=new DockPanel();
         var header=new DockPanel{Margin=new Thickness(10,6,10,5)};
         DockPanel.SetDock(header,Dock.Top);body.Children.Add(header);
-        var status=Label("Добавлен",11,StudioGood);status.Name="WidgetDesktopStatus";status.Margin=new Thickness(0);
+        var status=Label(L("Добавлен","Added"),11,StudioGood);status.Name="WidgetDesktopStatus";status.Margin=new Thickness(0);
         var badge=new Border{Child=status,Padding=new Thickness(6,3,6,3),Margin=new Thickness(6,0,0,0),CornerRadius=new CornerRadius(7),Background=StudioSelected,VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(badge,Dock.Right);header.Children.Add(badge);
         var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;header.Children.Add(text);
@@ -195,9 +195,9 @@ public partial class Desk {
         var toggle=StudioButton("",()=>ToggleFromLibrary(id),true);
         toggle.Name="WidgetDesktopToggle";toggle.MinHeight=31;toggle.Padding=new Thickness(4,4,4,4);toggle.Margin=new Thickness(0,0,3,0);
         foot.Children.Add(toggle);
-        var configure=StudioButton("Настроить",()=>EditWidget(id));
+        var configure=StudioButton(L("Настроить","Customize"),()=>EditWidget(id));
         configure.Name="WidgetCardSettings";configure.MinHeight=31;configure.Padding=new Thickness(4,4,4,4);configure.Margin=new Thickness(3,0,0,0);
-        System.Windows.Automation.AutomationProperties.SetName(configure,"Настроить: "+name);
+        System.Windows.Automation.AutomationProperties.SetName(configure,L("Настроить: ","Customize: ")+name);
         Grid.SetColumn(configure,1);foot.Children.Add(configure);
         var thumb=new Grid{ClipToBounds=true,Background=StudioBase};
         var art=new ContentControl{Content=StudioGalleryArt(id),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(8,3,8,3),IsHitTestVisible=false};
@@ -211,11 +211,16 @@ public partial class Desk {
     FrameworkElement StudioGalleryArt(string id){
         if(id=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
         if(IsMedia(id))return Preview(id,94);
+        if(englishUi&&IsNote(id)){
+            var note=new StackPanel{Margin=new Thickness(10,4,10,5)};
+            note.Children.Add(Label("Today",18,ColorBrush("#493A2C")));note.Children.Add(Label("□  Finish the draft",12,ColorBrush("#493A2C")));
+            return new Border{Child=note,Background=ColorBrush("#FFE994"),CornerRadius=new CornerRadius(8)};
+        }
         if(IsNote(id))return new Image{Source=Sample("Memo"),Stretch=Stretch.Uniform,Margin=new Thickness(5)};
         var stack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        string value=id=="clock"?DateTime.Now.ToString("HH:mm"):id=="weather"?(String.IsNullOrEmpty(p.Forecast)?"☁  — °C":p.Forecast):id=="calendar"?DateTime.Now.ToString("dd MMM",new CultureInfo("ru-RU")):"⊞";
+        string value=id=="clock"?DateTime.Now.ToString("HH:mm"):id=="weather"?(String.IsNullOrEmpty(p.Forecast)?"☁  — °C":p.Forecast):id=="calendar"?DateTime.Now.ToString("dd MMM",UiCulture):"⊞";
         stack.Children.Add(StudioTitle(value,id=="clock"?37:28));
-        if(id=="calendar")stack.Children.Add(Label("Пн   Вт   Ср   Чт   Пт   Сб   Вс",11,StudioMuted));
+        if(id=="calendar")stack.Children.Add(Label(L("Пн   Вт   Ср   Чт   Пт   Сб   Вс","Mon  Tue  Wed  Thu  Fri  Sat  Sun"),11,StudioMuted));
         return new Border{Child=stack,Background=StudioRail,CornerRadius=new CornerRadius(12),Padding=new Thickness(16,8,16,8)};
     }
     bool studioFocus;
@@ -223,7 +228,7 @@ public partial class Desk {
     void SetStudioFocus(bool value){
         if(studioFocus==value)return;
         studioFocus=value;
-        if(studioFocusMenu!=null)studioFocusMenu.Text=value?"Вернуть виджеты":"Фокус: скрыть виджеты";
+        if(studioFocusMenu!=null)studioFocusMenu.Text=value?L("Вернуть виджеты","Show widgets again"):L("Фокус: скрыть виджеты","Focus: hide widgets");
         if(!IsDesignSelfTest)foreach(var entry in tiles){
             if(!value&&p.Layout[entry.Key].Visible)entry.Value.Show();
             else if(entry.Value.IsVisible){
@@ -262,14 +267,14 @@ public partial class Desk {
     }
     string RememberLayout(string name){
         name=(name??"").Trim();
-        if(name.Length<1||name.Length>32)return "Введите имя от 1 до 32 символов.";
-        if(p.LayoutPresets.Keys.Any(k=>String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))return "Такое имя уже есть.";
-        if(p.LayoutPresets.Count>=16)return "Можно сохранить до 16 раскладок.";
+        if(name.Length<1||name.Length>32)return L("Введите имя от 1 до 32 символов.","Enter a name between 1 and 32 characters.");
+        if(p.LayoutPresets.Keys.Any(k=>String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))return L("Такое имя уже есть.","That name is already in use.");
+        if(p.LayoutPresets.Count>=16)return L("Можно сохранить до 16 раскладок.","You can save up to 16 layouts.");
         var snapshot=p.Layout.Where(entry=>entry.Value.Visible&&tiles.ContainsKey(entry.Key)).ToDictionary(entry=>entry.Key,entry=>{
             Point d;if(!layoutDraft.TryGetValue(entry.Key,out d))d=new Point(entry.Value.X,entry.Value.Y);
             return new StudioCoordinate{X=d.X,Y=d.Y};
         });
-        if(snapshot.Count==0)return "Нет виджетов для сохранения.";
+        if(snapshot.Count==0)return L("Нет виджетов для сохранения.","There are no widgets to save.");
         p.LayoutPresets[name]=snapshot;Save();return null;
     }
     bool PreviewLayout(string name,Rect area){
@@ -293,55 +298,55 @@ public partial class Desk {
     }
     void ShowStudioPlacements(){
         if(editor!=null)editor.Close();
-        var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle("Мои виджеты",31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
-        var desc=Label("Перетащите виджеты на схеме. Изменения попадут на рабочий стол после применения.",14,StudioMuted);desc.Margin=new Thickness(0,3,0,12);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
+        var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle(SectionName("Мои виджеты"),31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
+        var desc=Label(L("Перетащите виджеты на схеме. Изменения попадут на рабочий стол после применения.","Drag widgets on the map. Apply the layout to move them on your desktop."),14,StudioMuted);desc.Margin=new Thickness(0,3,0,12);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
         var sideBody=new DockPanel();var side=StudioCard(sideBody,13);side.Width=234;side.Margin=new Thickness(12,0,0,0);DockPanel.SetDock(side,Dock.Right);page.Children.Add(side);
         var controls=new StackPanel();DockPanel.SetDock(controls,Dock.Bottom);sideBody.Children.Add(controls);
         var right=new StackPanel();sideBody.Children.Add(new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         var feedback=Label("",13,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;controls.Children.Add(feedback);
-        var snap=Option(controls,"Привязка к сетке",true);
+        var snap=Option(controls,L("Привязка к сетке","Snap to grid"),true);
         Action draw=null;
-        var apply=StudioButton("Применить раскладку",()=>{CommitLayoutDraft();draw();},true);
-        var cancel=StudioButton("Сбросить изменения",()=>{layoutDraft.Clear();draw();});controls.Children.Add(apply);controls.Children.Add(cancel);
+        var apply=StudioButton(L("Применить раскладку","Apply layout"),()=>{CommitLayoutDraft();draw();},true);
+        var cancel=StudioButton(L("Сбросить изменения","Discard changes"),()=>{layoutDraft.Clear();draw();});controls.Children.Add(apply);controls.Children.Add(cancel);
         var map=new Canvas{Width=700,Height=440,Background=LayoutWallpaper(!p.StudioNeutralLayout&&!IsDesignSelfTest),ClipToBounds=true};
-        var ownWallpaper=Option(controls,"Показывать мои обои",!p.StudioNeutralLayout);
+        var ownWallpaper=Option(controls,L("Показывать мои обои","Show my wallpaper"),!p.StudioNeutralLayout);
         Action wallpaper=()=>{p.StudioNeutralLayout=ownWallpaper.IsChecked!=true;map.Background=LayoutWallpaper(!p.StudioNeutralLayout&&!IsDesignSelfTest);Save();};
         ownWallpaper.Checked+=(s,e)=>wallpaper();ownWallpaper.Unchecked+=(s,e)=>wallpaper();
         var presetBox=new StackPanel{Margin=new Thickness(0,0,0,10)};
         DockPanel.SetDock(presetBox,Dock.Top);sideBody.Children.Insert(1,presetBox);
-        presetBox.Children.Add(StudioTitle("Раскладки",17));
+        presetBox.Children.Add(StudioTitle(L("Раскладки","Layouts"),17));
         var presetMessage=Label("",12,StudioMuted);presetMessage.TextWrapping=TextWrapping.Wrap;
-        var presetSelector=new ComboBox{Margin=new Thickness(0,5,0,2),MinHeight=27,ToolTip="Сохранённые варианты"};presetBox.Children.Add(presetSelector);
+        var presetSelector=new ComboBox{Margin=new Thickness(0,5,0,2),MinHeight=27,ToolTip=L("Сохранённые варианты","Saved layouts")};presetBox.Children.Add(presetSelector);
         Action fillPresets=()=>{var selected=presetSelector.SelectedItem;presetSelector.ItemsSource=p.LayoutPresets.Keys.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
             if(selected!=null)presetSelector.SelectedItem=selected;};
-        fillPresets();var restore=StudioButton("Предпросмотр раскладки",()=>{
-            if(presetSelector.SelectedItem==null){presetMessage.Text="Выберите раскладку.";return;}
-            if(PreviewLayout((string)presetSelector.SelectedItem,RealLayoutBounds())){draw();presetMessage.Text="Проверьте позиции и нажмите «Применить».";}
+        fillPresets();var restore=StudioButton(L("Предпросмотр раскладки","Preview layout"),()=>{
+            if(presetSelector.SelectedItem==null){presetMessage.Text=L("Выберите раскладку.","Select a layout.");return;}
+            if(PreviewLayout((string)presetSelector.SelectedItem,RealLayoutBounds())){draw();presetMessage.Text=L("Проверьте позиции и нажмите «Применить».","Review the positions, then click Apply layout.");}
         });presetBox.Children.Add(restore);
-        var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip="Имя новой раскладки"};
-        System.Windows.Automation.AutomationProperties.SetName(nameBox,"Имя новой раскладки");
-        presetBox.Children.Add(nameBox);presetBox.Children.Add(StudioButton("Сохранить текущую",()=>{
-            string name=nameBox.Text.Trim();string error=RememberLayout(name);presetMessage.Text=error??"Раскладка сохранена.";
+        var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя новой раскладки","New layout name")};
+        System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя новой раскладки","New layout name"));
+        presetBox.Children.Add(nameBox);presetBox.Children.Add(StudioButton(L("Сохранить текущую","Save current layout"),()=>{
+            string name=nameBox.Text.Trim();string error=RememberLayout(name);presetMessage.Text=error??L("Раскладка сохранена.","Layout saved.");
             if(error==null){fillPresets();presetSelector.SelectedItem=name;nameBox.Clear();}
         }));presetBox.Children.Add(presetMessage);
         map.Clip=new RectangleGeometry(new Rect(0,0,700,440),15,15);var frame=StudioCard(new Viewbox{Stretch=Stretch.Uniform,Child=map},10);frame.ClipToBounds=true;page.Children.Add(frame);
-        Action status=()=>{bool has=layoutDraft.Count>0;apply.IsEnabled=cancel.IsEnabled=has;feedback.Text=has?"Изменено: "+layoutDraft.Count+" · ещё не применено":"Перетаскивайте карточки или используйте стрелки." ;};
+        Action status=()=>{bool has=layoutDraft.Count>0;apply.IsEnabled=cancel.IsEnabled=has;feedback.Text=has?L("Изменено: ","Changes: ")+layoutDraft.Count+L(" · ещё не применено"," · not applied yet"):L("Перетаскивайте карточки или используйте стрелки.","Drag the cards or use the arrow keys.") ;};
         draw=delegate{
             if(studioSection!="Мои виджеты")return;
             right.Children.Clear();map.Children.Clear();map.Children.Add(new Border{Width=700,Height=440,Background=ColorBrush("#440C151E"),IsHitTestVisible=false});
             var active=tiles.Keys.Where(id=>p.Layout[id].Visible).ToArray();
             foreach(var missing in layoutDraft.Keys.Except(active).ToArray())layoutDraft.Remove(missing);
-            right.Children.Add(StudioTitle("Размещено · "+active.Length,17));
-            var focus=StudioButton(studioFocus?"Вернуть виджеты":"Фокус: скрыть виджеты",()=>SetStudioFocus(!studioFocus));
-            focus.ToolTip="Временно скрывает виджеты, не меняя сохранённую раскладку.";right.Children.Add(focus);
-            if(studioFocus){var msg=Label("Фокус активен. Позиции сохранены.",12,StudioMint);msg.TextWrapping=TextWrapping.Wrap;right.Children.Add(msg);}
-            right.Children.Add(StudioButton("＋ Добавить виджет",ShowStudioLibrary));
-            if(active.Length==0)right.Children.Add(Label("На столе пока пусто.",13,StudioMuted));
+            right.Children.Add(StudioTitle(L("Размещено · ","On desktop · ")+active.Length,17));
+            var focus=StudioButton(studioFocus?L("Вернуть виджеты","Show widgets again"):L("Фокус: скрыть виджеты","Focus: hide widgets"),()=>SetStudioFocus(!studioFocus));
+            focus.ToolTip=L("Временно скрывает виджеты, не меняя сохранённую раскладку.","Temporarily hides widgets without changing the saved layout.");right.Children.Add(focus);
+            if(studioFocus){var msg=Label(L("Фокус активен. Позиции сохранены.","Focus is on. Positions are saved."),12,StudioMint);msg.TextWrapping=TextWrapping.Wrap;right.Children.Add(msg);}
+            right.Children.Add(StudioButton(L("＋ Добавить виджет","＋ Add a widget"),ShowStudioLibrary));
+            if(active.Length==0)right.Children.Add(Label(L("На столе пока пусто.","Nothing on your desktop yet."),13,StudioMuted));
             var area=RealLayoutBounds();
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
-                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)layoutDraft.Remove(key);Save();draw();});lockButton.ToolTip=pos.Locked?"Разблокировать положение":"Закрепить положение";DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
-                var hide=StudioButton("◉",()=>Toggle(key));hide.ToolTip="Скрыть с рабочего стола";DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
+                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)layoutDraft.Remove(key);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
+                var hide=StudioButton("◉",()=>Toggle(key));hide.ToolTip=L("Скрыть с рабочего стола","Hide from desktop");DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
                 row.Children.Add(StudioButton(DisplayName(key),()=>EditWidget(key)));right.Children.Add(row);
                 double bw=key=="music"?170:key=="clock"?105:116, bh=key=="music"?72:52;
                 var positionButton=Flat("",DisplayName(key),delegate{});positionButton.Tag="layout:"+key;
@@ -383,14 +388,14 @@ public partial class Desk {
     }
     void StudioInspector(Window token,string id,FrameworkElement preview){
         var box=(StackPanel)token.Content;token.Content=null;
-        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?"Сохранить":"Добавить на рабочий стол";cta.Background=StudioMint;cta.Foreground=StudioOnAccent;cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
+        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");cta.Background=StudioMint;cta.Foreground=StudioOnAccent;cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
         var sheet=new DockPanel{Margin=new Thickness(18)};var titleRow=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(titleRow,Dock.Top);sheet.Children.Add(titleRow);
-        var close=StudioButton("×",token.Close);close.ToolTip="Закрыть без изменений";DockPanel.SetDock(close,Dock.Right);titleRow.Children.Add(close);titleRow.Children.Add(StudioTitle("Настройка виджета",23));
+        var close=StudioButton("×",token.Close);close.ToolTip=L("Закрыть без изменений","Close without saving");DockPanel.SetDock(close,Dock.Right);titleRow.Children.Add(close);titleRow.Children.Add(StudioTitle(L("Настройка виджета","Customize widget"),23));
         var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);sheet.Children.Add(footer);
         var state=Label("",12,StudioMint);footer.Children.Add(state);footer.Children.Add(cta);
-        token.Tag=(Action)delegate{cta.Content="Сохранить";state.Text="Сохранено";};
+        token.Tag=(Action)delegate{cta.Content=L("Сохранить","Save");state.Text=L("Сохранено","Saved");};
         var pinned=new StackPanel();DockPanel.SetDock(pinned,Dock.Top);sheet.Children.Add(pinned);
-        var scrollBody=new StackPanel();pinned.Children.Add(StudioTitle(IconFor(id)+"   "+DisplayName(id),18));pinned.Children.Add(Label("Предпросмотр",13,StudioMuted));
+        var scrollBody=new StackPanel();pinned.Children.Add(StudioTitle(IconFor(id)+"   "+DisplayName(id),18));pinned.Children.Add(Label(L("Предпросмотр","Preview"),13,StudioMuted));
         var background=new Border{Name="PinnedWidgetPreview",Height=170,CornerRadius=new CornerRadius(12),ClipToBounds=true,Background=StudioNeutral,Margin=new Thickness(0,3,0,14),Child=new Viewbox{StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(14),Child=preview}};
         pinned.Children.Add(background);foreach(var label in box.Children.OfType<TextBlock>())label.Foreground=StudioMuted;
         box.Margin=new Thickness(0,0,0,8);
@@ -400,7 +405,7 @@ public partial class Desk {
             var tabBody=new ContentControl{Content=box};Button look=null,light=null;
             Action selectLook=()=>{tabBody.Content=box;look.Background=StudioSelected;light.Background=StudioPanel;};
             Action selectLight=()=>{tabBody.Content=effects;light.Background=StudioSelected;look.Background=StudioPanel;};
-            look=StudioButton("Оформление",selectLook);light=StudioButton("Подсветка",selectLight);
+            look=StudioButton(L("Оформление","Appearance"),selectLook);light=StudioButton(L("Подсветка","Lighting"),selectLight);
             tabs.Children.Add(look);tabs.Children.Add(light);pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);selectLook();
         }else scrollBody.Children.Add(box);
         sheet.Children.Add(new ScrollViewer{Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
@@ -440,15 +445,15 @@ public partial class Desk {
     void StudioSettings(Window token,StackPanel appearance,StackPanel motion,StackPanel desktop,StackPanel weatherPanel,StackPanel advanced,Button apply,TextBlock warning){
         var page=new DockPanel{Margin=new Thickness(24,0,14,14)};
         var head=new DockPanel();DockPanel.SetDock(head,Dock.Top);page.Children.Add(head);
-        var done=StudioButton("Закрыть",token.Close);DockPanel.SetDock(done,Dock.Right);head.Children.Add(done);
-        var version=Label("Версия "+InstalledVersion,13,StudioMuted);version.Name="InstalledVersionLabel";version.VerticalAlignment=VerticalAlignment.Center;version.Margin=new Thickness(0,0,14,0);DockPanel.SetDock(version,Dock.Right);head.Children.Add(version);
-        head.Children.Add(StudioTitle("Настройки",31));
+        var done=StudioButton(L("Закрыть","Close"),token.Close);DockPanel.SetDock(done,Dock.Right);head.Children.Add(done);
+        var version=Label(L("Версия ","Version ")+InstalledVersion,13,StudioMuted);version.Name="InstalledVersionLabel";version.VerticalAlignment=VerticalAlignment.Center;version.Margin=new Thickness(0,0,14,0);DockPanel.SetDock(version,Dock.Right);head.Children.Add(version);
+        head.Children.Add(StudioTitle(SectionName("Настройки"),31));
         var bar=new WrapPanel{Margin=new Thickness(0,10,0,13)};DockPanel.SetDock(bar,Dock.Top);page.Children.Add(bar);
         var footer=new DockPanel{Margin=new Thickness(0,10,0,0)};DockPanel.SetDock(footer,Dock.Bottom);page.Children.Add(footer);
         warning.Foreground=StudioError;apply.Background=StudioMint;apply.Foreground=StudioOnAccent;apply.MinHeight=38;DockPanel.SetDock(apply,Dock.Right);footer.Children.Add(apply);footer.Children.Add(warning);
         var body=new ContentControl();page.Children.Add(body);
         var sections=new[]{appearance,motion,desktop,weatherPanel,advanced};
-        var labels=new[]{"Внешний вид","Анимации","Рабочий стол","Погода","Дополнительно"};
+        var labels=new[]{L("Внешний вид","Appearance"),L("Анимации","Animations"),L("Рабочий стол","Desktop"),L("Погода","Weather"),L("Дополнительно","Advanced")};
         for(int i=0;i<labels.Length;i++){
             int index=i;var sectionPanel=sections[i];var group=StudioCard(sectionPanel,17);group.Margin=new Thickness(0,0,6,0);
             var view=new ScrollViewer{Content=group,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};

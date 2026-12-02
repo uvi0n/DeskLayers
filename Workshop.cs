@@ -19,7 +19,7 @@ public partial class Desk {
     string filter="Все"; TextBox search; TextBlock section;
     readonly Dictionary<string,Border> covers=new Dictionary<string,Border>(); readonly Dictionary<string,StackPanel> blockPanels=new Dictionary<string,StackPanel>();
     static Brush Slate=ColorBrush("#182538");
-    string DisplayName(string id){return p.Titles.ContainsKey(id)?p.Titles[id]:names[Array.IndexOf(ids,id)];}
+    string DisplayName(string id){return p.Titles.ContainsKey(id)?p.Titles[id]:DefaultWidgetName(Array.IndexOf(ids,id));}
     bool IsBuilder(string id){return id=="custom" || id.StartsWith("block-");}
     void Shell(){
         WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.CanResize;
@@ -52,7 +52,7 @@ public partial class Desk {
 
     void RestoreExtras(){foreach(var id in p.Titles.Keys.Where(k=>k.StartsWith("note-")||k.StartsWith("block-")||k.StartsWith("media-")).ToArray()){CreateTile(id,p.Layout[id]);Card(id,DisplayName(id),IsNote(id)?"✎":"⊞");}}
     string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();Save();Filter();return id;}
-    void NewNote(){string id=CreateExtra(true,"Заметка "+(1+p.Titles.Keys.Count(IsNote)));tiles[id].Activate();}
+    void NewNote(){string id=CreateExtra(true,L("Заметка ","Note ")+(1+p.Titles.Keys.Count(IsNote)));tiles[id].Activate();}
     [DllImport("user32")]static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint vk);
     IntPtr HotMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){if(msg==0x312 && wp.ToInt32()==71){NewNote();handled=true;}return IntPtr.Zero;}
     [DllImport("user32")]static extern int GetWindowLong(IntPtr hwnd,int index);
@@ -111,7 +111,7 @@ public partial class Desk {
         var row=new WrapPanel{Margin=new Thickness(0,4,0,9)};host.Children.Insert(host.Children.IndexOf(combo)+1,row);
         Action refresh=()=>{foreach(Button button in row.Children){bool selected=Equals(button.Tag,combo.SelectedItem);
             button.Background=selected?StudioSelected:StudioPanel;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;}};
-        foreach(string variant in combo.Items){string name=variant;string display=name=="Общее"?"Как в приложении":IsSticky(name)?name:Palette(name).Name;
+        foreach(string variant in combo.Items){string name=variant;string display=name=="Общее"?L("Как в приложении","Match app"):IsSticky(name)?StickyName(name):PaletteName(Palette(name));
             var button=StudioButton(display,()=>combo.SelectedItem=name);button.Tag=name;row.Children.Add(button);}
         combo.SelectionChanged+=(s,e)=>refresh();refresh();
     }
@@ -131,7 +131,7 @@ public partial class Desk {
         if(WidgetPart(look,"month-nav")){
             var bar=new DockPanel{Margin=new Thickness(0,2,0,4)};host.Children.Add(bar);
             foreach(var d in new[]{-1,1}){
-                int delta=d;var b=NoteTool(d<0?"‹":"›",d<0?"Предыдущий месяц":"Следующий месяц",navigate==null?(Action)null:()=>navigate(delta));
+                int delta=d;var b=NoteTool(d<0?"‹":"›",d<0?L("Предыдущий месяц","Previous month"):L("Следующий месяц","Next month"),navigate==null?(Action)null:()=>navigate(delta));
                 b.Background=Brushes.Transparent;b.Foreground=ink;b.FontSize=21;DockPanel.SetDock(b,d<0?Dock.Left:Dock.Right);bar.Children.Add(b);
             }
             var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(caption);
@@ -153,9 +153,9 @@ public partial class Desk {
     void BuildSpecial(string id,StackPanel stack){
         if(IsBuilder(id)){blockPanels[id]=stack;return;}
     }
-    void RefreshBlocks(){foreach(var e in blockPanels){if(PaintStudioWidget(e.Key,e.Value))continue;string[] rows;if(!p.Blocks.TryGetValue(e.Key,out rows))rows=new[]{"Текст:Мой виджет","Время"};var now=DateTime.Now;
+    void RefreshBlocks(){foreach(var e in blockPanels){if(PaintStudioWidget(e.Key,e.Value))continue;string[] rows;if(!p.Blocks.TryGetValue(e.Key,out rows))rows=new[]{L("Текст:Мой виджет","Текст:My widget"),"Время"};var now=DateTime.Now;
         if(e.Value.Children.Count!=rows.Length){e.Value.Children.Clear();foreach(var row in rows)e.Value.Children.Add(Label("",18,pale));}
-        for(int i=0;i<rows.Length;i++){string row=rows[i];((TextBlock)e.Value.Children[i]).Text=row=="Время"?now.ToString("HH:mm"):row=="Дата"?now.ToString("D"):row=="Погода"?p.City+" "+p.Forecast:row=="Трек"?status:row=="Линия"?"────────":row.StartsWith("Текст:")?row.Substring(6):row;}}}
+        for(int i=0;i<rows.Length;i++){string row=rows[i];((TextBlock)e.Value.Children[i]).Text=row=="Время"?now.ToString("HH:mm"):row=="Дата"?now.ToString("D",UiCulture):row=="Погода"?p.City+" "+p.Forecast:row=="Трек"?status:row=="Линия"?"────────":row.StartsWith("Текст:")?row.Substring(6):row;}}}
     public class WidgetFile {public string Name;public string[] Blocks;public StudioBlock[] Layout;}
     void Builder(string id){if(editor!=null)editor.Close();StudioBuilder(id);}
     void Styles(){

@@ -17,7 +17,7 @@ public sealed class WidgetLook {
 public partial class Desk {
     TextBlock clockDay,weatherCity,weatherUpdated,weatherZone;
     const string DefaultFont="По умолчанию";
-    static readonly CultureInfo widgetRussian=new CultureInfo("ru-RU");
+    static CultureInfo widgetRussian { get { return UiCulture; } }
     static bool WidgetPart(Placement pos,string code){
         bool on;
         return pos==null||pos.Look==null||pos.Look.Parts==null||!pos.Look.Parts.TryGetValue(code,out on)||on;
@@ -34,37 +34,38 @@ public partial class Desk {
         return new FontFamily(String.IsNullOrWhiteSpace(font)||font==DefaultFont?fallback:font);
     }
     static string[][] VisualParts(string id){
-        if(id=="clock")return new[]{new[]{"time","Время"},new[]{"weekday","День недели"},new[]{"date","Дата"}};
-        if(id=="weather")return new[]{new[]{"city","Город"},new[]{"temperature","Температура"},new[]{"updated","Время обновления"},new[]{"zone","Часовой пояс"}};
-        if(id=="calendar")return new[]{new[]{"heading","Дата сверху"},new[]{"month-nav","Листание месяцев и заголовок"},new[]{"weekdays","Дни недели над сеткой"}};
-        if(IsNote(id))return id=="sketchnote"?new[]{new[]{"note-toolbar","Панель заметки"},new[]{"note-text","Текст"},new[]{"note-fold","Уголок стикера"},new[]{"note-ink","Рисунок"}}:
-            new[]{new[]{"note-toolbar","Панель заметки"},new[]{"note-text","Текст"},new[]{"note-fold","Уголок стикера"}};
-        if(IsMedia(id))return new[]{new[]{"media-content","Фото, GIF или видео"},new[]{"media-placeholder","Заглушка без файла"},new[]{"media-error","Сообщения об ошибках"}};
+        if(id=="clock")return new[]{new[]{"time",L("Время","Time")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}};
+        if(id=="weather")return new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}};
+        if(id=="calendar")return new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Листание месяцев и заголовок","Month title and navigation")},new[]{"weekdays",L("Дни недели над сеткой","Weekday headers")}};
+        if(IsNote(id))return id=="sketchnote"?new[]{new[]{"note-toolbar",L("Панель заметки","Note toolbar")},new[]{"note-text",L("Текст","Text")},new[]{"note-fold",L("Уголок стикера","Folded corner")},new[]{"note-ink",L("Рисунок","Drawing")}}:
+            new[]{new[]{"note-toolbar",L("Панель заметки","Note toolbar")},new[]{"note-text",L("Текст","Text")},new[]{"note-fold",L("Уголок стикера","Folded corner")}};
+        if(IsMedia(id))return new[]{new[]{"media-content",L("Фото, GIF или видео","Photo, GIF or video")},new[]{"media-placeholder",L("Заглушка без файла","Empty state")},new[]{"media-error",L("Сообщения об ошибках","Error messages")}};
         if(id=="music")return new string[0][];
-        return new[]{new[]{"content","Содержимое конструктора"}};
+        return new[]{new[]{"content",L("Содержимое конструктора","Builder content")}};
     }
     static string[][] VisualColors(string id){
-        var items=new List<string[]>{new[]{"text","Основной текст"},new[]{"accent","Доп. текст и акцент"},new[]{"border","Рамка"}};
-        if(id=="clock")items.AddRange(new[]{new[]{"time","Цифры часов"},new[]{"weekday","День недели"},new[]{"date","Дата"}});
-        if(id=="weather")items.AddRange(new[]{new[]{"city","Город"},new[]{"temperature","Температура"},new[]{"updated","Время обновления"},new[]{"zone","Часовой пояс"}});
-        if(id=="calendar")items.AddRange(new[]{new[]{"heading","Дата сверху"},new[]{"month-nav","Заголовок месяца"},new[]{"weekdays","Подписи дней недели"},new[]{"days","Числа месяца"}});
-        if(id=="music")items.AddRange(new[]{new[]{"title","Название трека"},new[]{"artist","Исполнитель"},new[]{"transport","Кнопки плеера"},new[]{"timeline","Шкала и отметки времени"},new[]{"lyrics","Текст трека"}});
-        if(IsNote(id))items.AddRange(new[]{new[]{"note-text","Текст заметки"},new[]{"note-ink","Цвет нового штриха"}});
+        var items=new List<string[]>{new[]{"text",L("Основной текст","Main text")},new[]{"accent",L("Доп. текст и акцент","Secondary text and accent")},new[]{"border",L("Рамка","Border")}};
+        if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
+        if(id=="weather")items.AddRange(new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
+        if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
+        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"transport",L("Кнопки плеера","Playback buttons")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Текст трека","Lyrics")}});
+        if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
     }
     void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw){
         if(draft.Look==null)draft.Look=new WidgetLook();
         var body=new StackPanel();
-        var names=new[]{DefaultFont,"Segoe UI","Segoe UI Variable","Bahnschrift","Arial","Calibri","Cambria","Cascadia Mono","Consolas","Georgia","Verdana","Times New Roman"};
+        string defaultFontLabel=L(DefaultFont,"Default");
+        var names=new[]{defaultFontLabel,"Segoe UI","Segoe UI Variable","Bahnschrift","Arial","Calibri","Cambria","Cascadia Mono","Consolas","Georgia","Verdana","Times New Roman"};
         var installed=Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase);
         var all=names.Concat(installed).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
-        body.Children.Add(Label("Шрифт · установленный в Windows",13,StudioMuted));
-        var fonts=new ComboBox{ItemsSource=all,SelectedItem=String.IsNullOrEmpty(draft.Look.Font)?DefaultFont:draft.Look.Font,Margin=new Thickness(0,4,0,9),IsTextSearchEnabled=true};body.Children.Add(fonts);
-        fonts.SelectionChanged+=(s,e)=>{var f=fonts.SelectedItem as string;draft.Look.Font=f==DefaultFont?"":f??"";redraw();};
+        body.Children.Add(Label(L("Шрифт · установленный в Windows","Font · installed in Windows"),13,StudioMuted));
+        var fonts=new ComboBox{ItemsSource=all,SelectedItem=(String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont)?defaultFontLabel:draft.Look.Font,Margin=new Thickness(0,4,0,9),IsTextSearchEnabled=true};body.Children.Add(fonts);
+        fonts.SelectionChanged+=(s,e)=>{var f=fonts.SelectedItem as string;draft.Look.Font=f==defaultFontLabel?"":f??"";redraw();};
         var descriptors=VisualColors(id);
         var role=new ComboBox{ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,4,0,6)};
-        body.Children.Add(Label("Цвет элемента",13,StudioMuted));body.Children.Add(role);
-        var chip=new TextBox{Margin=new Thickness(0,0,0,5),ToolTip="#RRGGBB; пусто — цвет темы",Text=WidgetColor(draft,"text")??""};body.Children.Add(chip);
+        body.Children.Add(Label(L("Цвет элемента","Element color"),13,StudioMuted));body.Children.Add(role);
+        var chip=new TextBox{Margin=new Thickness(0,0,0,5),ToolTip=L("#RRGGBB; пусто — цвет темы","#RRGGBB; blank uses the theme color"),Text=WidgetColor(draft,"text")??""};body.Children.Add(chip);
         bool changing=false;
         chip.TextChanged+=(s,e)=>{
             if(changing||role.SelectedIndex<0)return;string k=descriptors[role.SelectedIndex][0],hex=chip.Text.Trim();
@@ -72,17 +73,17 @@ public partial class Desk {
             else if(ValidAccent(hex)){draft.Look.Colors[k]=hex.ToUpperInvariant();redraw();}
         };
         role.SelectionChanged+=(s,e)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;};
-        var paletteHost=new StackPanel();var picker=new Expander{Header="Палитра и пипетка",Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,2,0,7)};body.Children.Add(picker);
+        var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,2,0,7)};body.Children.Add(picker);
         picker.Expanded+=(s,e)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
-        body.Children.Add(StudioButton("Вернуть цвет темы",()=>chip.Clear()));
-        box.Children.Add(new Expander{Header="Шрифт и цвета",Content=body,Foreground=StudioMuted,Margin=new Thickness(0,8,0,4)});
+        body.Children.Add(StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>chip.Clear()));
+        box.Children.Add(new Expander{Header=L("Шрифт и цвета","Font and colors"),Content=body,Foreground=StudioMuted,Margin=new Thickness(0,8,0,4)});
         var elements=new StackPanel();
         foreach(var part in VisualParts(id)){
             string code=part[0];var visible=Option(elements,part[1],WidgetPart(draft,code));
             Action refresh=()=>{draft.Look.Parts[code]=visible.IsChecked==true;redraw();};
             visible.Checked+=(s,e)=>refresh();visible.Unchecked+=(s,e)=>refresh();
         }
-        if(elements.Children.Count>0)box.Children.Add(new Expander{Header="Элементы виджета",Content=elements,Foreground=StudioMuted,Margin=new Thickness(0,4,0,6)});
+        if(elements.Children.Count>0)box.Children.Add(new Expander{Header=L("Элементы виджета","Widget elements"),Content=elements,Foreground=StudioMuted,Margin=new Thickness(0,4,0,6)});
     }
     static double ClockType(double width,double height,double scale,bool hasMetadata){
         if(Double.IsNaN(width)||width<=0)width=218;
@@ -112,9 +113,9 @@ public partial class Desk {
     }
     void UpdateWeatherFields(){
         if(weather==null||!p.Layout.ContainsKey("weather"))return;
-        weatherCity.Text=String.IsNullOrEmpty(p.City)?"Выберите город":p.City;
+        weatherCity.Text=String.IsNullOrEmpty(p.City)?L("Выберите город","Choose a city"):p.City;
         weather.Text=String.IsNullOrEmpty(p.Forecast)?"— °C":p.Forecast;
-        weatherUpdated.Text=p.Updated==DateTime.MinValue?"":p.Updated.ToLocalTime().ToString("dd.MM HH:mm");
+        weatherUpdated.Text=p.Updated==DateTime.MinValue?"":p.Updated.ToLocalTime().ToString(L("dd.MM HH:mm","dd MMM HH:mm"),UiCulture);
         weatherZone.Text=p.Zone??"";ApplyWeatherLooks(p.Layout["weather"]);
     }
     static bool FullyClearBackground(Placement pos){return pos.Material=="Прозрачный"||(!String.IsNullOrEmpty(pos.Material)&&pos.Material!="Тема"&&pos.MaterialOpacity<=.001);}

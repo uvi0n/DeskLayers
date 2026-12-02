@@ -23,6 +23,46 @@ public partial class Desk {
             RoutedEvent=UIElement.PreviewMouseLeftButtonDownEvent,Source=shade
         });
     }
+    static void RunEnglishSelfTest(string path){
+        var log=new List<string>();
+        try{
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var d=new Desk(true);
+            Action measure=()=>{d.stage.Measure(new Size(1100,740));d.stage.Arrange(new Rect(0,0,1100,740));d.stage.UpdateLayout();};
+            Action<string> capture=name=>{
+                measure();var image=new RenderTargetBitmap(1100,740,96,96,PixelFormats.Pbgra32);image.Render(d.stage);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+                using(var stream=File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),name+".png")))encoder.Save(stream);
+            };
+            CheckStudio(englishUi&&d.section.Text=="Library"&&d.DisplayName("weather")=="Weather"&&UiCulture.Name=="en-US","English shell and widget names");
+            d.search.Text="Clock";CheckStudio(d.covers["clock"].Visibility==Visibility.Visible&&d.covers["music"].Visibility==Visibility.Collapsed,"English search");
+            d.search.Clear();capture("en-library");
+            var userNote=d.CreateExtra(true,"Личная заметка");CheckStudio(d.DisplayName(userNote)=="Личная заметка","User note names are not translated");
+            var clock=d.p.Layout["clock"];clock.Material="Тема";d.EditWidget("clock");var drawer=d.stage.Children[1];
+            StudioTestClick(drawer,"Solid color");StudioTestClick(drawer,"Save");
+            CheckStudio(clock.Material=="Сплошной цвет"&&StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Font and colors")),"Localized controls preserve canonical data");
+            capture("en-inspector");StudioTestOutside((Grid)drawer);
+            d.EditWidget("music");drawer=d.stage.Children[1];StudioTestClick(drawer,"Lighting");
+            CheckStudio(StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Lyrics")),"English music and lyrics");
+            StudioTestOutside((Grid)drawer);
+            d.ShowStudioPlacements();CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Apply layout")),"English layouts");
+            d.Builder(null);StudioTestClick(d.studioContent,"Time & Weather");
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"＋ Time")),"English builder");
+            d.ShowStudioLibrary();d.ShowWelcome(false);capture("en-welcome");
+            StudioTestClick(d.stage.Children[1],"Got it");
+            var sketch=d.tiles["sketchnote"].Content as Border;
+            CheckStudio(StudioTestChildren(sketch).OfType<Button>().Any(b=>Equals(b.Content,"Pen")),"English note tools");
+            d.Settings();var settings=d.stage.Children[1];capture("en-settings");
+            var language=StudioTestChildren(settings).OfType<ComboBox>().Single(b=>b.Name=="UiLanguageSelector");
+            CheckStudio(language.SelectedIndex==1,"English language selected");
+            language.SelectedIndex=0;StudioTestClick(settings,"Save");
+            var roundTrip=json.Deserialize<Profile>(json.Serialize(d.p));
+            CheckStudio(roundTrip.UiLanguage=="ru"&&d.p.Titles[userNote]=="Личная заметка"&&d.p.Layout["clock"].Material=="Сплошной цвет","Language change persists without changing content");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Restart DeskLayers")&&b.Visibility==Visibility.Visible),"Explicit restart action available after saving");
+            log.Add("PASS English library, search, widget inspector, lyrics, layouts, builder, note tools, welcome, and language persistence.");
+        }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}
+        File.WriteAllLines(path,log);
+    }
     static void RunDesignSelfTest(string path){
         var log=new List<string>();
         try{
@@ -231,7 +271,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.6","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.7","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

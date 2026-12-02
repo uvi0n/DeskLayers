@@ -55,38 +55,38 @@ public partial class Desk {
             rich=new RichTextBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),IsUndoEnabled=true,UndoLimit=120,AcceptsTab=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,FontSize=16,Padding=new Thickness(1,2,1,1)};
             rich.Document.PagePadding=new Thickness(0);rich.Document.Resources.Add(typeof(Paragraph),new Style(typeof(Paragraph)){Setters={new Setter(Block.MarginProperty,new Thickness(0,0,0,4))}});
             rich.Language=XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.Name);
-            AutomationProperties.SetName(rich,"Текст заметки");rich.SpellCheck.IsEnabled=true;sheet.Children.Add(rich);
+            AutomationProperties.SetName(rich,L("Текст заметки","Note text"));rich.SpellCheck.IsEnabled=true;sheet.Children.Add(rich);
             if(id=="sketchnote"){
                 canvas=new InkCanvas{Background=Brushes.Transparent,DefaultDrawingAttributes=new DrawingAttributes{Color=Color.FromRgb(98,128,217),Width=3,Height=3,FitToCurve=true}};
                 sheet.Children.Add(canvas);
-                string[] name={"Текст","Перо","Ластик"};
+                string[] name={L("Текст","Text"),L("Перо","Pen"),L("Ластик","Eraser")};
                 for(int i=0;i<name.Length;i++){int index=i;var button=NoteTool(name[i],name[i],()=>SetMode(index));button.FontSize=12;button.MinWidth=45;modeButtons.Add(button);tools.Add(button);modes.Children.Add(button);}
             }
-            undo=AddTool("↶","Отменить · Ctrl+Z",ApplicationCommands.Undo);
-            redo=AddTool("↷","Повторить · Ctrl+Y",ApplicationCommands.Redo);
-            bold=AddTool("B","Жирный · Ctrl+B",EditingCommands.ToggleBold);bold.FontWeight=FontWeights.Bold;bold.Margin=new Thickness(5,0,2,0);
-            italic=AddTool("I","Курсив · Ctrl+I",EditingCommands.ToggleItalic);italic.FontStyle=FontStyles.Italic;
-            underline=AddTool("U","Подчеркнуть · Ctrl+U",EditingCommands.ToggleUnderline);underline.Content=new TextBlock{Text="U",TextDecorations=TextDecorations.Underline};
-            AddTool("☷","Маркированный список",EditingCommands.ToggleBullets);
+            undo=AddTool("↶",L("Отменить · Ctrl+Z","Undo · Ctrl+Z"),ApplicationCommands.Undo);
+            redo=AddTool("↷",L("Повторить · Ctrl+Y","Redo · Ctrl+Y"),ApplicationCommands.Redo);
+            bold=AddTool("B",L("Жирный · Ctrl+B","Bold · Ctrl+B"),EditingCommands.ToggleBold);bold.FontWeight=FontWeights.Bold;bold.Margin=new Thickness(5,0,2,0);
+            italic=AddTool("I",L("Курсив · Ctrl+I","Italic · Ctrl+I"),EditingCommands.ToggleItalic);italic.FontStyle=FontStyles.Italic;
+            underline=AddTool("U",L("Подчеркнуть · Ctrl+U","Underline · Ctrl+U"),EditingCommands.ToggleUnderline);underline.Content=new TextBlock{Text="U",TextDecorations=TextDecorations.Underline};
+            AddTool("☷",L("Маркированный список","Bulleted list"),EditingCommands.ToggleBullets);
             var menu=new ContextMenu();
-            MenuCommand(menu,"Нумерованный список",EditingCommands.ToggleNumbering);
-            MenuCommand(menu,"Увеличить шрифт",EditingCommands.IncreaseFontSize);MenuCommand(menu,"Уменьшить шрифт",EditingCommands.DecreaseFontSize);
+            MenuCommand(menu,L("Нумерованный список","Numbered list"),EditingCommands.ToggleNumbering);
+            MenuCommand(menu,L("Увеличить шрифт","Increase font size"),EditingCommands.IncreaseFontSize);MenuCommand(menu,L("Уменьшить шрифт","Decrease font size"),EditingCommands.DecreaseFontSize);
             menu.Items.Add(new Separator());
-            MenuCommand(menu,"По левому краю",EditingCommands.AlignLeft);MenuCommand(menu,"По центру",EditingCommands.AlignCenter);MenuCommand(menu,"По правому краю",EditingCommands.AlignRight);
+            MenuCommand(menu,L("По левому краю","Align left"),EditingCommands.AlignLeft);MenuCommand(menu,L("По центру","Center"),EditingCommands.AlignCenter);MenuCommand(menu,L("По правому краю","Align right"),EditingCommands.AlignRight);
             menu.Items.Add(new Separator());
-            MenuCommand(menu,"Вырезать",ApplicationCommands.Cut);MenuCommand(menu,"Копировать",ApplicationCommands.Copy);MenuCommand(menu,"Вставить",ApplicationCommands.Paste);MenuCommand(menu,"Выделить всё",ApplicationCommands.SelectAll);
+            MenuCommand(menu,L("Вырезать","Cut"),ApplicationCommands.Cut);MenuCommand(menu,L("Копировать","Copy"),ApplicationCommands.Copy);MenuCommand(menu,L("Вставить","Paste"),ApplicationCommands.Paste);MenuCommand(menu,L("Выделить всё","Select all"),ApplicationCommands.SelectAll);
             menu.Items.Add(new Separator());
-            var export=new MenuItem{Header="Сохранить как…",InputGestureText="Ctrl+Shift+S"};export.Click+=(s,e)=>Export();menu.Items.Add(export);
-            var more=NoteTool("⋯","Другие команды",()=>menu.IsOpen=true);menu.PlacementTarget=more;tools.Add(more);formatting.Children.Add(more);
+            var export=new MenuItem{Header=L("Сохранить как…","Save as…"),InputGestureText="Ctrl+Shift+S"};export.Click+=(s,e)=>Export();menu.Items.Add(export);
+            var more=NoteTool("⋯",L("Другие команды","More formatting tools"),()=>menu.IsOpen=true);menu.PlacementTarget=more;tools.Add(more);formatting.Children.Add(more);
             try{
                 if(File.Exists(FilePath(".rtf")))using(var saved=File.OpenRead(FilePath(".rtf")))RichRange().Load(saved,DataFormats.Rtf);
                 else if(File.Exists(FilePath(".txt")))RichRange().Text=File.ReadAllText(FilePath(".txt"));
-            }catch(IOException){Error("Не удалось открыть текст заметки.");}
-            catch(UnauthorizedAccessException){Error("Нет доступа к тексту заметки.");}
-            catch(ArgumentException){Error("Не удалось открыть форматированный текст.");}
+            }catch(IOException){Error(L("Не удалось открыть текст заметки.","Could not open the note."));}
+            catch(UnauthorizedAccessException){Error(L("Нет доступа к тексту заметки.","Permission denied when opening the note."));}
+            catch(ArgumentException){Error(L("Не удалось открыть форматированный текст.","Could not open the formatted text."));}
             if(canvas!=null)try{
                 if(File.Exists(FilePath(".isf")))using(var input=File.OpenRead(FilePath(".isf")))canvas.Strokes=new StrokeCollection(input);
-            }catch(Exception){Error("Не удалось открыть рисунок.");}
+            }catch(Exception){Error(L("Не удалось открыть рисунок.","Could not open the drawing."));}
             rich.Document.PagePadding=new Thickness(0);
             rich.IsUndoEnabled=false;rich.IsUndoEnabled=true;
             rich.TextChanged+=(s,e)=>{textDirty=true;Schedule();UpdateTools();};
@@ -121,10 +121,10 @@ public partial class Desk {
         void Schedule(){saveTimer.Stop();saveTimer.Start();}
         void Error(string message){feedback.Text=message;feedback.Visibility=Visibility.Visible;}
         void Export(){
-            var dialog=new Microsoft.Win32.SaveFileDialog{Filter="Форматированный текст|*.rtf|Текст UTF-8|*.txt",FileName="Заметка"};
+            var dialog=new Microsoft.Win32.SaveFileDialog{Filter=L("Форматированный текст|*.rtf|Текст UTF-8|*.txt","Rich text|*.rtf|UTF-8 text|*.txt"),FileName=L("Заметка","Note")};
             if(dialog.ShowDialog()!=true)return;
             try{if(dialog.FilterIndex==1)using(var output=File.Create(dialog.FileName))RichRange().Save(output,DataFormats.Rtf);else File.WriteAllText(dialog.FileName,RichRange().Text);}
-            catch(IOException){Error("Не удалось экспортировать заметку.");}catch(UnauthorizedAccessException){Error("Нет доступа к файлу экспорта.");}
+            catch(IOException){Error(L("Не удалось экспортировать заметку.","Could not export the note."));}catch(UnauthorizedAccessException){Error(L("Нет доступа к файлу экспорта.","Permission denied when exporting the note."));}
         }
         public void Personalize(Placement pos,FontFamily font,Brush body){
             tray.Visibility=ShowIf(WidgetPart(pos,"note-toolbar"));
@@ -144,8 +144,8 @@ public partial class Desk {
                 if(textDirty){Atomic(".rtf",stream=>RichRange().Save(stream,DataFormats.Rtf));textDirty=false;}
                 if(inkDirty){Atomic(".isf",stream=>canvas.Strokes.Save(stream));inkDirty=false;}
                 feedback.Visibility=Visibility.Collapsed;
-            }catch(IOException){Error("Сохранение недоступно. Нажмите Ctrl+S для повтора.");}
-            catch(UnauthorizedAccessException){Error("Нет доступа к папке заметок.");}
+            }catch(IOException){Error(L("Сохранение недоступно. Нажмите Ctrl+S для повтора.","Could not save. Press Ctrl+S to try again."));}
+            catch(UnauthorizedAccessException){Error(L("Нет доступа к папке заметок.","Permission denied when opening the notes folder."));}
         }
         void Atomic(string extension,Action<Stream> write){
             string target=FilePath(extension),temp=target+".tmp";

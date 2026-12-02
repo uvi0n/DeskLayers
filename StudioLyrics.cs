@@ -151,46 +151,46 @@ public partial class Desk {
     }
     void AttachLyricsOptions(StackPanel box,Placement draft,LyricsEditor edit,Action redraw){
         var panel=new StackPanel();
-        var caption=Label("Синхронные строки из .lrc или поиск по текущему треку.",12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
-        var on=Option(panel,"Показывать текст трека",draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
-        var automatic=Option(panel,"Искать текст автоматически в LRCLIB",draft.StudioAutoLyrics);
+        var caption=Label(L("Синхронные строки из .lrc или поиск по текущему треку.","Show synced lines from an .lrc file or find lyrics for the current track."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
+        var on=Option(panel,L("Показывать текст трека","Show lyrics"),draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
+        var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
         var note=Label("",12,StudioMuted);note.TextWrapping=TextWrapping.Wrap;panel.Children.Add(note);
-        if(String.IsNullOrEmpty(edit.Key))note.Text="Сначала запустите трек.";
-        else if(!String.IsNullOrEmpty(edit.Path))note.Text="Файл: "+Path.GetFileName(edit.Path);
-        var import=StudioButton("Выбрать файл .lrc…",()=>{
-            var d=new OpenFileDialog{Filter="Текст с таймкодами|*.lrc"};if(d.ShowDialog(this)!=true)return;
-            try{if(LocalTimedLyrics(d.FileName).Length==0){note.Text="В файле нет таймкодов.";return;}
-                edit.Path=d.FileName;on.IsChecked=true;note.Text="Файл: "+Path.GetFileName(edit.Path);
-            }catch(Exception){note.Text="Не удалось прочитать файл .lrc.";}
+        if(String.IsNullOrEmpty(edit.Key))note.Text=L("Сначала запустите трек.","Play a track first.");
+        else if(!String.IsNullOrEmpty(edit.Path))note.Text=L("Файл: ","File: ")+Path.GetFileName(edit.Path);
+        var import=StudioButton(L("Выбрать файл .lrc…","Choose .lrc file…"),()=>{
+            var d=new OpenFileDialog{Filter=L("Текст с таймкодами|*.lrc","Timed lyrics|*.lrc")};if(d.ShowDialog(this)!=true)return;
+            try{if(LocalTimedLyrics(d.FileName).Length==0){note.Text=L("В файле нет таймкодов.","This file has no timestamps.");return;}
+                edit.Path=d.FileName;on.IsChecked=true;note.Text=L("Файл: ","File: ")+Path.GetFileName(edit.Path);
+            }catch(Exception){note.Text=L("Не удалось прочитать файл .lrc.","Could not read the .lrc file.");}
         });import.IsEnabled=!String.IsNullOrEmpty(edit.Key);panel.Children.Add(import);
-        var remove=StudioButton("Отвязать файл",()=>{edit.Path="";note.Text="Файл отвязан. Нажмите «Сохранить».";});remove.IsEnabled=import.IsEnabled;panel.Children.Add(remove);
-        var privacy=Label("При поиске в LRCLIB передаются название, исполнитель, альбом и длительность. Автопоиск срабатывает на новом треке.",11,StudioMuted);privacy.TextWrapping=TextWrapping.Wrap;panel.Children.Add(privacy);
+        var remove=StudioButton(L("Отвязать файл","Unlink file"),()=>{edit.Path="";note.Text=L("Файл отвязан. Нажмите «Сохранить».","File unlinked. Click Save.");});remove.IsEnabled=import.IsEnabled;panel.Children.Add(remove);
+        var privacy=Label(L("При поиске в LRCLIB передаются название, исполнитель, альбом и длительность. Автопоиск срабатывает на новом треке.","DeskLayers sends the title, artist, album and duration to LRCLIB. If enabled, it searches each time the track changes."),11,StudioMuted);privacy.TextWrapping=TextWrapping.Wrap;panel.Children.Add(privacy);
         Button searchLyrics=null;
-        searchLyrics=StudioButton("Найти в LRCLIB",async ()=>{
-            if(findingLyrics)return;if(DateTime.UtcNow<lyricsRateUntil){note.Text="Сервис просит подождать. Попробуйте позже.";return;}
-            if(edit.Key!=CurrentLyricsTrack()||duration.TotalSeconds<1){note.Text="Трек изменился или нет длительности.";return;}
-            findingLyrics=true;searchLyrics.IsEnabled=false;note.Text="Ищу синхронный текст…";
+        searchLyrics=StudioButton(L("Найти в LRCLIB","Find in LRCLIB"),async ()=>{
+            if(findingLyrics)return;if(DateTime.UtcNow<lyricsRateUntil){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}
+            if(edit.Key!=CurrentLyricsTrack()||duration.TotalSeconds<1){note.Text=L("Трек изменился или нет длительности.","The track changed or its duration is unavailable.");return;}
+            findingLyrics=true;searchLyrics.IsEnabled=false;note.Text=L("Ищу синхронный текст…","Looking for synced lyrics…");
             try{
                 string url=LyricsServiceUrl(status,performer,studioTrackAlbum,(int)Math.Round(duration.TotalSeconds));
                 using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
                     request.Headers.UserAgent.ParseAdd("DeskLayers/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
                     using(var reply=await http.SendAsync(request)){
-                        if((int)reply.StatusCode==404){note.Text="Точных таймкодов для трека нет.";return;}
-                        if((int)reply.StatusCode==429){note.Text="Сервис просит подождать. Попробуйте позже.";return;}
-                        if(!reply.IsSuccessStatusCode){note.Text="LRCLIB сейчас недоступен.";return;}
+                        if((int)reply.StatusCode==404){note.Text=L("Точных таймкодов для трека нет.","No matching timed lyrics for this track.");return;}
+                        if((int)reply.StatusCode==429){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}
+                        if(!reply.IsSuccessStatusCode){note.Text=L("LRCLIB сейчас недоступен.","LRCLIB is unavailable right now.");return;}
                         string raw=await reply.Content.ReadAsStringAsync();
                         var payload=raw.Length<262144?json.Deserialize<LyricsRecord>(raw):null;
                         var rows=payload==null||payload.instrumental?new TimedLine[0]:ReadTimedLyrics(payload.syncedLyrics);
-                        if(rows.Length==0){note.Text="Синхронный текст не найден.";return;}
+                        if(rows.Length==0){note.Text=L("Синхронный текст не найден.","No synced lyrics found.");return;}
                         if(lyricsOnlineCache.Count>=12)lyricsOnlineCache.Clear();
-                        lyricsOnlineCache[edit.Key]=rows;on.IsChecked=true;note.Text="Текст найден. Нажмите «Сохранить».";
+                        lyricsOnlineCache[edit.Key]=rows;on.IsChecked=true;note.Text=L("Текст найден. Нажмите «Сохранить».","Lyrics found. Click Save.");
                     }
                 }
-            }catch(Exception){note.Text="Не удалось подключиться к LRCLIB.";}
+            }catch(Exception){note.Text=L("Не удалось подключиться к LRCLIB.","Could not connect to LRCLIB.");}
             finally{findingLyrics=false;searchLyrics.IsEnabled=true;}
         });searchLyrics.IsEnabled=import.IsEnabled;panel.Children.Add(searchLyrics);
-        box.Children.Add(new Expander{Header="Текст трека",Content=panel,Foreground=StudioMuted,Margin=new Thickness(0,10,0,8)});
+        box.Children.Add(new Expander{Header=L("Текст трека","Lyrics"),Content=panel,Foreground=StudioMuted,Margin=new Thickness(0,10,0,8)});
     }
 }

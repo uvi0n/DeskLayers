@@ -93,11 +93,11 @@ public partial class Desk {
         if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined??StudioNeutral;
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
-        box.Children.Add(StudioTitle("Подсветка плеера",16));
-        box.Children.Add(Label("Свет в цвет обложки. На сплошном и прозрачном фоне подсветка отключена.",12,StudioMuted));
-        var artColor=Option(box,"Свет в цвет обложки",draft.StudioMusicArt);
-        var animation=Option(box,"Движение света при воспроизведении",draft.StudioMusicGlow);
-        box.Children.Add(Label("Яркость подсветки",13,StudioMuted));
+        box.Children.Add(StudioTitle(L("Подсветка плеера","Player glow"),16));
+        box.Children.Add(Label(L("Свет в цвет обложки. На сплошном и прозрачном фоне подсветка отключена.","Match the album art. Glow is off on solid and transparent backgrounds."),12,StudioMuted));
+        var artColor=Option(box,L("Свет в цвет обложки","Use album art colors"),draft.StudioMusicArt);
+        var animation=Option(box,L("Движение света при воспроизведении","Animate glow during playback"),draft.StudioMusicGlow);
+        box.Children.Add(Label(L("Яркость подсветки","Glow brightness"),13,StudioMuted));
         var strength=new Slider{Minimum=.15,Maximum=1,Value=Bound(draft.StudioMusicLight,.15,1),TickFrequency=.05,IsSnapToTickEnabled=true};
         box.Children.Add(strength);
         Action flags=()=>{draft.StudioMusicArt=artColor.IsChecked==true;draft.StudioMusicGlow=animation.IsChecked==true;draft.StudioMusicLight=strength.Value;redraw();};

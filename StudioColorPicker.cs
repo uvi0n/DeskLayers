@@ -37,8 +37,8 @@ public partial class Desk {
         var hexText=StudioTitle("",19);var rgb=Label("",12,StudioMuted);details.Children.Add(hexText);details.Children.Add(rgb);
         bool bigger=false;Button sample=null;
         sample=StudioButton("",()=>{bigger=!bigger;sample.MinHeight=bigger?108:70;});
-        sample.HorizontalContentAlignment=HorizontalAlignment.Stretch;sample.Content=details;sample.MinHeight=70;sample.ToolTip="Нажмите, чтобы увеличить образец";
-        System.Windows.Automation.AutomationProperties.SetName(sample,"Увеличить образец цвета");display.Children.Add(sample);
+        sample.HorizontalContentAlignment=HorizontalAlignment.Stretch;sample.Content=details;sample.MinHeight=70;sample.ToolTip=L("Нажмите, чтобы увеличить образец","Click to enlarge the swatch");
+        System.Windows.Automation.AutomationProperties.SetName(sample,L("Увеличить образец цвета","Enlarge color swatch"));display.Children.Add(sample);
         var recents=new WrapPanel{Margin=new Thickness(0,4,0,0)};
         Action show=()=>{string text=hex.Text.Trim();if(!ValidAccent(text))text="#9CE7C1";Color c=ColorBrush(text).Color;
             sample.Background=new SolidColorBrush(c);hexText.Foreground=rgb.Foreground=SwatchInk(c);hexText.Text=ColorHex(c);rgb.Text=String.Format("R {0}   G {1}   B {2}",c.R,c.G,c.B);};
@@ -47,8 +47,8 @@ public partial class Desk {
         paintRecent=()=>{recents.Children.Clear();foreach(var value in p.RecentAccents??new List<string>()){
             string color=value;if(!ValidAccent(color))continue;var swatch=StudioButton("",()=>pick(color));swatch.Background=ColorBrush(color);
             swatch.ToolTip=color;swatch.Width=30;swatch.Height=24;swatch.MinHeight=24;swatch.Padding=new Thickness(0);swatch.Margin=new Thickness(0,0,7,5);
-            System.Windows.Automation.AutomationProperties.SetName(swatch,"Недавний "+color);recents.Children.Add(swatch);
-        }if(recents.Children.Count==0)recents.Children.Add(Label("Здесь появятся выбранные цвета.",12,StudioMuted));};
+            System.Windows.Automation.AutomationProperties.SetName(swatch,L("Недавний ","Recent ")+color);recents.Children.Add(swatch);
+        }if(recents.Children.Count==0)recents.Children.Add(Label(L("Здесь появятся выбранные цвета.","Colors you pick will appear here."),12,StudioMuted));};
         bool valid=false;
         Action<Point> point=pt=>{
             var c=WheelColor((pt.X-size*.5)*88/size,(pt.Y-size*.5)*88/size);if(c.A==0)return;
@@ -59,9 +59,9 @@ public partial class Desk {
         disk.MouseLeftButtonUp+=(s,e)=>{if(!disk.IsMouseCaptured)return;disk.ReleaseMouseCapture();if(valid)pick(hex.Text);e.Handled=true;};
         hex.TextChanged+=(s,e)=>show();show();
         var tools=new WrapPanel{Margin=new Thickness(0,7,0,0)};display.Children.Add(tools);
-        tools.Children.Add(StudioButton("Пипетка",()=>OpenStudioEyedropper(pick)));
-        tools.Children.Add(StudioButton("По умолчанию",()=>hex.Text=""));
-        host.Children.Add(StudioTitle("Недавние цвета",14));host.Children.Add(recents);paintRecent();
+        tools.Children.Add(StudioButton(L("Пипетка","Eyedropper"),()=>OpenStudioEyedropper(pick)));
+        tools.Children.Add(StudioButton(L("По умолчанию","Reset to default"),()=>hex.Text=""));
+        host.Children.Add(StudioTitle(L("Недавние цвета","Recent colors"),14));host.Children.Add(recents);paintRecent();
         Action refreshed=()=>paintRecent();hex.LostFocus+=(s,e)=>refreshed();
     }
     static Color? ReadStudioPixel(){
@@ -80,7 +80,7 @@ public partial class Desk {
             Left=SystemParameters.VirtualScreenLeft,Top=SystemParameters.VirtualScreenTop,Width=SystemParameters.VirtualScreenWidth,Height=SystemParameters.VirtualScreenHeight,Cursor=Cursors.Cross,ShowInTaskbar=false};
         var canvas=new Canvas{Background=Brushes.Transparent};pick.Content=canvas;
         var content=new StackPanel{Margin=new Thickness(9)};var swatch=new Border{Height=30,CornerRadius=new CornerRadius(6),Background=StudioNeutral};content.Children.Add(swatch);
-        var value=StudioTitle("Пипетка",14);content.Children.Add(value);content.Children.Add(Label("Клик — выбрать · Esc — отменить",10,StudioMuted));
+        var value=StudioTitle(L("Пипетка","Eyedropper"),14);content.Children.Add(value);content.Children.Add(Label(L("Клик — выбрать · Esc — отменить","Click to pick · Esc to cancel"),10,StudioMuted));
         var lens=StudioCard(content,0);lens.IsHitTestVisible=false;lens.Width=190;canvas.Children.Add(lens);
         Color? current=null;
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(48)};

@@ -29,50 +29,61 @@ public partial class Desk {
     static CheckBox Option(Panel box,string caption,bool value){
         var check=new CheckBox {Content=caption,IsChecked=value,Margin=new Thickness(0,4,0,3)}; box.Children.Add(check);return check;
     }
+    static string MaterialCaption(string id){
+        switch(id){
+            case "Тема":return L("Тема","Theme");
+            case "Сплошной цвет":return L("Сплошной цвет","Solid color");
+            case "Прозрачный":return L("Прозрачный","Transparent");
+            case "Стекло":return L("Стекло","Glass");
+            case "Под обои":return L("Под обои","Match wallpaper");
+            case "Пиксель":return L("Пиксель","Pixel");
+            default:return id;
+        }
+    }
     void EditWidget(string id){
         var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=id=="music"?CurrentLyricsTrack():""};
         if(id=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
-        box.Children.Add(Label("Оформление",18,StudioText));
+        box.Children.Add(Label(L("Оформление","Appearance"),18,StudioText));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
-        box.Children.Add(Label("Фон",14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
+        box.Children.Add(Label(L("Фон","Background"),14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
         Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=Equals(chip.Tag,materials.SelectedItem)?StudioSelected:StudioPanel;};
-        foreach(string value in MaterialValues){string mode=value;var chip=StudioButton(value,()=>materials.SelectedItem=mode);chip.Tag=mode;modeRow.Children.Add(chip);}
+        foreach(string value in MaterialValues){string mode=value;var chip=StudioButton(MaterialCaption(value),()=>materials.SelectedItem=mode);chip.Tag=mode;modeRow.Children.Add(chip);}
         materials.SelectionChanged+=(s,e)=>recolor();recolor();
         var paintPanel=new StackPanel();
-        var primaryColor=new TextBox{Text=WidgetColor(draft,"background")??"",ToolTip="#RRGGBB; пусто — графитовый",Margin=new Thickness(0,0,0,7)};
+        var primaryColor=new TextBox{Text=WidgetColor(draft,"background")??"",ToolTip=L("#RRGGBB; пусто — графитовый","#RRGGBB; blank uses graphite"),Margin=new Thickness(0,0,0,7)};
         paintPanel.Children.Add(primaryColor);
-        var colorPicker=new Expander{Header="Палитра фона и пипетка",Content=paintPanel,Foreground=StudioMuted,Margin=new Thickness(0,2,0,9)};
+        var colorPicker=new Expander{Header=L("Палитра фона и пипетка","Background palette and eyedropper"),Content=paintPanel,Foreground=StudioMuted,Margin=new Thickness(0,2,0,9)};
         box.Children.Add(colorPicker);
         var palate=new StackPanel();paintPanel.Children.Add(palate);colorPicker.Expanded+=(s,e)=>{if(palate.Children.Count==0)StudioColorPicker(palate,primaryColor);};
         primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");if(redraw!=null)redraw();return;}
             if(!ValidAccent(value))return;draft.Look.Colors["background"]=value.ToUpperInvariant();
             if(!Equals(materials.SelectedItem,"Сплошной цвет"))materials.SelectedItem="Сплошной цвет";else if(redraw!=null)redraw();
         };
-        var opacityCaption=Label("Непрозрачность фона",13,StudioMuted);box.Children.Add(opacityCaption);
+        var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);
         var opacity=new Slider{Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(opacity);
-        box.Children.Add(Label("Скругление",13,StudioMuted));
+        box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
-        var inherit=Option(box,"Масштаб по умолчанию",pos.Scale<=0);
+        var inherit=Option(box,L("Масштаб по умолчанию","Use default scale"),pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(scale);
-        ThemeCards(box,theme); var locked=Option(box,"Закрепить положение",pos.Locked);
-        var grid=Option(box,"Сетка месяца",p.MonthGrid);var monday=Option(box,"Неделя с понедельника",p.Monday);var weekends=Option(box,"Выделять выходные",p.Weekends);
+        ThemeCards(box,theme); var locked=Option(box,L("Закрепить положение","Lock position"),pos.Locked);
+        var grid=Option(box,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(box,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(box,L("Выделять выходные","Highlight weekends"),p.Weekends);
         foreach(var c in new[]{grid,monday,weekends})c.Visibility=ShowIf(id=="calendar");
         if(IsMedia(id))MediaOptions(box,draft,()=>redraw());
-        if(IsBuilder(id))box.Children.Add(ActionButton("Редактировать блоки",delegate{w.Close();Builder(id);}));
+        if(IsBuilder(id))box.Children.Add(ActionButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetLook(box,id,draft,()=>redraw());
         var options=new List<CheckBox>();
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
-            string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
+            string[] captions={L("Обложка","Album art"),L("Название трека","Track title"),L("Исполнитель","Artist"),L("Название плеера","Player name"),L("Время и длительность","Elapsed time and duration"),L("Управление треком","Playback controls"),L("Громкость плеера","Player volume"),L("Полоса трека и перемотка","Progress bar and seeking")};
             var effectPanel=new StackPanel{Tag="music-effects"};
             StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(effectPanel,draft,lyricEdit,()=>redraw());box.Children.Add(effectPanel);
             var detail=new StackPanel();for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
-            box.Children.Add(new Expander{Header="Поля и кнопки плеера",Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
+            box.Children.Add(new Expander{Header=L("Поля и кнопки плеера","Player details and controls"),Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
         }
         redraw=delegate{
             draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;
@@ -80,9 +91,9 @@ public partial class Desk {
             preview.Content=DraftPreview(id,draft,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);
         };
         foreach(var check in options.Concat(new[]{inherit,locked,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
-        scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text="Непрозрачность фона · "+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
-        box.Children.Add(ActionButton(pos.Visible?"Сохранить":"На рабочий стол",delegate {
-            if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,"Выберите хотя бы один элемент.");return;}
+        scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
+        box.Children.Add(ActionButton(pos.Visible?L("Сохранить","Save"):L("На рабочий стол","Add to desktop"),delegate {
+            if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
             if(id=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
@@ -101,8 +112,8 @@ public partial class Desk {
         transport=new StackPanel {Orientation=Orientation.Horizontal};stack.Children.Add(transport);
         previous=ActionButton("◀◀",delegate {Command(0);});toggle=ActionButton("▶",delegate {Command(1);});
         next=ActionButton("▶▶",delegate {Command(3);});
-        Glyph(previous,"Предыдущий трек","M2,2 L2,14 M14,2 L4,8 14,14 Z");Glyph(toggle,"Воспроизвести",playShape);
-        Glyph(next,"Следующий трек","M14,2 L14,14 M2,2 L12,8 2,14 Z");
+        Glyph(previous,L("Предыдущий трек","Previous track"),"M2,2 L2,14 M14,2 L4,8 14,14 Z");Glyph(toggle,L("Воспроизвести","Play"),playShape);
+        Glyph(next,L("Следующий трек","Next track"),"M14,2 L14,14 M2,2 L12,8 2,14 Z");
         toggle.Background=ColorBrush("#396C67");
         transport.HorizontalAlignment=HorizontalAlignment.Center;TransportIcons();foreach(var b in new[]{previous,toggle,next})transport.Children.Add(b);
         BuildSpotifyVolume(stack);
