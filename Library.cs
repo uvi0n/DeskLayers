@@ -105,7 +105,7 @@ public partial class Desk {
             liveWave=new MusicWave(false);PaintVisualizerLook(pos);
             liveMusicBody=stack;liveMusicHeader=new StackPanel{Name="MusicUpperPanel"};liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
             title=Metric(liveMusicMetadata,20);artist=Metric(liveMusicMetadata,13);BuildPlayer(liveMusicLyrics);
-            ApplyMusicLayout(pos);ApplyMusicHeaderSize(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
+            ApplyMusicLayout(pos);BuildMusicScenery(shell,stack,w);ShowTrack();
         } else if(id=="clock"){
             clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;
             var secondary=new WrapPanel();stack.Children.Add(secondary);

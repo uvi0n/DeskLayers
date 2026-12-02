@@ -17,10 +17,12 @@ public partial class Desk {
             if(draft.Artist)details.Children.Add(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)));
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
             var coverPreview=draft.Art?DraftCover(draft,MusicCoverSize(playLayout),0):null;
+            var barPreview=MusicTimelinePreview(draft,timelineInk);
+            var buttonPreview=draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null;
+            SetMusicControlMargins(draft,barPreview,buttonPreview);
             PlaceMusicParts(body,playLayout,coverPreview,details,
                 draft.Player?Label("Spotify",11,WidgetBrush(draft,"player-name",accent)):null,
-                MusicTimelinePreview(draft,timelineInk),
-                draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null,
+                barPreview,buttonPreview,
                 draft.Volume?SpotifyVolumePreview(transportInk,draft):null,
                 draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null,WavePreview(draft),MusicWaveSlot(draft));
         }else if(id=="markets")body.Children.Add(MarketsWidgetPreview(draft));

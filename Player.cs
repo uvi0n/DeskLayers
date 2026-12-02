@@ -86,6 +86,7 @@ public partial class Desk {
         var typePanel=new StackPanel{Name="WidgetInspectorTypography",Tag="widget-typography"};
         AddWidgetLook(typePanel,id,draft,()=>redraw());box.Children.Add(typePanel);
         var options=new List<CheckBox>();
+        var gapAtOpen=id=="music"?MusicControlGap(pos):0;
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={L("Обложка","Album art"),L("Название трека","Track title"),L("Исполнитель","Artist"),L("Название плеера","Player name"),L("Время и длительность","Elapsed time and duration"),L("Управление треком","Playback controls"),L("Громкость плеера","Player volume"),L("Полоса трека и перемотка","Progress bar and seeking")};
@@ -95,6 +96,8 @@ public partial class Desk {
             StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
             var detail=new StackPanel{Tag="music-controls"};
             AddTransportOptions(detail,draft,()=>redraw());
+            AddLyricRange(detail,"MusicControlGap",L("Зазор между кнопками и шкалой","Gap between buttons and progress"),
+                0,MaxMusicControlGap,1,MusicControlGap(draft),x=>draft.Look.MusicControlGap=x,x=>x.ToString("0"),()=>redraw());
             AddVolumeAlignmentOptions(detail,draft,()=>redraw());
             detail.Children.Add(StudioTitle(L("Элементы плеера","Player elements"),15));
             for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
@@ -117,7 +120,7 @@ public partial class Desk {
                 }
                 InvalidateLyrics();
             }
-            if(id=="music")draft.Look.MusicHeaderScale=MusicHeaderScale(pos);
+            if(id=="music"&&MusicControlGap(draft)==gapAtOpen)draft.Look.MusicControlGap=MusicControlGap(pos);
             if(id=="markets")pos.Markets=(draft.Markets??new MarketOptions()).Copy();
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;

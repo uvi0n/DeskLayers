@@ -372,22 +372,35 @@ public partial class Desk {
                 lyricAppearance.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().Count(row=>row.Visibility==Visibility.Visible)==5,
                 "Pinned lyric preview uses 6 configured lines and their size");
             var headerGrip=d.musicHeaderSizer;double lyricHeightBefore=d.lyricViewport.Height;
-            CheckStudio(InteractiveResizeTarget(headerGrip)&&DockPanel.GetDock(headerGrip)==Dock.Top,"Player resize handle owns the upper lyric divider");
-            var oldHeaderScale=MusicHeaderScale(music);
+            CheckStudio(InteractiveResizeTarget(headerGrip)&&ReferenceEquals(d.liveMusicLyrics.Children[0],headerGrip),"Spacing handle is separate from the lyric viewport");
+            var oldGap=MusicControlGap(music);var oldLayout=music.Look.PlayerLayout;
+            var oldTrack=music.TrackBar;var oldControls=music.Controls;
+            music.Look.PlayerLayout="classic";music.TrackBar=music.Controls=true;d.ApplyMusicLayout(music);d.ApplyMusicControlGap(music);
+            d.RefreshMusicResizeGrips(music);
+            double coverWidthBefore=d.cover.Width,buttonWidthBefore=d.toggle.Width;
             Action<double,bool> resizeHeader=(delta,canceled)=>{
                 headerGrip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=headerGrip});
                 headerGrip.RaiseEvent(new DragDeltaEventArgs(0,delta){RoutedEvent=Thumb.DragDeltaEvent,Source=headerGrip});
                 headerGrip.RaiseEvent(new DragCompletedEventArgs(0,delta,canceled){RoutedEvent=Thumb.DragCompletedEvent,Source=headerGrip});
             };
             resizeHeader(-1000,false);
-            CheckStudio(MusicHeaderScale(music)==.55&&ContentZoom(d.liveMusicHeader)==.55&&d.lyricViewport.Height==lyricHeightBefore,
-                "Shrinking the music header preserves the lyric block size");
+            CheckStudio(MusicControlGap(music)==0&&d.transport.Margin.Top==0&&d.lyricViewport.Height==lyricHeightBefore&&
+                d.cover.Width==coverWidthBefore&&d.toggle.Width==buttonWidthBefore&&ContentZoom(d.liveMusicHeader)==1,
+                "Upward drag closes only the space between buttons and progress");
             resizeHeader(1000,true);
-            CheckStudio(MusicHeaderScale(music)==.55&&ContentZoom(d.liveMusicHeader)==.55,"Cancelled header drag restores the size");
+            CheckStudio(MusicControlGap(music)==0&&d.transport.Margin.Top==0,"Cancelled spacing drag restores the gap");
+            resizeHeader(24,false);
+            CheckStudio(MusicControlGap(music)==24&&d.transport.Margin.Top==24,"Downward drag adds 24 DIPs to spacing");
             music.Locked=true;d.RefreshMusicResizeGrips(music);resizeHeader(1000,false);
-            CheckStudio(!headerGrip.IsEnabled&&MusicHeaderScale(music)==.55&&MusicHeaderScale(json.Deserialize<Placement>(json.Serialize(music.Draft())))==.55,
-                "Locked header cannot be resized and header zoom survives serialization");
-            music.Locked=false;d.RefreshMusicResizeGrips(music);music.Look.MusicHeaderScale=oldHeaderScale;d.ApplyMusicHeaderSize(music);
+            CheckStudio(!headerGrip.IsEnabled&&MusicControlGap(music)==24&&MusicControlGap(json.Deserialize<Placement>(json.Serialize(music.Draft())))==24,
+                "Locked gap cannot move and chosen distance survives serialization");
+            music.Locked=false;d.RefreshMusicResizeGrips(music);
+            music.Look.PlayerLayout="cover";d.ApplyMusicLayout(music);
+            CheckStudio(d.timeline.Margin.Top==0&&d.transport.Margin.Bottom==24,"Cover layout adds space on the side toward progress");
+            music.Look.PlayerLayout="compact";d.ApplyMusicLayout(music);
+            CheckStudio(d.timeline.Margin.Top==24&&d.transport.Margin.Bottom==0,"Compact layout applies the same gap without resizing");
+            music.Look.PlayerLayout=oldLayout;music.Look.MusicControlGap=oldGap;music.TrackBar=oldTrack;music.Controls=oldControls;
+            d.ApplyMusicLayout(music);d.ApplyMusicControlGap(music);d.RefreshMusicResizeGrips(music);
             var grip=d.lyricSizer;double coverSize=d.cover.Width;
             CheckStudio(InteractiveResizeTarget(grip),"Lyrics grip does not trigger resizing the music window");
             grip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=grip});
@@ -469,7 +482,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.27","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.28","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

@@ -103,18 +103,22 @@ public partial class Desk {
         if(slot=="controls")liveMusicBody.Children.Add(liveWave);
         liveMusicBody.Children.Add(liveMusicLyrics);
         if(slot=="bottom")liveMusicBody.Children.Add(liveWave);
-        appliedMusicLayout=key;appliedWaveSlot=slot;
+        appliedMusicLayout=key;appliedWaveSlot=slot;ApplyMusicControlGap(pos);
     }
-    static double MusicHeaderScale(Placement pos){
-        return LyricSetting(pos.Look==null?1:pos.Look.MusicHeaderScale,1,.55,1.35);
+    static bool HasMusicControlGap(Placement pos){return pos.Controls&&(pos.Time||pos.TrackBar);}
+    const double MaxMusicControlGap=48;
+    static double MusicControlGap(Placement pos){
+        return LyricSetting(pos.Look==null?6:pos.Look.MusicControlGap,6,0,MaxMusicControlGap);
     }
-    void ApplyMusicHeaderSize(Placement pos){
-        if(liveMusicHeader==null)return;
-        double scale=MusicHeaderScale(pos);
-        var transform=liveMusicHeader.LayoutTransform as ScaleTransform;
-        if(transform==null)liveMusicHeader.LayoutTransform=new ScaleTransform(scale,scale);
-        else if(transform.ScaleX!=scale)transform.ScaleX=transform.ScaleY=scale;
+    static void SetMusicControlMargins(Placement pos,FrameworkElement progress,FrameworkElement buttons){
+        string key=MusicLayoutKey(pos);bool both=HasMusicControlGap(pos)&&progress!=null&&buttons!=null;
+        double gap=both?MusicControlGap(pos):0;
+        var barMargin=new Thickness(0,both&&key=="cover"?0:both&&key=="compact"?gap:5,0,both&&key=="classic"?0:6);
+        var buttonMargin=new Thickness(0,both&&key=="classic"?gap:0,0,both&&key=="cover"?gap:0);
+        if(progress!=null&&progress.Margin!=barMargin)progress.Margin=barMargin;
+        if(buttons!=null&&buttons.Margin!=buttonMargin)buttons.Margin=buttonMargin;
     }
+    void ApplyMusicControlGap(Placement pos){SetMusicControlMargins(pos,timeline,transport);}
     double CoverLayoutMinimum(Placement pos){
         bool coverLayout=MusicLayoutKey(pos)=="cover";
         double lyricHeight=lyricRegion!=null&&lyricRegion.Visibility==Visibility.Visible?LyricRegionHeight(pos):0;
@@ -124,7 +128,7 @@ public partial class Desk {
         height+=coverLayout?details+(artHeight>0?artHeight+8:0):Math.Max(details,artHeight);
         if(pos.Player)height+=18;
         if(pos.Controls)height+=46;if(pos.Time||pos.TrackBar)height+=34;if(pos.Volume)height+=25;
-        height=24+height*MusicHeaderScale(pos);
+        height=24+height+(HasMusicControlGap(pos)?Math.Max(0,MusicControlGap(pos)-6):0);
         if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+23);
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
