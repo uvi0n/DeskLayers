@@ -29,7 +29,9 @@ public partial class Desk {
         return pos!=null&&pos.Look!=null&&pos.Look.Colors!=null&&pos.Look.Colors.TryGetValue(code,out v)&&ValidAccent(v)?v:null;
     }
     static Brush WidgetBrush(Placement pos,string code,Brush fallback){
-        string value=WidgetColor(pos,code);return value==null?fallback:ColorBrush(value);
+        bool foreground=code!="background"&&code!="border"&&code!="note-ink";
+        string value=(foreground?WidgetColor(pos,"unified-ink"):null)??WidgetColor(pos,code);
+        return value==null?fallback:ColorBrush(value);
     }
     static FontFamily WidgetFont(Placement pos,string fallback){
         string font=pos!=null&&pos.Look!=null?pos.Look.Font:null;
@@ -50,7 +52,7 @@ public partial class Desk {
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
         if(id=="weather")items.AddRange(new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
         if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
-        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Общий цвет кнопок и громкости","Shared button and volume color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
+        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Громкость и базовый цвет значков","Volume and default icon color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
     }
@@ -92,25 +94,34 @@ public partial class Desk {
             eventArgs.Handled=true;
         };
         body.Children.Add(StudioTitle(L("Цвета элементов","Element colors"),15));
-        var descriptors=VisualColors(id);
+        var descriptors=VisualColors(id).Concat(new[]{new[]{"unified-ink",L("Общий цвет текста и значков","Shared text and icon color")}}).ToArray();
+        var unifiedNote=Label("",12,StudioMuted);unifiedNote.TextWrapping=TextWrapping.Wrap;
         var role=new ComboBox{Name="WidgetColorRole",ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,6,0,6)};
         System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));body.Children.Add(role);
+        body.Children.Add(StudioButton(L("Общий цвет","Shared color"),()=>role.SelectedIndex=descriptors.Length-1));
+        body.Children.Add(unifiedNote);
         var colorField=new DockPanel{Margin=new Thickness(0,0,0,5)};body.Children.Add(colorField);
         var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
         DockPanel.SetDock(swatch,Dock.Left);colorField.Children.Add(swatch);
-        var chip=new TextBox{Name="WidgetColorHex",ToolTip=L("#RRGGBB; пусто - цвет темы","#RRGGBB; blank uses the theme color"),Text=WidgetColor(draft,"text")??""};colorField.Children.Add(chip);
+        var chip=new TextBox{Name="WidgetColorHex",ToolTip=L("#RRGGBB или rgb(29, 185, 84)","Use #RRGGBB or rgb(29, 185, 84)"),Text=WidgetColor(draft,"text")??""};colorField.Children.Add(chip);
         var colorStatus=Label("",12,StudioMuted);body.Children.Add(colorStatus);
         bool changing=false;
         Action paintSwatch=()=>{
-            var value=chip.Text.Trim();bool valid=ValidAccent(value);string k=descriptors[Math.Max(0,role.SelectedIndex)][0];
-            swatch.Background=valid?ColorBrush(value):k=="border"?StudioEdge:k=="text"?ThemeWidgetInk(draft):ThemeWidgetAccent(draft);
-            colorStatus.Text=valid?L("Свой цвет","Custom color"):value.Length==0?L("Цвет темы","Theme color"):L("Введите цвет в формате #RRGGBB","Use the #RRGGBB format");
+            var value=NormalizeColorInput(chip.Text);string k=descriptors[Math.Max(0,role.SelectedIndex)][0];
+            swatch.Background=value!=null?ColorBrush(value):k=="border"?StudioEdge:k=="text"?ThemeWidgetInk(draft):ThemeWidgetAccent(draft);
+            colorStatus.Text=value!=null?value:String.IsNullOrWhiteSpace(chip.Text)?L("Цвет темы","Theme color"):L("Пример: #1DB954 или rgb(29, 185, 84)","Example: #1DB954 or rgb(29, 185, 84)");
+            bool unified=WidgetColor(draft,"unified-ink")!=null;
+            unifiedNote.Text=unified?L("Общий цвет включён. Сбросьте его, чтобы вернуть отдельные цвета.","Shared color is on. Reset it to restore individual colors."):
+                k=="unified-ink"?L("Один цвет для текста и значков; фон не меняется.","One color for text and icons; backgrounds stay the same."):"";
+            unifiedNote.Visibility=ShowIf(unifiedNote.Text.Length>0);
         };
         chip.TextChanged+=(sender,eventArgs)=>{
+            if(!changing&&role.SelectedIndex>=0){
+                string k=descriptors[role.SelectedIndex][0],hex=NormalizeColorInput(chip.Text);
+                if(String.IsNullOrWhiteSpace(chip.Text)){draft.Look.Colors.Remove(k);redraw();}
+                else if(hex!=null){draft.Look.Colors[k]=hex;redraw();}
+            }
             paintSwatch();
-            if(changing||role.SelectedIndex<0)return;string k=descriptors[role.SelectedIndex][0],hex=chip.Text.Trim();
-            if(hex.Length==0){draft.Look.Colors.Remove(k);redraw();}
-            else if(ValidAccent(hex)){draft.Look.Colors[k]=hex.ToUpperInvariant();redraw();}
         };
         role.SelectionChanged+=(sender,eventArgs)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;paintSwatch();};
         paintSwatch();

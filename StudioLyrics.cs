@@ -19,9 +19,11 @@ public partial class Desk {
     static readonly Regex creditSplit=new Regex(@"(?:\s*[,;•·]\s*|\s+(?:&|×|и)\s+|\s+\b(?:feat|ft)\.?\s+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     static readonly Regex lrcTime=new Regex(@"\[(\d{1,3}):(\d{2})(?:[\.:](\d{1,3}))?\]",RegexOptions.CultureInvariant);
     static readonly Regex lrcOffset=new Regex(@"\[offset\s*:\s*([+-]?\d+)\]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static readonly Regex wordTime=new Regex(@"<\d{1,3}:[0-5]\d(?:[.,:]\d{1,3})?>",RegexOptions.CultureInvariant);
+    static readonly Regex captionTime=new Regex(@"^\s*(?<start>(?:\d{1,3}:)?[0-5]\d:[0-5]\d[.,]\d{3})\s+-->\s+(?<end>(?:\d{1,3}:)?[0-5]\d:[0-5]\d[.,]\d{3})(?:\s+.*)?$",RegexOptions.CultureInvariant);
     readonly Dictionary<string,TimedLine[]> lyricsOnlineCache=new Dictionary<string,TimedLine[]>();
     readonly Dictionary<string,string> plainLyricsCache=new Dictionary<string,string>();
-    string currentPlainLyrics;
+    string currentPlainLyrics,currentReadableLyrics;
     ScrollViewer plainLyricPane;
     TextBlock plainLyricText;
     static readonly Regex displayTitleTag=new Regex(@"\s*[\(\[]\s*(?:explicit|цензура|18\+)\s*[\)\]]\s*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -111,7 +113,7 @@ public partial class Desk {
         if(tag.Success&&Int32.TryParse(tag.Groups[1].Value,out off))adjustment=Bound(off,-30000,30000)/1000;
         foreach(var line in source.Replace("\r\n","\n").Replace('\r','\n').Split('\n')){
             var marks=lrcTime.Matches(line);if(marks.Count==0)continue;
-            var last=marks[marks.Count-1];string text=line.Substring(last.Index+last.Length).Trim();
+            var last=marks[marks.Count-1];string text=wordTime.Replace(line.Substring(last.Index+last.Length),"").Trim();
             if(text.Length>220)text=text.Substring(0,220);
             foreach(Match m in marks){
                 int minute=Int32.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture),seconds=Int32.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture);
@@ -144,12 +146,48 @@ public partial class Desk {
         return check.Length>0&&check!="VARIOUS ARTISTS"&&check!="РАЗНЫЕ ИСПОЛНИТЕЛИ"&&check!="ЯНДЕКС МУЗЫКА";
     }
     string CurrentLyricsTrack(){return session==null||!studioTrackHasMetadata?"":(lyricTrackTitle+"\n"+lyricTrackArtist).ToUpperInvariant();}
-    static bool IsLocalLrc(string filename){
-        Uri uri;return !String.IsNullOrWhiteSpace(filename)&&Uri.TryCreate(filename,UriKind.Absolute,out uri)&&uri.IsFile&&!uri.IsUnc&&Path.GetExtension(filename).Equals(".lrc",StringComparison.OrdinalIgnoreCase);
+    static bool IsLocalLyricsFile(string filename){
+        Uri uri;return !String.IsNullOrWhiteSpace(filename)&&Uri.TryCreate(filename,UriKind.Absolute,out uri)&&uri.IsFile&&!uri.IsUnc&&
+            new[]{".lrc",".srt",".vtt",".txt"}.Contains(Path.GetExtension(filename),StringComparer.OrdinalIgnoreCase);
     }
-    static TimedLine[] LocalTimedLyrics(string filename){
-        if(!IsLocalLrc(filename)||!File.Exists(filename)||new FileInfo(filename).Length>256000)return new TimedLine[0];
-        return ReadTimedLyrics(DecodeLrc(File.ReadAllBytes(filename)));
+    static double CaptionSeconds(string time){
+        var parts=time.Replace(',','.').Split(':');
+        double sum=0;foreach(string part in parts)sum=sum*60+Double.Parse(part,CultureInfo.InvariantCulture);
+        return sum;
+    }
+    sealed class CaptionCue{public double Start,End;public string Text;}
+    static TimedLine[] ReadCaptionLyrics(string raw){
+        if(String.IsNullOrWhiteSpace(raw)||raw.Length>131072)return new TimedLine[0];
+        var cues=new List<CaptionCue>();
+        string[] blocks=Regex.Split(raw.Replace("\r\n","\n").Replace('\r','\n'),@"\n[ \t]*\n");
+        foreach(string block in blocks){
+            string[] lines=block.Split('\n');int first=Array.FindIndex(lines,line=>!String.IsNullOrWhiteSpace(line));
+            if(first<0||lines[first].StartsWith("WEBVTT")||lines[first].StartsWith("NOTE")||lines[first]=="STYLE"||lines[first]=="REGION")continue;
+            int at=first;Match cue=captionTime.Match(lines[at]);
+            if(!cue.Success&&at+1<lines.Length)cue=captionTime.Match(lines[++at]);
+            if(!cue.Success)continue;
+            double start=CaptionSeconds(cue.Groups["start"].Value),end=CaptionSeconds(cue.Groups["end"].Value);
+            if(end<=start)continue;
+            string words=System.Net.WebUtility.HtmlDecode(Regex.Replace(String.Join(" ",lines.Skip(at+1)),@"<[^>\n]{1,120}>","")).Trim();
+            if(words.Length>220)words=words.Substring(0,220);
+            if(words.Length==0)continue;
+            cues.Add(new CaptionCue{Start=start,End=end,Text=words});if(cues.Count>=1250)break;
+        }
+        var sorted=cues.OrderBy(c=>c.Start).ToArray();var rows=new List<TimedLine>();
+        for(int i=0;i<sorted.Length;i++){
+            var cue=sorted[i];rows.Add(new TimedLine{Seconds=cue.Start,Text=cue.Text});
+            if(i+1==sorted.Length||cue.End<sorted[i+1].Start)rows.Add(new TimedLine{Seconds=cue.End,Text=""});
+        }
+        return rows.ToArray();
+    }
+    static TimedLine[] LocalLyrics(string filename,out string flat){
+        flat=null;
+        if(!IsLocalLyricsFile(filename)||!File.Exists(filename)||new FileInfo(filename).Length>256000)return new TimedLine[0];
+        string source=DecodeLrc(File.ReadAllBytes(filename));string ext=Path.GetExtension(filename).ToLowerInvariant();
+        if(ext==".lrc")return ReadTimedLyrics(source);
+        if(ext==".srt"||ext==".vtt")return ReadCaptionLyrics(source);
+        if(source.Length<=32768)flat=source.Trim();
+        return new TimedLine[0];
     }
     static string DecodeLrc(byte[] bytes){
         if(bytes.Length>=4&&((bytes[0]==255&&bytes[1]==254&&bytes[2]==0&&bytes[3]==0)||(bytes[0]==0&&bytes[1]==0&&bytes[2]==254&&bytes[3]==255)))
@@ -190,11 +228,42 @@ public partial class Desk {
         return view;
     }
     void InvalidateLyrics(){lyricsKey=null;displayLyricsIndex=-2;}
+    static bool ReliableLyricClock(double positionSeconds,double totalSeconds,DateTimeOffset stamp,double rate,bool running,DateTimeOffset now){
+        if(positionSeconds<0||positionSeconds>36000||(totalSeconds>0&&positionSeconds>totalSeconds+1))return false;
+        if(totalSeconds<=0&&positionSeconds<=0)return false;
+        if(!running)return true;
+        if(stamp==default(DateTimeOffset)||Double.IsNaN(rate)||Double.IsInfinity(rate)||rate<=0||rate>8)return false;
+        double age=(now-stamp).TotalSeconds;
+        return age>=-2&&(totalSeconds>0?positionSeconds+Math.Max(0,age)*rate<=totalSeconds+6:age<=30);
+    }
+    bool HasLyricClock(){
+        return ReliableLyricClock(position.TotalSeconds,duration.TotalSeconds,sampled,speed,playing,DateTimeOffset.UtcNow);
+    }
     double CurrentMediaSeconds(){
         double seconds=position.TotalSeconds;
-        if(playing&&sampled!=default(DateTimeOffset))
-            seconds+=Math.Max(0,(DateTimeOffset.UtcNow-sampled).TotalSeconds)*speed;
+        if(playing&&HasLyricClock())seconds+=Math.Max(0,(DateTimeOffset.UtcNow-sampled).TotalSeconds)*speed;
         return duration.TotalSeconds>0?Bound(seconds,0,duration.TotalSeconds):Math.Max(0,seconds);
+    }
+    static string ReadableLyrics(TimedLine[] timed,string plain){
+        if(!String.IsNullOrWhiteSpace(plain))return plain;
+        return String.Join("\n",timed.Where(line=>!String.IsNullOrWhiteSpace(line.Text)).Select(line=>line.Text));
+    }
+    void PaintLoadedLyrics(bool clockAvailable,double seconds){
+        int index=clockAvailable?TimedIndex(trackLyrics,seconds):-1;
+        if(index<0){
+            studioLyricsPanel.Visibility=Visibility.Collapsed;displayLyricsIndex=-2;
+            var readable=currentReadableLyrics??"";
+            if(plainLyricText.Text!=readable){plainLyricText.Text=readable;plainLyricPane.ScrollToTop();}
+            plainLyricPane.Visibility=ShowIf(readable.Length>0);return;
+        }
+        plainLyricPane.Visibility=Visibility.Collapsed;
+        if(index!=displayLyricsIndex){
+            displayLyricsIndex=index;
+            string lyric=trackLyrics[index].Text;
+            studioLyricsPanel.Visibility=ShowIf(!String.IsNullOrWhiteSpace(lyric));
+            studioLyricsPanel.SetLines(lyric,index+1<trackLyrics.Length?trackLyrics[index+1].Text:"",playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation);
+        }
+        studioLyricsPanel.SetProgress(LyricProgress(trackLyrics,index,seconds,duration.TotalSeconds));
     }
     void RenderStudioLyrics(double seconds){
         if(studioLyricsPanel==null)return;
@@ -204,22 +273,14 @@ public partial class Desk {
         }
         if(lyricsKey!=key){
             lyricsKey=key;displayLyricsIndex=-2;
-            trackLyrics=new TimedLine[0];string path;
-            if(p.StudioLyricsFiles.TryGetValue(key,out path))try{trackLyrics=LocalTimedLyrics(path);}catch(Exception){}
-            TimedLine[] online;if(trackLyrics.Length==0&&lyricsOnlineCache.TryGetValue(key,out online))trackLyrics=online;
-            currentPlainLyrics=null;if(trackLyrics.Length==0)plainLyricsCache.TryGetValue(key,out currentPlainLyrics);
-            plainLyricText.Text=currentPlainLyrics??"";plainLyricPane.ScrollToTop();
+            trackLyrics=new TimedLine[0];currentPlainLyrics=null;string path;
+            if(p.StudioLyricsFiles.TryGetValue(key,out path))try{trackLyrics=LocalLyrics(path,out currentPlainLyrics);}catch(Exception){}
+            TimedLine[] online;
+            if(trackLyrics.Length==0&&String.IsNullOrEmpty(currentPlainLyrics)&&lyricsOnlineCache.TryGetValue(key,out online))trackLyrics=online;
+            if(String.IsNullOrEmpty(currentPlainLyrics))plainLyricsCache.TryGetValue(key,out currentPlainLyrics);
+            currentReadableLyrics=ReadableLyrics(trackLyrics,currentPlainLyrics);plainLyricPane.ScrollToTop();
         }
-        plainLyricPane.Visibility=ShowIf(trackLyrics.Length==0&&!String.IsNullOrEmpty(currentPlainLyrics));
-        if(trackLyrics.Length==0){studioLyricsPanel.Visibility=Visibility.Collapsed;return;}
-        int index=TimedIndex(trackLyrics,seconds);
-        if(index!=displayLyricsIndex){
-            displayLyricsIndex=index;
-            string lyric=index<0?"":trackLyrics[index].Text;
-            studioLyricsPanel.Visibility=ShowIf(!String.IsNullOrWhiteSpace(lyric));
-            studioLyricsPanel.SetLines(lyric,index+1<trackLyrics.Length?trackLyrics[index+1].Text:"",playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation);
-        }
-        studioLyricsPanel.SetProgress(LyricProgress(trackLyrics,index,seconds,duration.TotalSeconds));
+        PaintLoadedLyrics(HasLyricClock(),seconds);
     }
     void CheckLyricPresentation(){
         var draft=p.Layout["music"].Draft();draft.StudioLyrics=true;draft.Look.LyricsStyle="karaoke";
@@ -246,6 +307,19 @@ public partial class Desk {
             ExactLyricsHit(duet,browserTitle,browserArtist,150),"Combined Windows media metadata can find the exact duet");
         CheckStudio(ResolveLyricNames("Династия","","VILLIAN, madk1d",out browserTitle,out browserArtist)&&ExactLyricsHit(duet,browserTitle,browserArtist,150)&&
             !ResolveLyricNames("Династия","","Various Artists",out browserTitle,out browserArtist),"Use the album artist only when the track artist is missing");
+        var caption=ReadCaptionLyrics("WEBVTT\r\n\r\none\r\n00:02.500 --> 00:04.000 align:start\r\n<v singer>A &amp; B\r\n\r\nNOTE ignore\r\n00:05.000 --> 00:06.000\r\nIgnore\r\n\r\n7\r\n00:00:07,100 --> 00:00:08,300\r\nSecond");
+        CheckStudio(caption.Length==4&&caption[0].Seconds==2.5&&caption[0].Text=="A & B"&&caption[1].Text==""&&caption[2].Seconds==7.1,"WebVTT and SRT cues, markup and instrumental gaps");
+        CheckStudio(ReadTimedLyrics("[00:02]<00:02.30>Word").Single().Text=="Word","Enhanced LRC word markers do not leak into display");
+        var now=DateTimeOffset.UtcNow;
+        CheckStudio(!ReliableLyricClock(0,0,default(DateTimeOffset),1,true,now)&&!ReliableLyricClock(0,150,default(DateTimeOffset),1,true,now)&&
+            ReliableLyricClock(4,0,now,1,true,now)&&ReliableLyricClock(0,150,now,1,true,now),"Only animate when player has a credible clock");
+        var priorLines=trackLyrics;var priorReadable=currentReadableLyrics;
+        trackLyrics=ReadTimedLyrics("[00:03]Fixture line\n[00:04]Next test");currentReadableLyrics=ReadableLyrics(trackLyrics,null);
+        PaintLoadedLyrics(false,0);
+        CheckStudio(plainLyricPane.Visibility==Visibility.Visible&&plainLyricText.Text.Contains("Fixture line")&&studioLyricsPanel.Visibility==Visibility.Collapsed,"Known song still displays while Windows position is unavailable");
+        PaintLoadedLyrics(true,3.2);
+        CheckStudio(plainLyricPane.Visibility==Visibility.Collapsed&&studioLyricsPanel.Visibility==Visibility.Visible,"Karaoke resumes after timeline recovers");
+        trackLyrics=priorLines;currentReadableLyrics=priorReadable;InvalidateLyrics();RenderStudioLyrics(0);
         var plain=new LyricsRecord{trackName="Ёлка",artistName="Band, Guest",albumName="Album",duration=180,plainLyrics="Test plain lyrics."};
         CheckStudio(BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180)==null&&
             BestLyricsHit(new[]{plain},"Елка [18+]","Guest, Band","Album",180,false)==plain&&
@@ -365,7 +439,7 @@ public partial class Desk {
             lyricsPoll.Stop();if(!findingLyrics)SetLyricStatus(key,"");return;
         }
         if(!lyricsPoll.IsEnabled)lyricsPoll.Start();
-        if(lyricsKey==key&&(trackLyrics.Length>0||!String.IsNullOrEmpty(currentPlainLyrics))){SetLyricStatus(key,trackLyrics.Length>0?"ready":"plain");return;}
+        if(lyricsKey==key&&(trackLyrics.Length>0||!String.IsNullOrEmpty(currentPlainLyrics))){SetLyricStatus(key,trackLyrics.Length>0?(HasLyricClock()?"ready":"position"):"plain");return;}
         if(findingLyrics)return;
         if(DateTime.UtcNow<lyricsRateUntil){SetLyricStatus(key,"rate");return;}
         int span=LookupDuration();
@@ -383,7 +457,7 @@ public partial class Desk {
                 lyricsRetry[key]=rate?lyricsRateUntil:DateTime.UtcNow.AddMinutes(7);
                 SetLyricStatus(key,rate?"rate":"missing");return;
             }
-            InvalidateLyrics();PaintTime();SetLyricStatus(key,lyricsOnlineCache.ContainsKey(key)?"ready":"plain");
+            InvalidateLyrics();PaintTime();SetLyricStatus(key,lyricsOnlineCache.ContainsKey(key)?(HasLyricClock()?"ready":"position"):"plain");
         }catch(Exception){if(key==CurrentLyricsTrack())SetLyricStatus(key,"offline");}
         finally{findingLyrics=false;}
     }
@@ -394,9 +468,10 @@ public partial class Desk {
         if(lyricLookupKey!=CurrentLyricsTrack())return L("Ожидаю данные трека…","Waiting for track information…");
         switch(lyricLookupState){
             case "ready":return L("Синхронный текст найден.","Synced lyrics found.");
+            case "position":return L("Текст найден. Плеер не передаёт позицию: показываю текст без караоке.","Lyrics found. The player supplies no position: showing reading mode.");
             case "plain":return L("Текст найден без таймкодов. Можно читать без караоке.","Lyrics found without timestamps. Reading mode only.");
             case "search":return L("Ищу синхронный текст…","Looking for synced lyrics…");
-            case "missing":return L("Для этой версии трека в LRCLIB нет текста. Можно добавить .lrc.","LRCLIB has no lyrics for this version. You can import an .lrc file.");
+            case "missing":return L("Для этой версии трека в LRCLIB нет текста. Можно добавить файл с текстом.","LRCLIB has no lyrics for this version. You can import a lyrics file.");
             case "offline":return L("LRCLIB недоступен. Повторю автоматически.","LRCLIB is unavailable. Slot will retry automatically.");
             case "rate":return L("LRCLIB просит подождать. Повторю автоматически.","LRCLIB is rate limiting. Slot will retry automatically.");
             default:return L("Ожидаю данные трека…","Waiting for track information…");
@@ -418,7 +493,7 @@ public partial class Desk {
     }
     void AttachLyricsOptions(StackPanel box,Placement draft,LyricsEditor edit,Action redraw){
         var panel=new StackPanel();
-        var caption=Label(L("Синхронные строки из .lrc или поиск по текущему треку.","Show synced lines from an .lrc file or find lyrics for the current track."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
+        var caption=Label(L("Поиск по текущему треку или свой файл: .lrc, .srt, .vtt, .txt.","Find lyrics for the current track or use your own .lrc, .srt, .vtt, or .txt file."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
         var on=Option(panel,L("Показывать текст трека","Show lyrics"),draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
         AddLyricsStyleSettings(panel,draft,redraw);
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
@@ -442,11 +517,11 @@ public partial class Desk {
         var note=Label("",12,StudioMuted);note.TextWrapping=TextWrapping.Wrap;panel.Children.Add(note);
         if(String.IsNullOrEmpty(edit.Key))note.Text=L("Сначала запустите трек.","Play a track first.");
         else if(!String.IsNullOrEmpty(edit.Path))note.Text=L("Файл: ","File: ")+Path.GetFileName(edit.Path);
-        var import=StudioButton(L("Выбрать файл .lrc…","Choose .lrc file…"),()=>{
-            var d=new OpenFileDialog{Filter=L("Текст с таймкодами|*.lrc","Timed lyrics|*.lrc")};if(d.ShowDialog(this)!=true)return;
-            try{if(LocalTimedLyrics(d.FileName).Length==0){note.Text=L("В файле нет таймкодов.","This file has no timestamps.");return;}
+        var import=StudioButton(L("Выбрать файл с текстом…","Choose a lyrics file…"),()=>{
+            var d=new OpenFileDialog{Filter=L("Текст песни и субтитры|*.lrc;*.srt;*.vtt;*.txt","Song lyrics and subtitles|*.lrc;*.srt;*.vtt;*.txt")};if(d.ShowDialog(this)!=true)return;
+            try{string plain;if(!LocalLyrics(d.FileName,out plain).Any(line=>line.Text.Length>0)&&String.IsNullOrWhiteSpace(plain)){note.Text=L("В файле нет читаемого текста или таймкодов.","No readable lyrics or timestamps in the file.");return;}
                 edit.Path=d.FileName;on.IsChecked=true;note.Text=L("Файл: ","File: ")+Path.GetFileName(edit.Path);
-            }catch(Exception){note.Text=L("Не удалось прочитать файл .lrc.","Could not read the .lrc file.");}
+            }catch(Exception){note.Text=L("Не удалось прочитать файл.","Could not read the file.");}
         });import.IsEnabled=!String.IsNullOrEmpty(edit.Key);panel.Children.Add(import);
         var remove=StudioButton(L("Отвязать файл","Unlink file"),()=>{edit.Path="";note.Text=L("Файл отвязан. Нажмите «Сохранить».","File unlinked. Click Save.");});remove.IsEnabled=import.IsEnabled;panel.Children.Add(remove);
         Button searchLyrics=null;
@@ -459,12 +534,12 @@ public partial class Desk {
                 if(edit.Key!=CurrentLyricsTrack()){note.Text=L("Для другого трека откройте настройки заново.","Reopen settings to look up another track.");return;}
                 if(!CacheLyrics(edit.Key,payload)){
                     note.Text=DateTime.UtcNow<lyricsRateUntil?L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later."):
-                        L("Текст не найден. Можно добавить .lrc вручную.","No lyrics found. You can import an .lrc file.");return;
+                        L("Текст не найден. Можно добавить .lrc вручную.","No lyrics found. You can import a lyrics file.");return;
                 }
                 on.IsChecked=true;note.Text=L("Текст найден. Нажмите «Сохранить».","Lyrics found. Click Save.");
             }catch(Exception){note.Text=L("Не удалось подключиться к LRCLIB.","Could not connect to LRCLIB.");}
             finally{findingLyrics=false;searchLyrics.IsEnabled=true;}
         });searchLyrics.IsEnabled=import.IsEnabled;panel.Children.Add(searchLyrics);
-        box.Children.Add(new Expander{Header=L("Текст трека","Lyrics"),Content=panel,IsExpanded=true,Foreground=StudioMuted,Margin=new Thickness(0,10,0,8)});
+        box.Children.Add(new Expander{Header=L("Текст песни","Lyrics"),Content=panel,IsExpanded=true,Foreground=StudioMuted,Margin=new Thickness(0,10,0,8)});
     }
 }

@@ -23,26 +23,33 @@ public partial class Desk {
         var style=pos!=null&&pos.Look!=null?pos.Look.TransportStyle:null;
         return Array.IndexOf(transportStyles,style)>=0?style:transportStyles[0];
     }
-    static string TransportColorRole(string geometry){
-        return geometry==prevGeometry?"transport-prev":geometry==nextGeometry?"transport-next":"transport-play";
+    const string TransportGlyphColorKey="transport-glyph";
+    static readonly string[] oldGlyphColorKeys={"transport-play","transport-prev","transport-next"};
+    static string SavedTransportGlyphColor(Placement pos){
+        var chosen=WidgetColor(pos,TransportGlyphColorKey);
+        if(chosen!=null)return chosen;
+        foreach(var oldKey in oldGlyphColorKeys){chosen=WidgetColor(pos,oldKey);if(chosen!=null)return chosen;}
+        return null;
     }
-    static Brush TransportButtonBackground(Placement pos,bool primary,string style,Brush common){
+    static void SetTransportGlyphColor(Placement pos,string hex){
+        foreach(var oldKey in oldGlyphColorKeys)pos.Look.Colors.Remove(oldKey);
+        if(ValidAccent(hex))pos.Look.Colors[TransportGlyphColorKey]=hex.ToUpperInvariant();
+        else pos.Look.Colors.Remove(TransportGlyphColorKey);
+    }
+    static Brush TransportSharedGlyphInk(Placement pos,Brush fallback){
+        string chosen=WidgetColor(pos,"unified-ink")??SavedTransportGlyphColor(pos);return chosen==null?fallback:ColorBrush(chosen);
+    }
+    static Brush TransportButtonBackground(Placement pos,bool primary,string style,Brush glyph){
         string custom=primary?WidgetColor(pos,"transport-play-background"):null;
         if(custom!=null)return ColorBrush(custom);
-        if(primary&&(style=="spotify"||style=="square"))return common;
-        var color=common as SolidColorBrush;
+        var color=glyph as SolidColorBrush;
+        if(primary&&(style=="spotify"||style=="square"))return color!=null?SwatchInk(color.Color):ColorBrush("#151D24");
         return style=="square"&&color!=null?new SolidColorBrush(Color.FromArgb(30,color.Color.R,color.Color.G,color.Color.B)):Brushes.Transparent;
-    }
-    static Brush TransportGlyphInk(Placement pos,string role,Brush common,Brush background){
-        string value=WidgetColor(pos,role);
-        if(value!=null)return ColorBrush(value);
-        var color=background as SolidColorBrush;
-        return role=="transport-play"&&color!=null&&color.Color.A==255?SwatchInk(color.Color):common;
     }
     static void Symbol(Button b,string name,string geometry,bool primary,string style,Brush ink,Placement pos){
         bool square=style=="square", outlined=style=="outline";
-        var background=TransportButtonBackground(pos,primary,style,ink);
-        var fill=TransportGlyphInk(pos,TransportColorRole(geometry),ink,background);
+        var fill=TransportSharedGlyphInk(pos,ink);
+        var background=TransportButtonBackground(pos,primary,style,fill);
         var key=style+geometry+fill+ink+background;
         if(!Equals(b.Tag,key)){
             b.Tag=key;b.Content=ExampleIcon(geometry,fill,primary?16:13);
@@ -73,8 +80,7 @@ public partial class Desk {
         hint.Margin=new Thickness(0,4,0,8);box.Children.Add(hint);
         var names=new[]{L("Как в Spotify","Spotify-style"),L("Квадратные","Square"),L("Контурные","Outline"),L("Минимализм","Minimal")};
         var row=new WrapPanel{Margin=new Thickness(0,0,0,12)};box.Children.Add(row);
-        Action refreshColors=null;
-        Action highlight=()=>{foreach(Button b in row.Children)b.Background=Equals(b.Tag,TransportStyle(draft))?StudioSelected:StudioPanel;if(refreshColors!=null)refreshColors();};
+        Action highlight=()=>{foreach(Button b in row.Children)b.Background=Equals(b.Tag,TransportStyle(draft))?StudioSelected:StudioPanel;};
         for(int i=0;i<names.Length;i++){
             string style=transportStyles[i],name=names[i];
             var button=StudioButton("",()=>{draft.Look.TransportStyle=style;highlight();redraw();});button.Tag=style;button.Width=158;
@@ -83,46 +89,35 @@ public partial class Desk {
             button.Content=content;AutomationProperties.SetName(button,name);row.Children.Add(button);
         }
         highlight();
-        refreshColors=AddTransportColorOptions(box,draft,redraw);
+        AddTransportColorOptions(box,draft,redraw);
     }
-    Action AddTransportColorOptions(StackPanel box,Placement draft,Action redraw){
-        box.Children.Add(StudioTitle(L("Цвета кнопок","Button colors"),15));
-        var codes=new[]{"transport-prev","transport-play","transport-next","transport-play-background"};
-        var labels=new[]{L("Значок «Назад»","Previous icon"),L("Значок «Пуск / пауза»","Play / pause icon"),L("Значок «Вперёд»","Next icon"),L("Фон кнопки «Пуск / пауза»","Play / pause button background")};
-        var roles=new ComboBox{Name="TransportColorRole",ItemsSource=labels,SelectedIndex=0,Margin=new Thickness(0,5,0,6)};
-        AutomationProperties.SetName(roles,L("Выбрать цвет кнопки плеера","Choose a playback button color"));box.Children.Add(roles);
-        var row=new DockPanel{Margin=new Thickness(0,0,0,4)};box.Children.Add(row);
+    void AddTransportColorOptions(StackPanel box,Placement draft,Action redraw){
+        box.Children.Add(StudioTitle(L("Цвет всех трёх значков","Color for all three icons"),15));
+        string selected=SavedTransportGlyphColor(draft);
+        // Normalize the editable draft only; closing without saving leaves the old profile untouched.
+        SetTransportGlyphColor(draft,selected);
+        var row=new DockPanel{Margin=new Thickness(0,5,0,4)};box.Children.Add(row);
         var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
         DockPanel.SetDock(swatch,Dock.Left);row.Children.Add(swatch);
-        var hex=new TextBox{Name="TransportColorHex",ToolTip=L("#RRGGBB; пусто - цвет по умолчанию","#RRGGBB; leave blank to use the default color"),Text=WidgetColor(draft,codes[0])??""};
-        AutomationProperties.SetName(hex,L("HEX-код цвета кнопки","Button color HEX code"));row.Children.Add(hex);
+        var hex=new TextBox{Name="TransportColorHex",ToolTip=L("#RRGGBB или RGB; пусто - цвет по умолчанию","#RRGGBB or RGB; leave blank to use the default color"),Text=selected??""};
+        AutomationProperties.SetName(hex,L("Общий цвет трёх значков (HEX или RGB)","Shared icon color (HEX or RGB)"));row.Children.Add(hex);
         var feedback=Label("",12,StudioMuted);box.Children.Add(feedback);
         Action updateSwatch=()=>{
-            int index=roles.SelectedIndex;if(index<0)return;
-            string value=hex.Text.Trim();bool valid=ValidAccent(value);
+            string value=hex.Text.Trim();bool valid=NormalizeColorInput(value)!=null;
             Brush common=WidgetBrush(draft,"transport",WidgetBrush(draft,"text",ThemeWidgetInk(draft)));
-            var background=TransportButtonBackground(draft,true,TransportStyle(draft),common);
-            swatch.Background=valid?ColorBrush(value):index==3?background:TransportGlyphInk(draft,codes[index],common,background);
-            feedback.Text=valid?L("Свой цвет","Custom color"):value.Length==0?L("Цвет по умолчанию","Default color"):L("Введите цвет в формате #RRGGBB","Use the #RRGGBB format");
-        };
-        bool selecting=false;
-        roles.SelectionChanged+=(sender,args)=>{
-            if(roles.SelectedIndex<0)return;
-            selecting=true;hex.Text=WidgetColor(draft,codes[roles.SelectedIndex])??"";selecting=false;updateSwatch();
+            swatch.Background=TransportSharedGlyphInk(draft,common);
+            feedback.Text=WidgetColor(draft,"unified-ink")!=null?L("Сейчас виджет использует единый цвет.","The widget is using a unified color."):valid?L("Свой цвет","Custom color"):value.Length==0?L("Цвет по умолчанию","Default color"):L("Введите #RRGGBB или RGB, например 198, 242, 255.","Enter #RRGGBB or RGB, for example 198, 242, 255.");
         };
         hex.TextChanged+=(sender,args)=>{
-            if(!selecting&&roles.SelectedIndex>=0){
-                string value=hex.Text.Trim(),key=codes[roles.SelectedIndex];
-                if(value.Length==0){draft.Look.Colors.Remove(key);redraw();}
-                else if(ValidAccent(value)){draft.Look.Colors[key]=value.ToUpperInvariant();redraw();}
-            }
+            string value=hex.Text.Trim(),color=NormalizeColorInput(value);
+            if(value.Length==0||color!=null){SetTransportGlyphColor(draft,color);redraw();}
             updateSwatch();
         };
         var paletteHost=new StackPanel();
-        var palette=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,6)};
+        var palette=new Expander{Name="TransportColorPalette",Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,6)};
         palette.Expanded+=(sender,args)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,hex);};box.Children.Add(palette);
-        box.Children.Add(StudioButton(L("Сбросить цвет кнопки","Reset button color"),()=>hex.Clear()));
-        updateSwatch();return updateSwatch;
+        var reset=StudioButton(L("Сбросить цвет значков","Reset icon color"),()=>hex.Clear());reset.Name="ResetTransportColor";box.Children.Add(reset);
+        updateSwatch();
     }
     Grid timeline;
     ProgressBar track;
