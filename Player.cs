@@ -44,6 +44,7 @@ public partial class Desk {
         var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=id=="music"?CurrentLyricsTrack():""};
         if(id=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
+        string selectedPreviewColor="text";bool colorPreviewActive=false;
         var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(StudioTitle(L("Тема и фон","Theme and background"),15));
@@ -84,7 +85,7 @@ public partial class Desk {
         AddWidgetParts(elements,id,draft,()=>redraw());
         if(elements.Children.Count>0)box.Children.Add(elements);
         var typePanel=new StackPanel{Name="WidgetInspectorTypography",Tag="widget-typography"};
-        AddWidgetLook(typePanel,id,draft,()=>redraw());box.Children.Add(typePanel);
+        AddWidgetLook(typePanel,id,draft,()=>redraw(),key=>{selectedPreviewColor=key;if(colorPreviewActive)redraw();});box.Children.Add(typePanel);
         var options=new List<CheckBox>();
         var gapAtOpen=id=="music"?MusicControlGap(pos):0;
         if(id=="music"){
@@ -106,7 +107,8 @@ public partial class Desk {
         redraw=delegate{
             draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;
             if(id=="music"){draft.Art=options[0].IsChecked==true;draft.Title=options[1].IsChecked==true;draft.Artist=options[2].IsChecked==true;draft.Player=options[3].IsChecked==true;draft.Time=options[4].IsChecked==true;draft.Controls=options[5].IsChecked==true;draft.Volume=options[6].IsChecked==true;draft.TrackBar=options[7].IsChecked==true;}
-            preview.Content=DraftPreview(id,draft,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);
+            var example=DraftPreview(id,draft,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);
+            preview.Content=colorPreviewActive?HighlightDraftPreview(example,selectedPreviewColor):example;
         };
         foreach(var check in options.Concat(new[]{inherit,locked,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
         scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
@@ -125,7 +127,7 @@ public partial class Desk {
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);Save();var saved=w.Tag as Action;if(saved!=null)saved();
-        }));Inspector(w,id,preview);
+        }));Inspector(w,id,preview,active=>{if(colorPreviewActive==active)return;colorPreviewActive=active;redraw();});
         if(id=="markets"){
             redrawMarketInspector=redraw;
             w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};
