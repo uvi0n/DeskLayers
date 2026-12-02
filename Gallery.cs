@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 public partial class Desk {
     static readonly ControlTemplate GalleryTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='edge' Background='{TemplateBinding Background}' BorderBrush='#394047' BorderThickness='1' CornerRadius='11' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
-    void SizeCards(double width){foreach(Border card in cards.Children)card.Width=Math.Max(160,(width-24)/2-9);}
+    void SizeCards(double width,double height){foreach(Border card in cards.Children){card.Width=Math.Max(150,width/2-13);double room=height;card.Height=Math.Max(90,(room-20)*((string)card.Tag=="music" || (string)card.Tag=="media"?.55:.45));}}
     static readonly Dictionary<string,BitmapSource> samples=new Dictionary<string,BitmapSource>();
     static BitmapSource Sample(string key){if(!samples.ContainsKey(key))using(var stream=typeof(Desk).Assembly.GetManifestResourceStream(key)){var bmp=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);bmp.Freeze();samples[key]=bmp;}return samples[key];}
     static bool IsMedia(string id){return id=="media" || id.StartsWith("media-");}
@@ -47,18 +47,22 @@ public partial class Desk {
         }return body;
     }
     void Inspector(Window token,string id){
-        var box=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel{Background=ColorBrush("#15181C"),Margin=new Thickness(8)};
-        var bar=new DockPanel{Margin=new Thickness(14)};DockPanel.SetDock(bar,Dock.Top);panel.Children.Add(bar);var back=ActionButton("‹  Библиотека",token.Close);bar.Children.Add(back);bar.Children.Add(Label("   Рабочий стол",25,white));
-        var left=new StackPanel{Width=142,Margin=new Thickness(8)};DockPanel.SetDock(left,Dock.Left);panel.Children.Add(left);
-        foreach(var key in tiles.Keys){string dest=key;var b=ActionButton(DisplayName(dest),()=>{token.Close();EditWidget(dest);});if(dest==id)b.Background=ColorBrush("#34604D");left.Children.Add(b);}
-        var inspector=new StackPanel{Width=260,Background=Slate};var settings=new ScrollViewer{Content=inspector,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};DockPanel.SetDock(settings,Dock.Right);panel.Children.Add(settings);
-        inspector.Children.Add(Label("   "+DisplayName(id),20,white));foreach(var lbl in box.Children.OfType<TextBlock>())lbl.Foreground=pale;inspector.Children.Add(box);
-        if(p.Layout[id].Visible)inspector.Children.Add(ActionButton("Скрыть с рабочего стола",()=>{Toggle(id);Filter();token.Close();}));
-        var canvas=new Grid{Background=ColorBrush("#24282D"),Margin=new Thickness(8,0,8,0)};panel.Children.Add(canvas);
-        var sample=IsMedia(id)?MediaSurface(id,300):Preview(id,190);canvas.Children.Add(sample);
-        if(IsMedia(id))canvas.SizeChanged+=(s,e)=>{sample.Width=Math.Max(120,Math.Min(canvas.ActualWidth-32,(canvas.ActualHeight-40)*(p.Layout[id].Ratio=="1:1"?1:p.Layout[id].Ratio=="4:3"?4.0/3:16.0/9)));};
-        var cta=box.Children.OfType<Button>().LastOrDefault();if(cta!=null){cta.Background=ColorBrush("#81E8AF");cta.Foreground=Brushes.Black;cta.FontWeight=FontWeights.SemiBold;}
-
+        var box=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel{Background=ColorBrush("#16181B")};
+        var heading=Heading(Label("Рабочий стол",27,white),false);var top=new DockPanel();DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);var brand=Brand();DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);top.Children.Add(heading);
+        var rail=Rail(true,token);DockPanel.SetDock(rail,Dock.Left);panel.Children.Add(rail);
+        var left=new StackPanel{Margin=new Thickness(9,12,9,12)};var side=Surface(new ScrollViewer{Content=left,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden});side.Width=165;DockPanel.SetDock(side,Dock.Left);panel.Children.Add(side);
+        foreach(var key in tiles.Keys){string dest=key;var b=Flat(IconFor(key)+"    "+DisplayName(dest),DisplayName(dest),()=>{token.Close();EditWidget(dest);});b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Height=40;if(dest==id)b.Background=ColorBrush("#294F41");left.Children.Add(b);}
+        var inspector=new DockPanel{Margin=new Thickness(13)};var right=Surface(inspector);right.Width=265;DockPanel.SetDock(right,Dock.Right);panel.Children.Add(right);
+        var name=Label(IconFor(id)+"   "+DisplayName(id),18,white);name.FontWeight=FontWeights.SemiBold;DockPanel.SetDock(name,Dock.Top);inspector.Children.Add(name);
+        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Background=ColorBrush("#83F5B1");cta.Foreground=Brushes.Black;cta.FontWeight=FontWeights.SemiBold;cta.Height=39;cta.Margin=new Thickness(0,8,0,5);DockPanel.SetDock(cta,Dock.Bottom);inspector.Children.Add(cta);
+        foreach(var lbl in box.Children.OfType<TextBlock>())lbl.Foreground=pale;box.Margin=new Thickness(0,10,0,0);
+        var visible=new StackPanel();if(IsMedia(id)){var group=(StackPanel)box.Children[0];box.Children.Remove(group);visible.Children.Add(group);var extra=new Expander{Header="Дополнительно",Content=box,Foreground=pale,Margin=new Thickness(0,6,0,0)};visible.Children.Add(extra);}else visible.Children.Add(box);
+        if(p.Layout[id].Visible)box.Children.Add(ActionButton("Скрыть с рабочего стола",()=>{Toggle(id);Filter();token.Close();}));
+        inspector.Children.Add(new ScrollViewer{Content=visible,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden});
+        var canvas=new Grid();var backdrop=Surface(canvas);backdrop.Background=ColorBrush("#26292D");panel.Children.Add(backdrop);
+        var sample=IsMedia(id)?MediaSurface(id,300):CardArt(id,DisplayName(id),IconFor(id));canvas.Children.Add(sample);
+        canvas.SizeChanged+=(s,e)=>{sample.Width=Math.Max(110,Math.Min(canvas.ActualWidth*.80,(canvas.ActualHeight*.84)*(IsMedia(id)?(p.Layout[id].Ratio=="1:1"?1:p.Layout[id].Ratio=="4:3"?4.0/3:16.0/9):2.5)));if(!IsMedia(id))sample.Height=sample.Width*.4;};
+        panel.SizeChanged+=(s,e)=>{right.Width=Math.Max(200,panel.ActualWidth*.254);side.Width=Math.Max(128,panel.ActualWidth*.162);};
         stage.Children.Add(panel);home.Visibility=Visibility.Hidden;token.Closed+=(s,e)=>{stage.Children.Remove(panel);home.Visibility=Visibility.Visible;Filter();};
     }
     static bool Video(string path){return new[]{".mp4",".wmv",".mov",".m4v",".avi"}.Contains(Path.GetExtension(path).ToLowerInvariant());}
@@ -82,10 +86,11 @@ public partial class Desk {
         host.SizeChanged+=(s,e)=>{if(e.WidthChanged)host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);};Action<string> changed=k=>{if(k==id)refresh();};host.Loaded+=(s,e)=>{MediaChanged-=changed;MediaChanged+=changed;refresh();};host.Unloaded+=(s,e)=>{MediaChanged-=changed;stop();};host.IsVisibleChanged+=(s,e)=>{if(host.IsLoaded)refresh();};return host;
     }
     void MediaOptions(StackPanel box,string id){
-        var pos=p.Layout[id];var group=new StackPanel();box.Children.Insert(0,group);
+        var pos=p.Layout[id];var group=new StackPanel();box.Children.Insert(0,group);group.Resources[typeof(Button)]=new Style(typeof(Button)){Setters={new Setter(FrameworkElement.MinHeightProperty,30.0)}};
         Action apply=()=>{if(MediaChanged!=null)MediaChanged(id);Save();};
         group.Children.Add(ActionButton("Выбрать файл",()=>{var d=new OpenFileDialog{Filter="Фото, GIF или видео|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.wmv;*.mov;*.avi;*.m4v"};if(d.ShowDialog()==true){pos.MediaPath=d.FileName;apply();}}));
-        group.Children.Add(Label("Фото, GIF или видео",13,pale));foreach(bool aspect in new[]{true,false}){bool ratio=aspect;group.Children.Add(Label(ratio?"Соотношение сторон":"Заполнение",14,pale));var options=new WrapPanel();group.Children.Add(options);foreach(string v in ratio?new[]{"16:9","4:3","1:1"}:new[]{"Заполнить","Вписать"}){string value=v;var btn=ActionButton(value,()=>{if(ratio)pos.Ratio=value;else pos.Fit=value;foreach(Button opt in options.Children)opt.Background=ColorBrush((string)opt.Content==value?"#34604D":"#263145");apply();});if(value==(ratio?pos.Ratio:pos.Fit))btn.Background=ColorBrush("#34604D");options.Children.Add(btn);}}
+        group.Children.Add(Label("Фото, GIF или видео",13,pale));foreach(bool aspect in new[]{true,false}){bool ratio=aspect;var field=Label(ratio?"Соотношение сторон":"Заполнение",14,white);field.Margin=new Thickness(0,12,0,4);group.Children.Add(field);var menu=new ContextMenu();var drop=Flat((ratio?pos.Ratio:pos.Fit)+"    ⌄",ratio?"Соотношение сторон":"Заполнение",()=>menu.IsOpen=true);menu.PlacementTarget=drop;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;drop.Background=ColorBrush("#292B2F");group.Children.Add(drop);foreach(string v in ratio?new[]{"16:9","4:3","1:1"}:new[]{"Заполнить","Вписать"}){string value=v;var entry=new MenuItem{Header=v};entry.Click+=(s,e)=>{if(ratio)pos.Ratio=value;else pos.Fit=value;drop.Content=value+"    ⌄";apply();};menu.Items.Add(entry);}}
     }
 }
+
 

@@ -9,7 +9,7 @@ $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Pa
 cargo rustc --release --locked --target x86_64-pc-windows-msvc --target-dir $targetDir --manifest-path native/audio/Cargo.toml -- -C target-feature=+crt-static
 if ($LASTEXITCODE) { throw 'Rust audio build failed' }
 $audio = Join-Path $targetDir 'x86_64-pc-windows-msvc/release/desklayers_audio.dll'
-& "$fx/csc.exe" /platform:x64 /resource:StudioSkin.xaml,StudioSkin /resource:Alpine.jpg,Alpine /resource:Sleeve.jpg,Sleeve "/resource:$audio,DeskLayers.Audio.dll" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs Workshop.cs Gallery.cs
+& "$fx/csc.exe" /platform:x64 /resource:StudioSkin.xaml,StudioSkin /resource:Memo.png,Memo /resource:Album.png,Album /resource:Mountain.png,Mountain /resource:Mark.png,Mark /resource:Alpine.jpg,Alpine /resource:Sleeve.jpg,Sleeve "/resource:$audio,DeskLayers.Audio.dll" /nologo /codepage:65001 /target:winexe /optimize+ /win32icon:DeskLayers.ico "/out:$buildOutput" @refs "/r:$($sdk.FullName)/Windows.winmd" DeskLayers.cs Library.cs Player.cs Updates.cs Audio.cs Interface.cs Notes.cs Studio.cs Workshop.cs Gallery.cs Reference.cs
 if ($LASTEXITCODE) { throw 'Build failed' }
 
 

@@ -28,7 +28,7 @@ public partial class Desk {
         }
     }
     public Desk(bool background) {
-        p=Read(); MigrateMedia(); Title="DeskLayers"; Width=1060; Height=710; MinWidth=740; MinHeight=320;
+        p=Read(); MigrateMedia(); Title="DeskLayers"; Width=Math.Min(1200,SystemParameters.WorkArea.Width*.92); Height=Width*.355; MinHeight=360; MinWidth=740; MinHeight=360;
         Background=ColorBrush("#111722"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Shell();
         for(int i=0;i<ids.Length;i++) {
