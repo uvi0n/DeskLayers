@@ -11,9 +11,9 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 public partial class Desk {
-    static readonly string[] ids={"music","clock","weather","calendar","image","gif","custom","textnote","sketchnote"};
-    static readonly string[] names={"Музыка","Часы","Погода","Календарь","Картинка","Гифка","Конструктор","Текстовая заметка","Заметка с рисунком"};
-    static readonly string[] glyphs={"♫","◷","☁","▦","▧","▷","⊞","✎","✐"};
+    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote"};
+    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком"};
+    static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐"};
     readonly Dictionary<string,Window> tiles=new Dictionary<string,Window>();
     readonly Dictionary<string,Button> switches=new Dictionary<string,Button>();
     TextBlock calendar;
@@ -28,7 +28,7 @@ public partial class Desk {
         }
     }
     public Desk(bool background) {
-        p=Read(); Title="DeskLayers"; Width=900; Height=690; MinWidth=400; MinHeight=320;
+        p=Read(); MigrateMedia(); Title="DeskLayers"; Width=1060; Height=710; MinWidth=740; MinHeight=320;
         Background=ColorBrush("#111722"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Shell();
         for(int i=0;i<ids.Length;i++) {
@@ -53,7 +53,7 @@ public partial class Desk {
     }
     void Quit(){quitting=true;foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
     void OpenLibrary(){Show();WindowState=WindowState.Normal;Activate();}
-    void Sync(string id){ switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
+    void Sync(string id){ if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
         if(pos.Visible) tiles[id].Show(); else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
@@ -72,7 +72,7 @@ public partial class Desk {
         else if(id=="weather"){weather=Metric(stack,16);}
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
-        else BuildSpecial(id,stack);
+        else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
         var menu=new ContextMenu();var pin=new MenuItem {Header="Закрепить положение"};menu.Items.Add(pin);
         menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;Save();};
         var hide=new MenuItem {Header="Скрыть"};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
@@ -90,7 +90,7 @@ public partial class Desk {
         tiles[id]=w; WireTile(w);
     }
     void ApplyTheme(){
-        section.Foreground=String.IsNullOrEmpty(p.Accent)?new SolidColorBrush(ThemeColor(p.Theme)==Colors.DarkSlateBlue?Colors.LightSteelBlue:ThemeColor(p.Theme)):ColorBrush(p.Accent); Background=new LinearGradientBrush(Color.FromRgb(15,22,32),Color.FromRgb((byte)(ThemeColor(p.Theme).R/4),(byte)(ThemeColor(p.Theme).G/4),(byte)(ThemeColor(p.Theme).B/4)),55);
+        section.Foreground=String.IsNullOrEmpty(p.Accent)?white:ColorBrush(p.Accent);Background=ColorBrush("#121519");
         foreach(var entry in tiles){ var pos=p.Layout[entry.Key]; var theme=pos.Theme??p.Theme; bool paper=theme=="Paper",plum=theme=="Orchid";
         string[] backgrounds=paper?new[]{"#F3E6CF","#EEEADF"}:plum?new[]{"#513551","#2F263E"}:new[]{"#263B53","#172333"};
         bool pixel=theme=="Pixel Arcade",sorbet=theme=="Sorbet";

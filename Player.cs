@@ -40,7 +40,7 @@ public partial class Desk {
         ThemeCards(box,theme); var locked=Option(box,"Закрепить положение",pos.Locked);
         var grid=Option(box,"Сетка месяца",p.MonthGrid);var monday=Option(box,"Неделя с понедельника",p.Monday);var weekends=Option(box,"Выделять выходные",p.Weekends);
         foreach(var c in new[]{grid,monday,weekends})c.Visibility=ShowIf(id=="calendar");
-        if(id=="image" || id=="gif")box.Children.Add(ActionButton("Выбрать файл",delegate{PickMedia(id);}));
+        if(IsMedia(id))MediaOptions(box,id);
         if(IsBuilder(id))box.Children.Add(ActionButton("Редактировать блоки",delegate{w.Close();Builder(id);}));
         var options=new List<CheckBox>();
         if(id=="music"){
@@ -48,15 +48,15 @@ public partial class Desk {
             string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
             for(int i=0;i<flags.Length;i++)options.Add(Option(box,captions[i],flags[i]));
         }
-        box.Children.Add(ActionButton("Сохранить",delegate {
+        box.Children.Add(ActionButton(pos.Visible?"Сохранить":"На рабочий стол",delegate {
             if(id=="music"){
                 if(!options.Exists(o=>o.IsChecked==true)){MessageBox.Show(w,"Выберите хотя бы один элемент.");return;}
                 pos.Art=options[0].IsChecked==true;pos.Title=options[1].IsChecked==true;pos.Artist=options[2].IsChecked==true;
                 pos.Player=options[3].IsChecked==true;pos.Time=options[4].IsChecked==true;pos.Controls=options[5].IsChecked==true;pos.Volume=options[6].IsChecked==true;pos.TrackBar=options[7].IsChecked==true;
             }
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
-            ApplyTheme();ShowTrack();Save();w.Close();
-        }));Overlay(w);
+            ApplyTheme();ShowTrack();if(!pos.Visible)Toggle(id);Save();w.Close();
+        }));Inspector(w,id);
     }
     TextBlock level;
     void VolumeStep(float delta){
