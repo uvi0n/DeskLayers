@@ -84,8 +84,12 @@ public partial class Desk {
     void ShowStudioLibrary(){if(editor!=null)editor.Close();refreshPlacementPage=null;SetStudioSection("Библиотека",galleryContent);Filter();}
     UIElement StudioLibrary(){
         var view=new DockPanel{Margin=new Thickness(25,1,14,12)};
-        section=StudioTitle("Библиотека",31);DockPanel.SetDock(section,Dock.Top);view.Children.Add(section);
-        var tagline=Label("Выберите виджет и настройте его под свой рабочий стол.",14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
+        var header=new DockPanel();DockPanel.SetDock(header,Dock.Top);view.Children.Add(header);
+        var quick=StudioButton("Быстрый старт",()=>ShowWelcome(false));quick.Name="StudioQuickStart";
+        quick.ToolTip="Открыть короткий гид по DeskLayers";quick.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(quick,Dock.Right);header.Children.Add(quick);
+        section=StudioTitle("Библиотека",31);header.Children.Add(section);
+        var tagline=Label("Добавляйте виджеты на рабочий стол и настраивайте их прямо здесь.",14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
         var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
         foreach(var mode in new[]{"Все","Системные","Мои"}){
@@ -100,19 +104,44 @@ public partial class Desk {
         var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};view.Children.Add(scroll);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
         return view;
     }
+    readonly Dictionary<string,Button> desktopCardActions=new Dictionary<string,Button>();
+    readonly Dictionary<string,Border> desktopCardBadges=new Dictionary<string,Border>();
+    void SyncStudioCard(string id){
+        Button toggle;Border badge;Placement placement;
+        if(!desktopCardActions.TryGetValue(id,out toggle)||!desktopCardBadges.TryGetValue(id,out badge)||!p.Layout.TryGetValue(id,out placement))return;
+        bool active=placement.Visible;
+        toggle.Content=active?"− Убрать":"＋ Добавить";
+        toggle.Background=active?StudioSelected:StudioMint;
+        toggle.Foreground=active?StudioText:StudioOnAccent;
+        toggle.ToolTip=active?"Убрать с рабочего стола. Настройки и содержимое сохранятся.":"Добавить на рабочий стол";
+        System.Windows.Automation.AutomationProperties.SetName(toggle,(active?"Убрать с рабочего стола: ":"Добавить на рабочий стол: ")+DisplayName(id));
+        badge.Visibility=ShowIf(active);
+    }
     void AddStudioCard(string id,string name){
         var body=new DockPanel();
-        var foot=new DockPanel{Margin=new Thickness(12,9,8,9)};DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
-        var cta=StudioButton("Настроить",()=>EditWidget(id),true);DockPanel.SetDock(cta,Dock.Right);foot.Children.Add(cta);
-        var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;foot.Children.Add(text);
+        var header=new DockPanel{Margin=new Thickness(10,6,10,5)};
+        DockPanel.SetDock(header,Dock.Top);body.Children.Add(header);
+        var status=Label("Добавлен",11,StudioGood);status.Name="WidgetDesktopStatus";status.Margin=new Thickness(0);
+        var badge=new Border{Child=status,Padding=new Thickness(6,3,6,3),Margin=new Thickness(6,0,0,0),CornerRadius=new CornerRadius(7),Background=StudioSelected,VerticalAlignment=VerticalAlignment.Center};
+        DockPanel.SetDock(badge,Dock.Right);header.Children.Add(badge);
+        var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;header.Children.Add(text);
+        var foot=new Grid{Margin=new Thickness(10,6,10,8)};DockPanel.SetDock(foot,Dock.Bottom);body.Children.Add(foot);
+        foot.ColumnDefinitions.Add(new ColumnDefinition());foot.ColumnDefinitions.Add(new ColumnDefinition());
+        var toggle=StudioButton("",()=>Toggle(id),true);
+        toggle.Name="WidgetDesktopToggle";toggle.MinHeight=31;toggle.Padding=new Thickness(4,4,4,4);toggle.Margin=new Thickness(0,0,3,0);
+        foot.Children.Add(toggle);
+        var configure=StudioButton("Настроить",()=>EditWidget(id));
+        configure.Name="WidgetCardSettings";configure.MinHeight=31;configure.Padding=new Thickness(4,4,4,4);configure.Margin=new Thickness(3,0,0,0);
+        System.Windows.Automation.AutomationProperties.SetName(configure,"Настроить: "+name);
+        Grid.SetColumn(configure,1);foot.Children.Add(configure);
         var thumb=new Grid{ClipToBounds=true,Background=StudioBase};
-        var art=new ContentControl{Content=StudioGalleryArt(id),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(12),IsHitTestVisible=false};
+        var art=new ContentControl{Content=StudioGalleryArt(id),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(8,3,8,3),IsHitTestVisible=false};
         thumb.Children.Add(art);body.Children.Add(thumb);
         thumb.Cursor=Cursors.Hand;thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
         var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=181;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
         else{Border last;int index=covers.TryGetValue("textnote",out last)?cards.Children.IndexOf(last):-1;
             if(index>=0)cards.Children.Insert(index,card);else cards.Children.Add(card);}
-        covers[id]=card;
+        covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);
     }
     FrameworkElement StudioGalleryArt(string id){
         if(id=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};

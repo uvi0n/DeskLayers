@@ -34,7 +34,7 @@ public partial class Desk {
         for(int i=0;i<ids.Length;i++) {
             string id=ids[i]; Placement pos;
             if(!p.Layout.TryGetValue(id,out pos)) {
-                pos=new Placement {X=p.X+(i/3)*245,Y=p.Y+(i%3)*130,Visible=id=="music" || (id=="clock" && p.Clock) || (id=="weather" && p.Weather)};
+                pos=new Placement {X=p.X+(i/3)*245,Y=p.Y+(i%3)*130,Visible=!p.StudioWelcomePending&&(id=="music" || (id=="clock" && p.Clock) || (id=="weather" && p.Weather))};
                 p.Layout[id]=pos;
             }
             CreateTile(id,pos);
@@ -53,8 +53,8 @@ public partial class Desk {
         }));
     }
     void Quit(){quitting=true;foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
-    void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
-    void Sync(string id){ if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
+    void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
+    void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
         if(pos.Visible){if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
