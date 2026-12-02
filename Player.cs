@@ -56,7 +56,10 @@ public partial class Desk {
         if(id=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={"Обложка","Название трека","Исполнитель","Название плеера","Время и длительность","Управление треком","Громкость плеера","Полоса трека и перемотка"};
-            for(int i=0;i<flags.Length;i++)options.Add(Option(box,captions[i],flags[i]));
+            var effectPanel=new StackPanel{Tag="music-effects"};
+            StudioMusicOptions(effectPanel,draft,()=>redraw());box.Children.Add(effectPanel);
+            var detail=new StackPanel();for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
+            box.Children.Add(new Expander{Header="Поля и кнопки плеера",Content=detail,Foreground=StudioMuted,Margin=new Thickness(0,8,0,8)});
         }
         redraw=delegate{
             draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;
@@ -68,6 +71,9 @@ public partial class Desk {
         box.Children.Add(ActionButton(pos.Visible?"Сохранить":"На рабочий стол",delegate {
             if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,"Выберите хотя бы один элемент.");return;}
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
+            if(id=="music"){
+                pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;
+            }
             pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();ShowTrack();if(!pos.Visible)Toggle(id);Save();w.Close();
@@ -114,7 +120,7 @@ public partial class Desk {
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
         canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
-        if(session==null)return;
+        if(session==null){RefreshMusicScenery();return;}
         try{
             var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             TransportIcons();canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
@@ -122,8 +128,9 @@ public partial class Desk {
             string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
             if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
             var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
-            PaintTime();if(playing && duration.TotalSeconds>0 && (pos.Time || pos.TrackBar) && pos.Visible)progress.Start();
+            PaintTime();if(playing && duration.TotalSeconds>0 && (pos.Time || pos.TrackBar) && pos.Visible && !studioFocus)progress.Start();
         }catch(Exception){}
+        RefreshMusicScenery();
     }
     void PaintTime(){
         if(duration.TotalSeconds<=0){elapsed.Text="";return;}
