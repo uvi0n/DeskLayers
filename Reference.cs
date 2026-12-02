@@ -31,12 +31,12 @@ public partial class Desk {
             PlaceArt(c,Caption("Нежный шум",22,white,true),214,52);PlaceArt(c,Caption("Северный ветер",17,pale,false),214,82);
             PlaceArt(c,new Border{Width=375,Height=5,CornerRadius=new CornerRadius(3),Background=ColorBrush("#4C4E53")},214,119);PlaceArt(c,new Border{Width=144,Height=5,CornerRadius=new CornerRadius(3),Background=ColorBrush("#83F4AB")},214,119);PlaceArt(c,new Ellipse{Width=12,Height=12,Fill=white},350,115);PlaceArt(c,Caption("1:37 / 3:56",15,pale,false),515,128);
             PlaceArt(c,Caption("⤨      ◀",23,white,false),238,161);PlaceArt(c,new Border{Width=52,Height=52,CornerRadius=new CornerRadius(26),Background=white,Child=new TextBlock{Text="Ⅱ",Foreground=Brushes.Black,FontWeight=FontWeights.Bold,FontSize=26,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}},375,151);PlaceArt(c,Caption("▶      ⟳",23,white,false),459,161);
-        }else if(IsNote(id)){PlaceArt(c,new Image{Source=Sample("Memo"),Width=492,Height=141,Stretch=Stretch.Fill,RenderTransform=new RotateTransform(-1)},67,46);}
+        }else if(IsNote(id)){PlaceArt(c,new Image{Source=Sample("Memo"),Width=492,Height=141,Stretch=Stretch.Uniform,RenderTransform=new RotateTransform(-1)},67,46);}
         else if(id=="clock"){var t=Caption(DateTime.Now.ToString("HH:mm"),117,white,true);t.Width=616;t.TextAlignment=TextAlignment.Center;PlaceArt(c,t,0,27);}
         else{var preview=Preview(id,130);preview.Width=616;PlaceArt(c,preview,0,46);}
         PlaceArt(c,Caption(IconFor(id)+"   "+name,21,white,true),20,7);
         if(id=="music"||IsNote(id))PlaceArt(c,Caption("···",24,white,true),570,0);
-        var view=new Viewbox{Stretch=Stretch.Fill,Child=c};var border=new Border{CornerRadius=new CornerRadius(8),Child=view,ClipToBounds=true};border.SizeChanged+=(s,e)=>border.Clip=new RectangleGeometry(new Rect(0,0,border.ActualWidth,border.ActualHeight),8,8);return border;
+        var view=new Viewbox{Stretch=Stretch.Uniform,Child=c};var border=new Border{CornerRadius=new CornerRadius(8),Child=view,ClipToBounds=true};border.SizeChanged+=(s,e)=>border.Clip=new RectangleGeometry(new Rect(0,0,border.ActualWidth,border.ActualHeight),8,8);return border;
     }
 }
 

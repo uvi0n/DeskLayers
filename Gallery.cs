@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,7 +13,13 @@ using Microsoft.Win32;
 
 public partial class Desk {
     static readonly ControlTemplate GalleryTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='edge' Background='{TemplateBinding Background}' BorderBrush='#394047' BorderThickness='1' CornerRadius='11' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
-    void SizeCards(double width,double height){foreach(Border card in cards.Children){card.Width=Math.Max(150,width/2-13);double room=height;card.Height=Math.Max(90,(room-20)*((string)card.Tag=="music" || (string)card.Tag=="media"?.55:.45));}}
+    void SizeCards(double width){
+        foreach(Border card in cards.Children){
+            card.Width=Math.Max(150,width/2-13);
+            string id=(string)card.Tag;
+            card.Height=card.Width*(id=="music" || id=="media"?232.0:191.0)/616.0;
+        }
+    }
     static readonly Dictionary<string,BitmapSource> samples=new Dictionary<string,BitmapSource>();
     static BitmapSource Sample(string key){if(!samples.ContainsKey(key))using(var stream=typeof(Desk).Assembly.GetManifestResourceStream(key)){var bmp=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);bmp.Freeze();samples[key]=bmp;}return samples[key];}
     static bool IsMedia(string id){return id=="media" || id.StartsWith("media-");}

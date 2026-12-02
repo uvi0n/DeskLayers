@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -29,7 +29,7 @@ public partial class Desk {
         var content=new DockPanel{Margin=new Thickness(25,0,9,10)};home.Children.Add(content);
         section=Label("Библиотека",27,white);var header=Heading(section,true);DockPanel.SetDock(header,Dock.Top);content.Children.Add(header);
         search=new TextBox{Visibility=Visibility.Collapsed,Padding=new Thickness(6),ToolTip="Поиск виджетов"};DockPanel.SetDock(search,Dock.Top);content.Children.Add(search);search.TextChanged+=(s,e)=>Filter();
-        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};content.Children.Add(scroll);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth,scroll.ActualHeight);
+        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};content.Children.Add(scroll);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
         StartDesktopWatcher();Styles();var handle=new WindowInteropHelper(this).EnsureHandle();HwndSource.FromHwnd(handle).AddHook(HotMessage);RegisterHotKey(handle,71,0x4003,0x4E);
         Application.Current.SessionEnding+=(s,e)=>{foreach(var note in notes.Values)note.Flush();Save();};
     }
