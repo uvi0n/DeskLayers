@@ -116,6 +116,7 @@ public partial class Desk {
         if(id=="clock")return new Size(218,105);
         if(id=="weather")return new Size(278,115);
         if(id=="calendar")return new Size(305,240);
+        if(id=="markets")return new Size(342,284);
         if(IsMedia(id))return new Size(350,218);
         if(IsNote(id))return id=="sketchnote"?new Size(330,260):new Size(306,215);
         return new Size(462,316);

@@ -23,7 +23,8 @@ public partial class Desk {
                 draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null,
                 draft.Volume?SpotifyVolumePreview(transportInk,draft):null,
                 draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null,WavePreview(draft),MusicWaveSlot(draft));
-        }else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
+        }else if(id=="markets")body.Children.Add(MarketsWidgetPreview(draft));
+        else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)));
             if(month)body.Children.Add(CalendarMonth(draft,DateTime.Today,monthOffset,monday,weekends,null));
