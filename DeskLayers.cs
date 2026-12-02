@@ -216,7 +216,7 @@ public partial class Desk : Window {
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
         var apply=StudioButton(L("Сохранить","Save"),delegate{
-            message.Foreground=StudioError;var hex=accent.Text.Trim();if(hex.Length>0&&!System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")){message.Text=L("Пример цвета: #9CE7C1","Example color: #9CE7C1");return;}
+            message.Foreground=StudioError;var hex=String.IsNullOrWhiteSpace(accent.Text)?"":NormalizeColorInput(accent.Text);if(hex==null){message.Text=L("Пример цвета: #9CE7C1 или rgb(29, 185, 84)","Example color: #9CE7C1 or rgb(29, 185, 84)");return;}
             string name=city.Text.Trim();double lat=p.Latitude,lon=p.Longitude;var hit=selectedCity();
             if(hit!=null){lat=hit.latitude;lon=hit.longitude;name=hit.name;}
             else if(name.Length>0&&name!=p.City){message.Text=L("Выберите город из подсказок.","Select a city from the suggestions.");return;}

@@ -254,16 +254,13 @@ public partial class Desk {
             if(music.Visible)StudioTestClick(musicDrawer,"Сохранить");else StudioTestClick(musicDrawer,"Добавить на рабочий стол");
             CheckStudio(TransportStyle(music)=="square"&&TransportStyle(json.Deserialize<Placement>(json.Serialize(music)))=="square","Transport style survives save and serialization");
             CheckStudio(ReferenceEquals(d.toggle.Template,transportSkins[1])&&StudioTestChildren(musicDrawer).OfType<Button>().Count(b=>ReferenceEquals(b.Template,transportSkins[1]))>=3,"Widget and preview share the selected button template");
-            var buttonColorRole=StudioTestChildren(musicDrawer).OfType<ComboBox>().Single(b=>b.Name=="TransportColorRole");
+            CheckStudio(!StudioTestChildren(musicDrawer).OfType<ComboBox>().Any(b=>b.Name=="TransportColorRole"),"One shared transport color instead of per-button selectors");
             var buttonColorHex=StudioTestChildren(musicDrawer).OfType<TextBox>().Single(b=>b.Name=="TransportColorHex");
-            buttonColorRole.SelectedIndex=0;buttonColorHex.Text="#095BC9";
-            buttonColorRole.SelectedIndex=1;buttonColorHex.Text="#CCBB22";
-            buttonColorRole.SelectedIndex=2;buttonColorHex.Text="#F03288";
-            buttonColorRole.SelectedIndex=3;buttonColorHex.Text="#283F58";
+            buttonColorHex.Text="rgb(9, 91, 201)";
             StudioTestClick(musicDrawer,"Сохранить");
             Func<Button,Color> transportInk=b=>((SolidColorBrush)((System.Windows.Shapes.Path)b.Content).Fill).Color;
-            CheckStudio(transportInk(d.previous)==ColorBrush("#095BC9").Color&&transportInk(d.toggle)==ColorBrush("#CCBB22").Color&&
-                transportInk(d.next)==ColorBrush("#F03288").Color&&((SolidColorBrush)d.toggle.Background).Color==ColorBrush("#283F58").Color,"All transport color roles apply independently");
+            CheckStudio(new[]{d.previous,d.toggle,d.next}.All(b=>transportInk(b)==ColorBrush("#095BC9").Color)&&
+                WidgetColor(music,"transport-glyph")=="#095BC9","One RGB field colors all three playback glyphs");
             var volumePlacement=StudioTestChildren(musicDrawer).OfType<ComboBox>().Single(b=>b.Name=="VolumeAlignmentSelector");
             CheckStudio(Equals(volumePlacement.SelectedValue,"right"),"Volume defaults to right");
             volumePlacement.SelectedValue="left";measure();
@@ -273,9 +270,19 @@ public partial class Desk {
             volumePlacement.SelectedValue="center";StudioTestClick(musicDrawer,"Сохранить");
             CheckStudio(d.volumeRow.HorizontalAlignment==HorizontalAlignment.Center&&VolumeAlignmentKey(json.Deserialize<Placement>(json.Serialize(music)))=="center","Volume placement is saved and restored");
             measure();capture("16-transport");
-            StudioTestClick(musicDrawer,"Текст");measure();capture("17-typography");
-            StudioTestClick(musicDrawer,"Лирика");
-            CheckStudio(StudioTestChildren(musicDrawer).OfType<Expander>().Any(e=>Equals(e.Header,"Текст трека")),"Lyrics opens in its own tab");
+            StudioTestClick(musicDrawer,"Текст");StudioTestClick(musicDrawer,"Общий цвет");
+            var sharedHex=StudioTestChildren(musicDrawer).OfType<TextBox>().Single(b=>b.Name=="WidgetColorHex");
+            sharedHex.Text="29, 185, 84";StudioTestClick(musicDrawer,"Сохранить");
+            CheckStudio(WidgetColor(music,"unified-ink")=="#1DB954"&&WidgetColor(music,"transport-glyph")=="#095BC9"&&
+                new[]{d.previous,d.toggle,d.next}.All(b=>transportInk(b)==ColorBrush("#1DB954").Color)&&
+                ((SolidColorBrush)d.title.Foreground).Color==ColorBrush("#1DB954").Color,"Shared RGB changes text and button icons without discarding the other colors");
+            sharedHex.Clear();StudioTestClick(musicDrawer,"Сохранить");
+            CheckStudio(WidgetColor(music,"unified-ink")==null&&transportInk(d.toggle)==ColorBrush("#095BC9").Color,"Clearing shared color restores the earlier icon color");
+            CheckStudio(NormalizeColorInput("#1b5")=="#11BB55"&&NormalizeColorInput("1db954")=="#1DB954"&&NormalizeColorInput("29 185 84")=="#1DB954"&&
+                NormalizeColorInput("rgb(256, 1, 2)")==null&&NormalizeColorInput("rgb(1,2,3")==null,"HEX and RGB formats validate and normalize");
+            measure();capture("17-typography");
+            StudioTestClick(musicDrawer,"Текст песни");
+            CheckStudio(StudioTestChildren(musicDrawer).OfType<Expander>().Any(e=>Equals(e.Header,"Текст песни")),"Lyrics opens in its own tab");
             StudioTestClick(musicDrawer,"×");
             log.Add("PASS searchable fonts, separate settings tabs, and four music button styles");
             var synced=ReadTimedLyrics("[offset:+100]\n[00:02.30][00:05.1]Alpha\n[00:04]Beta\n[00:08.010]");
@@ -326,7 +333,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.14","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.15","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

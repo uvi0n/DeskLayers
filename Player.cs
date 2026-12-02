@@ -61,7 +61,7 @@ public partial class Desk {
         box.Children.Add(colorPicker);
         var palate=new StackPanel();paintPanel.Children.Add(palate);colorPicker.Expanded+=(s,e)=>{if(palate.Children.Count==0)StudioColorPicker(palate,primaryColor);};
         primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");if(redraw!=null)redraw();return;}
-            if(!ValidAccent(value))return;draft.Look.Colors["background"]=value.ToUpperInvariant();
+            value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;
             if(!Equals(materials.SelectedItem,"Сплошной цвет"))materials.SelectedItem="Сплошной цвет";else if(redraw!=null)redraw();
         };
         var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);
@@ -106,7 +106,7 @@ public partial class Desk {
             if(id=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
                 if(!String.IsNullOrEmpty(lyricEdit.Key)){
-                    if(IsLocalLrc(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
+                    if(IsLocalLyricsFile(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
                 }
                 InvalidateLyrics();
             }
@@ -146,7 +146,7 @@ public partial class Desk {
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
-        canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=TimeSpan.Zero;playing=false;playerName.Text="";elapsed.Text="";
+        canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);playing=false;playerName.Text="";elapsed.Text="";
         UpdateVolumePolling(session!=null&&!studioFocus&&pos.Visible&&pos.Volume);
         if(session==null){PaintVolume(null);RefreshMusicScenery();RenderStudioLyrics(0);return;}
         try{

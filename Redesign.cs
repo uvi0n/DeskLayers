@@ -408,7 +408,7 @@ public partial class Desk {
                 new{Caption=L("Оформление","Appearance"),Panel=box},
                 new{Caption=L("Текст","Text"),Panel=panels["widget-typography"]},
                 new{Caption=L("Кнопки","Controls"),Panel=panels["music-controls"]},
-                new{Caption=L("Лирика","Lyrics"),Panel=panels["music-lyrics"]},
+                new{Caption=L("Текст песни","Lyrics"),Panel=panels["music-lyrics"]},
                 new{Caption=L("Подсветка","Lighting"),Panel=panels["music-effects"]}
             };
             Action<StackPanel> select=panel=>{

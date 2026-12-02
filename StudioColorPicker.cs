@@ -11,6 +11,20 @@ using Forms=System.Windows.Forms;
 
 public partial class Desk {
     static bool ValidAccent(string hex){return System.Text.RegularExpressions.Regex.IsMatch(hex??"","^#[0-9a-fA-F]{6}$");}
+    static string NormalizeColorInput(string input){
+        string text=(input??"").Trim();if(text.Length==0||text.Length>64)return null;
+        if(ValidAccent(text))return text.ToUpperInvariant();
+        if(System.Text.RegularExpressions.Regex.IsMatch(text,@"^[0-9a-fA-F]{6}$"))return "#"+text.ToUpperInvariant();
+        if(System.Text.RegularExpressions.Regex.IsMatch(text,@"^#[0-9a-fA-F]{3}$"))return ("#"+text[1]+text[1]+text[2]+text[2]+text[3]+text[3]).ToUpperInvariant();
+        if(text.StartsWith("rgb(",StringComparison.OrdinalIgnoreCase)){
+            if(!text.EndsWith(")",StringComparison.Ordinal))return null;
+            text=text.Substring(4,text.Length-5).Trim();
+        }
+        var rgb=System.Text.RegularExpressions.Regex.Match(text,@"^([0-9]{1,3})(?:\s*[,;]\s*|\s+)([0-9]{1,3})(?:\s*[,;]\s*|\s+)([0-9]{1,3})$");
+        if(!rgb.Success)return null;
+        int red=Int32.Parse(rgb.Groups[1].Value),green=Int32.Parse(rgb.Groups[2].Value),blue=Int32.Parse(rgb.Groups[3].Value);
+        return red>255||green>255||blue>255?null:ColorHex(Color.FromRgb((byte)red,(byte)green,(byte)blue));
+    }
     bool RememberAccent(string hex){
         if(!ValidAccent(hex))return false;
         string value=hex.ToUpperInvariant();
@@ -40,7 +54,7 @@ public partial class Desk {
         sample.HorizontalContentAlignment=HorizontalAlignment.Stretch;sample.Content=details;sample.MinHeight=70;sample.ToolTip=L("Нажмите, чтобы увеличить образец","Click to enlarge the swatch");
         System.Windows.Automation.AutomationProperties.SetName(sample,L("Увеличить образец цвета","Enlarge color swatch"));display.Children.Add(sample);
         var recents=new WrapPanel{Margin=new Thickness(0,4,0,0)};
-        Action show=()=>{string text=hex.Text.Trim();if(!ValidAccent(text))text="#9CE7C1";Color c=ColorBrush(text).Color;
+        Action show=()=>{string text=NormalizeColorInput(hex.Text)??"#9CE7C1";Color c=ColorBrush(text).Color;
             sample.Background=new SolidColorBrush(c);hexText.Foreground=rgb.Foreground=SwatchInk(c);hexText.Text=ColorHex(c);rgb.Text=String.Format("R {0}   G {1}   B {2}",c.R,c.G,c.B);};
         Action paintRecent=null;
         Action<string> pick=value=>{hex.Text=value;if(RememberAccent(value))paintRecent();};
