@@ -52,7 +52,12 @@ public partial class Desk {
             var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(new TextBlock{Text=glyphs[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,Width=27,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioMuted});row.Children.Add(new TextBlock{Text=SectionName(label),VerticalAlignment=VerticalAlignment.Center});
             b.Content=row;b.Tag=label;b.FontSize=14;b.Height=43;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,0,0,5);studioNav.Children.Add(b);
         }
-        return new Border{Width=181,Background=StudioRail,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=studioNav};
+        var railContent=new DockPanel();
+        var version=Label(L("Версия ","Version ")+InstalledVersion,12,StudioMuted);
+        version.Name="SidebarVersionLabel";
+        var footer=new Border{Margin=new Thickness(18,0,18,12),Padding=new Thickness(0,9,0,0),BorderBrush=StudioEdge,BorderThickness=new Thickness(0,1,0,0),Child=version};
+        DockPanel.SetDock(footer,Dock.Bottom);railContent.Children.Add(footer);railContent.Children.Add(studioNav);
+        return new Border{Width=181,Background=StudioRail,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=railContent};
     }
     static readonly Brush StudioNeutral=ColorBrush("#1C242C");
     static BitmapSource neutralPixels;
