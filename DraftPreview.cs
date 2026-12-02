@@ -23,7 +23,7 @@ public partial class Desk {
             if(draft.Player)body.Children.Add(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)));if(draft.TrackBar)body.Children.Add(new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=4,Foreground=timelineInk,Margin=new Thickness(0,8,0,5)});
             if(draft.Time)body.Children.Add(Label("0:57                                   2:30",11,timelineInk));
             if(draft.Controls)body.Children.Add(TransportPreview(TransportStyle(draft),transportInk));
-            if(draft.Volume)body.Children.Add(SpotifyVolumePreview(transportInk));
+            if(draft.Volume)body.Children.Add(SpotifyVolumePreview(transportInk,draft));
             if(draft.StudioLyrics)body.Children.Add(LyricPreview(draft,ink,accent));
         }else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
         else if(id=="calendar"){

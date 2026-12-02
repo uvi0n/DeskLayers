@@ -8,11 +8,11 @@ using System.Windows.Media;
 
 public sealed class WidgetLook {
     public string Font="";
-    public string LyricsStyle="fade",TransportStyle="spotify";
+    public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",LyricsStyle=LyricsStyle,TransportStyle=TransportStyle??"spotify",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
+        return new WidgetLook{Font=Font??"",LyricsStyle=LyricsStyle,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
     }
 }
 public partial class Desk {
@@ -175,8 +175,9 @@ public partial class Desk {
             title.Foreground=WidgetBrush(pos,"title",ink);artist.Foreground=WidgetBrush(pos,"artist",accent);
             var timelineInk=WidgetBrush(pos,"timeline",accent);elapsed.Foreground=endTime.Foreground=track.Foreground=timelineInk;
             playerName.Foreground=WidgetBrush(pos,"player-name",accent);
-            symbolInk=WidgetBrush(pos,"transport",ink);TransportIcons();if(volumeSlider!=null){volumeSlider.Foreground=symbolInk;var shape=volumeToggle.Content as System.Windows.Shapes.Path;if(shape!=null)shape.Stroke=symbolInk;}
+            symbolInk=WidgetBrush(pos,"transport",ink);TransportIcons();ApplyVolumeAppearance(pos,symbolInk);
             if(studioLyricsPanel!=null)studioLyricsPanel.SetLook(pos,ink,accent);
+            if(plainLyricText!=null)plainLyricText.Foreground=WidgetBrush(pos,"lyrics",ink);
         }
     }
 }
