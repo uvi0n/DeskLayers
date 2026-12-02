@@ -44,6 +44,9 @@ public partial class Desk : Window {
     readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
     GlobalSystemMediaTransportControlsSessionManager manager;
     GlobalSystemMediaTransportControlsSession session;
+    bool connectingMedia;
+    readonly DispatcherTimer mediaRetry=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+    string lyricTrackTitle="",lyricTrackArtist="";
     TextBlock title, artist, clock, date, weather;
     Image cover;
 
@@ -76,23 +79,48 @@ public partial class Desk : Window {
         catch(IOException) { }
     }
     async Task Connect() {
-        try { manager=await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            manager.CurrentSessionChanged+=(s,e)=>Dispatcher.BeginInvoke(new Action(Bind)); Bind();
-        } catch(Exception) { title.Text=L("Медиасессии недоступны","Media sessions are unavailable"); }
+        if(quitting||connectingMedia||manager!=null)return;
+        connectingMedia=true;mediaRetry.Stop();mediaRetry.Tick-=RetryMedia;mediaRetry.Tick+=RetryMedia;
+        try{
+            manager=await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if(manager!=null){
+                manager.CurrentSessionChanged+=(s,e)=>Dispatcher.BeginInvoke(new Action(Bind));
+                manager.SessionsChanged+=(s,e)=>Dispatcher.BeginInvoke(new Action(Bind));
+                Bind();
+            }
+        }catch(Exception){}
+        finally{
+            connectingMedia=false;if(manager==null&&!quitting)mediaRetry.Start();
+        }
+    }
+    void RetryMedia(object sender,EventArgs args){if(quitting){mediaRetry.Stop();return;}Connect();}
+    static bool IsLiveMedia(GlobalSystemMediaTransportControlsSession item){
+        if(item==null)return false;
+        try{return item.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;}
+        catch(Exception){return false;}
     }
     void Bind() {
-        if(session!=null) { session.PlaybackInfoChanged-=PlaybackChanged; session.TimelinePropertiesChanged-=TimelineChanged; session.MediaPropertiesChanged-=Metadata;  }
-        session=manager.GetCurrentSession();
-        if(session!=null) { session.PlaybackInfoChanged+=PlaybackChanged; session.TimelinePropertiesChanged+=TimelineChanged; session.MediaPropertiesChanged+=Metadata;  }
+        if(manager==null||quitting)return;
+        var preferred=manager.GetCurrentSession();
+        if(!IsLiveMedia(preferred)){
+            var active=manager.GetSessions().Where(IsLiveMedia).Take(2).ToArray();
+            if(active.Length==1)preferred=active[0];
+        }
+        if(ReferenceEquals(session,preferred)&&session!=null){UpdatePlayer();return;}
+        if(session!=null) { session.PlaybackInfoChanged-=PlaybackChanged; session.TimelinePropertiesChanged-=TimelineChanged; session.MediaPropertiesChanged-=Metadata; }
+        session=preferred;
+        if(session!=null) { session.PlaybackInfoChanged+=PlaybackChanged; session.TimelinePropertiesChanged+=TimelineChanged; session.MediaPropertiesChanged+=Metadata; }
         RefreshTrack(); UpdatePlayer();
     }
     void Metadata(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { Dispatcher.BeginInvoke(new Action(RefreshTrack)); }
     async void RefreshTrack() {
-        int id=++revision; var s=session;studioTrackHasMetadata=false;studioTrackAlbum="";
+        int id=++revision; var s=session;studioTrackHasMetadata=false;studioTrackAlbum=lyricTrackTitle=lyricTrackArtist="";
         status=L("Ожидаю плеер","Waiting for a player"); performer=L("Включите музыку на компьютере","Play something on your PC"); art=null; ShowTrack();
         if(s==null) return;
         try { var m=await s.TryGetMediaPropertiesAsync(); if(id!=revision) return;
-            status=String.IsNullOrWhiteSpace(m.Title)?L("Без названия","Untitled"):m.Title; performer=m.Artist;studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=!String.IsNullOrWhiteSpace(m.Title)&&!String.IsNullOrWhiteSpace(m.Artist); UpdatePlayer(); ShowTrack();
+            studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=ResolveLyricNames(m.Title,m.Artist,m.AlbumArtist,out lyricTrackTitle,out lyricTrackArtist);
+            status=String.IsNullOrWhiteSpace(m.Title)?L("Без названия","Untitled"):studioTrackHasMetadata?lyricTrackTitle:m.Title;
+            performer=studioTrackHasMetadata?lyricTrackArtist:m.Artist;UpdatePlayer(); ShowTrack();
             if(m.Thumbnail==null) return;
             using(var stream=await m.Thumbnail.OpenReadAsync()) using(var input=stream.AsStreamForRead()) {
                 var bmp=new BitmapImage(); bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.DecodePixelWidth=128; bmp.StreamSource=input; bmp.EndInit(); bmp.Freeze();
