@@ -21,7 +21,7 @@ public partial class Desk {
     const string playShape="M4,2 L14,8 4,14 Z",pauseShape="M5,2 L5,14 M11,2 L11,14";
     static bool InteractiveResizeTarget(DependencyObject target){
         while(target!=null){
-            if(target is System.Windows.Controls.Primitives.ButtonBase||target is Slider||
+            if(target is System.Windows.Controls.Primitives.ButtonBase||target is System.Windows.Controls.Primitives.Thumb||target is Slider||
                target is System.Windows.Controls.Primitives.TextBoxBase||target is InkCanvas)return true;
             if(target is Window)return false;
             if(target is FrameworkContentElement)target=((FrameworkContentElement)target).Parent;
