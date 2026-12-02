@@ -19,27 +19,27 @@ public partial class Desk {
     }
     void ShowWelcome(bool first){
         if(editor!=null)return;
-        var token=new Window{Title="Быстрый старт DeskLayers"};editor=token;
+        var token=new Window{Title=L("Быстрый старт DeskLayers","DeskLayers Quick Start")};editor=token;
         var panel=new DockPanel{Margin=new Thickness(22,16,22,17)};
         var head=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
-        var close=StudioButton("×",token.Close);close.VerticalAlignment=VerticalAlignment.Top;close.ToolTip="Закрыть гайд";
-        AutomationProperties.SetName(close,"Закрыть гайд");DockPanel.SetDock(close,Dock.Right);head.Children.Add(close);
+        var close=StudioButton("×",token.Close);close.VerticalAlignment=VerticalAlignment.Top;close.ToolTip=L("Закрыть гайд","Close guide");
+        AutomationProperties.SetName(close,L("Закрыть гайд","Close guide"));DockPanel.SetDock(close,Dock.Right);head.Children.Add(close);
         var brand=new DockPanel();var image=new Image{Source=Sample("Mark"),Width=35,Height=35,Margin=new Thickness(0,0,10,0)};DockPanel.SetDock(image,Dock.Left);brand.Children.Add(image);
-        var mark=StudioTitle("DeskLayers   /   Быстрый старт",15);mark.VerticalAlignment=VerticalAlignment.Center;brand.Children.Add(mark);head.Children.Add(brand);
+        var mark=StudioTitle(L("DeskLayers   /   Быстрый старт","DeskLayers   /   Quick Start"),15);mark.VerticalAlignment=VerticalAlignment.Center;brand.Children.Add(mark);head.Children.Add(brand);
         var bottom=new WrapPanel{Margin=new Thickness(0,8,0,0),HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(bottom,Dock.Bottom);panel.Children.Add(bottom);
-        if(first)bottom.Children.Add(StudioButton("Добавить часы и заметку",()=>{
+        if(first)bottom.Children.Add(StudioButton(L("Добавить часы и заметку","Add Clock and Note"),()=>{
             token.Close();foreach(string id in new[]{"clock","textnote"})if(!p.Layout[id].Visible)Toggle(id);ShowStudioLibrary();
         }));
-        bottom.Children.Add(StudioButton(first?"В библиотеку":"Понятно",()=>{token.Close();if(first)ShowStudioLibrary();},true));
+        bottom.Children.Add(StudioButton(first?L("В библиотеку","Open Library"):L("Понятно","Got it"),()=>{token.Close();if(first)ShowStudioLibrary();},true));
         var wrap=new StackPanel();
         var hero=new Grid{Margin=new Thickness(0,0,0,16)};hero.ColumnDefinitions.Add(new ColumnDefinition());hero.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        var heroText=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var headline=GuideText(first?"Рабочий стол по-твоему":"Виджеты под рукой",27,StudioText);headline.FontWeight=FontWeights.SemiBold;heroText.Children.Add(headline);
-        heroText.Children.Add(GuideText("Часы, музыка, заметки и другие виджеты поверх обоев.",14,StudioMuted));hero.Children.Add(heroText);
+        var heroText=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var headline=GuideText(first?L("Рабочий стол по-твоему","Make your desktop yours"):L("Виджеты под рукой","Widgets at your fingertips"),27,StudioText);headline.FontWeight=FontWeights.SemiBold;heroText.Children.Add(headline);
+        heroText.Children.Add(GuideText(L("Часы, музыка, заметки и другие виджеты поверх обоев.","Put clocks, music, notes and more right on your desktop."),14,StudioMuted));hero.Children.Add(heroText);
         var visual=new Border{Child=ThemeSample(Palette(p.Theme)),Margin=new Thickness(16,0,0,0),Width=153,VerticalAlignment=VerticalAlignment.Center};
         Grid.SetColumn(visual,1);hero.Children.Add(visual);wrap.Children.Add(hero);
-        wrap.Children.Add(GuideStep("01","Добавь из библиотеки","Нажми «Добавить» на карточке. «Убрать» скроет виджет, не стирая его настройки и данные."));
-        wrap.Children.Add(GuideStep("02","Разложи по местам","Перетащи виджет на рабочем столе или в «Моих виджетах». Размер меняется за края."));
-        wrap.Children.Add(GuideStep("03","Настрой под себя","Открой «Настроить» на карточке: там фон, шрифт и элементы. «Фокус» временно скрывает все виджеты."));
+        wrap.Children.Add(GuideStep("01",L("Добавь из библиотеки","Add widgets from the Library"),L("Нажми «Добавить» на карточке. «Убрать» скроет виджет, не стирая его настройки и данные.","Click Add on a card. Remove hides the widget without deleting its settings or data.")));
+        wrap.Children.Add(GuideStep("02",L("Разложи по местам","Arrange your widgets"),L("Перетащи виджет на рабочем столе или в «Моих виджетах». Размер меняется за края.","Drag a widget on the desktop or in My Widgets. Drag its edges to resize it.")));
+        wrap.Children.Add(GuideStep("03",L("Настрой под себя","Make it your own"),L("Открой «Настроить» на карточке: там фон, шрифт и элементы. «Фокус» временно скрывает все виджеты.","Use Customize on a card to change the background, font, and visible elements. Focus temporarily hides all widgets.")));
         panel.Children.Add(new ScrollViewer{Content=wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var shade=new Grid{Name="WelcomeOverlay",Background=ColorBrush("#8910151C")};
         var surface=StudioCard(panel,0);surface.HorizontalAlignment=HorizontalAlignment.Center;surface.VerticalAlignment=VerticalAlignment.Center;shade.Children.Add(surface);

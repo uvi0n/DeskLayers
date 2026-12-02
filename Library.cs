@@ -28,7 +28,8 @@ public partial class Desk {
         }
     }
     public Desk(bool background) {
-        p=Read(); MigrateMedia(); Title="DeskLayers"; var area=SystemParameters.WorkArea;Width=Math.Min(1100,area.Width*.90);Height=Math.Min(740,area.Height*.88);MinWidth=Math.Min(740,Width);MinHeight=Math.Min(420,Height);
+        p=Read(); englishUi=p.UiLanguage=="en"; Language=System.Windows.Markup.XmlLanguage.GetLanguage(UiCulture.Name);
+        status=L("Ожидаю плеер","Waiting for a player");performer=L("Включите музыку на компьютере","Play something on your PC");MigrateMedia(); Title="DeskLayers"; var area=SystemParameters.WorkArea;Width=Math.Min(1100,area.Width*.90);Height=Math.Min(740,area.Height*.88);MinWidth=Math.Min(740,Width);MinHeight=Math.Min(420,Height);
         Background=ColorBrush("#111722"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Shell();
         for(int i=0;i<ids.Length;i++) {
@@ -38,12 +39,12 @@ public partial class Desk {
                 p.Layout[id]=pos;
             }
             CreateTile(id,pos);
-            Card(id,names[i],glyphs[i]);
+            Card(id,DefaultWidgetName(i),glyphs[i]);
         }
         RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
         if(IsDesignSelfTest){UpdateClock();UpdateExtras();return;}
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text="DeskLayers"; tray.Visible=true;
-        var menu=new Forms.ContextMenuStrip();menu.Items.Add("Библиотека",null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add("Фокус: скрыть виджеты",null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add("Выход",null,delegate { Quit(); });
+        var menu=new Forms.ContextMenuStrip();menu.Items.Add(L("Библиотека","Library"),null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add(L("Фокус: скрыть виджеты","Focus: hide widgets"),null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add(L("Выход","Quit"),null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
@@ -54,7 +55,7 @@ public partial class Desk {
     }
     void Quit(){quitting=true;foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
-    void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?"Скрыть":"На рабочий стол"; }
+    void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
         if(pos.Visible){if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
@@ -62,7 +63,7 @@ public partial class Desk {
     }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {
-        var w=new Window {Title=DisplayName(id),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
+        var w=new Window {Title=DisplayName(id),Language=Language,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
         w.Left=Math.Max(SystemParameters.VirtualScreenLeft,Math.Min(pos.X,SystemParameters.VirtualScreenLeft+SystemParameters.VirtualScreenWidth-100));
         w.Top=Math.Max(SystemParameters.VirtualScreenTop,Math.Min(pos.Y,SystemParameters.VirtualScreenTop+SystemParameters.VirtualScreenHeight-60));
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
@@ -85,9 +86,9 @@ public partial class Desk {
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
-        var menu=new ContextMenu();var pin=new MenuItem {Header="Закрепить положение"};menu.Items.Add(pin);
+        var menu=new ContextMenu();var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
         menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;Save();};
-        var hide=new MenuItem {Header="Скрыть"};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
+        var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         bool note=IsNote(id);
         stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:VerticalAlignment.Center;
         if(note){stack.Width=double.NaN;stack.MinWidth=190;}
@@ -123,11 +124,13 @@ public partial class Desk {
         RenderMonth();RefreshBlocks();
     }
     [STAThread] public static void Main(string[] args){
-        IsDesignSelfTest=args.Length==2&&args[0]=="--redesign-self-test";
+        englishSelfTest=args.Length==2&&args[0]=="--redesign-self-test-en";
+        IsDesignSelfTest=englishSelfTest||args.Length==2&&args[0]=="--redesign-self-test";
         IsDesignPreview=IsDesignSelfTest||args.Contains("--redesign-preview");
+        if(englishSelfTest){RunEnglishSelfTest(args[1]);return;}
         if(IsDesignSelfTest){RunDesignSelfTest(args[1]);return;}
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
-        if(InstallUpdate(args)) return;
+        if(InstallUpdate(args)||!WaitForLanguageRestart(args)) return;
         bool first;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,(IsDesignPreview?@"Local\DeskLayers.Redesign.Preview":@"Local\DeskLayers.Library.Open"),out first)){
             if(!first){signal.Set();return;}

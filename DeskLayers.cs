@@ -19,6 +19,7 @@ using Forms = System.Windows.Forms;
 public class Placement { public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=false,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
+    public string UiLanguage = "ru";
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
     public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=true, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
@@ -48,7 +49,7 @@ public partial class Desk : Window {
     public Brush Accent;
     int revision, locationRequest;
     bool fetching;
-    string status = "Ожидаю плеер", performer = "Включите музыку на компьютере";
+    string status="",performer="";
     BitmapSource art;
     static SolidColorBrush ColorBrush(string value) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); }
     static TextBlock Label(string value, double size, Brush ink) {
@@ -59,7 +60,7 @@ public partial class Desk : Window {
         b.Click += delegate { action(); }; return b;
     }
     static Profile Read() {
-        if(IsDesignSelfTest)return new Profile{AutoUpdate=false};
+        if(IsDesignSelfTest)return new Profile{AutoUpdate=false,UiLanguage=englishSelfTest?"en":"ru"};
         return ReadProfile(file);
     }
     static Profile ReadProfile(string profilePath){
@@ -76,7 +77,7 @@ public partial class Desk : Window {
     async Task Connect() {
         try { manager=await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             manager.CurrentSessionChanged+=(s,e)=>Dispatcher.BeginInvoke(new Action(Bind)); Bind();
-        } catch(Exception) { title.Text="Медиасессии недоступны"; }
+        } catch(Exception) { title.Text=L("Медиасессии недоступны","Media sessions are unavailable"); }
     }
     void Bind() {
         if(session!=null) { session.PlaybackInfoChanged-=PlaybackChanged; session.TimelinePropertiesChanged-=TimelineChanged; session.MediaPropertiesChanged-=Metadata;  }
@@ -87,10 +88,10 @@ public partial class Desk : Window {
     void Metadata(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { Dispatcher.BeginInvoke(new Action(RefreshTrack)); }
     async void RefreshTrack() {
         int id=++revision; var s=session;studioTrackHasMetadata=false;studioTrackAlbum="";
-        status="Ожидаю плеер"; performer="Включите музыку на компьютере"; art=null; ShowTrack();
+        status=L("Ожидаю плеер","Waiting for a player"); performer=L("Включите музыку на компьютере","Play something on your PC"); art=null; ShowTrack();
         if(s==null) return;
         try { var m=await s.TryGetMediaPropertiesAsync(); if(id!=revision) return;
-            status=String.IsNullOrWhiteSpace(m.Title)?"Без названия":m.Title; performer=m.Artist;studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=!String.IsNullOrWhiteSpace(m.Title)&&!String.IsNullOrWhiteSpace(m.Artist); ShowTrack();
+            status=String.IsNullOrWhiteSpace(m.Title)?L("Без названия","Untitled"):m.Title; performer=m.Artist;studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=!String.IsNullOrWhiteSpace(m.Title)&&!String.IsNullOrWhiteSpace(m.Artist); ShowTrack();
             if(m.Thumbnail==null) return;
             using(var stream=await m.Thumbnail.OpenReadAsync()) using(var input=stream.AsStreamForRead()) {
                 var bmp=new BitmapImage(); bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.DecodePixelWidth=128; bmp.StreamSource=input; bmp.EndInit(); bmp.Freeze();
@@ -118,66 +119,86 @@ public partial class Desk : Window {
             var data=json.DeserializeObject(await http.GetStringAsync(url)) as Dictionary<string,object>;
             var current=(Dictionary<string,object>)data["current"]; if(id!=locationRequest) return;
             p.Forecast=current["temperature_2m"]+" °C"; p.Updated=DateTime.UtcNow; Save(); UpdateClock();
-        } catch(Exception) { retry=DateTime.UtcNow.AddMinutes(5); if(id==locationRequest && p.Forecast.Length==0) weather.Text=p.City+" · нет связи"; } finally { fetching=false; }
+        } catch(Exception) { retry=DateTime.UtcNow.AddMinutes(5); if(id==locationRequest && p.Forecast.Length==0) weather.Text=p.City+L(" · нет связи"," · offline"); } finally { fetching=false; }
     }
     void OpenDeskLink(string url){
         if(IsDesignSelfTest)return;
         try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show(this,"Не удалось открыть браузер.","DeskLayers");}
+        catch(Exception){MessageBox.Show(this,L("Не удалось открыть браузер.","Could not open the browser."),"DeskLayers");}
     }
     Window editor;
     void Settings(){
         if(editor!=null){Activate();return;}
-        var w=new Window{Title="Настройки DeskLayers"};editor=w;w.Closed+=(s,e)=>editor=null;
+        var w=new Window{Title=L("Настройки DeskLayers","DeskLayers Settings")};editor=w;w.Closed+=(s,e)=>editor=null;
         var appearance=new StackPanel();var motion=new StackPanel();var desktop=new StackPanel();var weatherPanel=new StackPanel();var advanced=new StackPanel();
-        appearance.Children.Add(StudioTitle("Оформление приложения",21));
-        var intro=Label("Виджеты наследуют эту тему, если у них не выбрано своё оформление.",13,StudioMuted);intro.TextWrapping=TextWrapping.Wrap;appearance.Children.Add(intro);
+        appearance.Children.Add(StudioTitle(L("Оформление приложения","App appearance"),21));
+        var intro=Label(L("Виджеты наследуют эту тему, если у них не выбрано своё оформление.","Widgets inherit this theme unless you set their appearance individually."),13,StudioMuted);intro.TextWrapping=TextWrapping.Wrap;appearance.Children.Add(intro);
+        appearance.Children.Add(StudioTitle(L("Язык интерфейса","Interface language"),15));
+        var language=new ComboBox{Name="UiLanguageSelector",ItemsSource=new[]{"Русский","English"},
+            SelectedIndex=p.UiLanguage=="en"?1:0,Visibility=Visibility.Collapsed};
+        appearance.Children.Add(language);
+        var languageRow=new WrapPanel{Margin=new Thickness(0,3,0,9)};appearance.Children.Add(languageRow);
+        for(int i=0;i<language.Items.Count;i++){
+            int index=i;var choice=StudioButton((string)language.Items[index],()=>language.SelectedIndex=index);
+            choice.Tag=index;choice.MinWidth=84;languageRow.Children.Add(choice);
+        }
+        Action markLanguage=()=>{foreach(Button button in languageRow.Children){
+            var selected=Equals(button.Tag,language.SelectedIndex);button.Background=selected?StudioSelected:StudioPanel;
+            button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+            System.Windows.Automation.AutomationProperties.SetHelpText(button,selected?L("Выбран","Selected"):"");
+        }};
+        language.SelectionChanged+=(s,e)=>markLanguage();markLanguage();
+        var languageInfo=GuideText("",12,StudioMuted);languageInfo.Margin=new Thickness(0,0,0,12);appearance.Children.Add(languageInfo);
+        Action languageHint=()=>{languageInfo.Text=(language.SelectedIndex==1)!=englishUi?L("Сохраните настройки и перезапустите DeskLayers, чтобы сменить язык.","Save and restart DeskLayers to change the language."):"";languageInfo.Visibility=ShowIf(languageInfo.Text.Length>0);};
+        language.SelectionChanged+=(s,e)=>languageHint();languageHint();
+        var restart=StudioButton(L("Перезапустить DeskLayers","Restart DeskLayers"),RestartForLanguage);
+        restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);restart.HorizontalAlignment=HorizontalAlignment.Left;appearance.Children.Add(restart);
         var themes=new ComboBox{ItemsSource=appPalettes.Select(v=>v.Id).ToArray(),SelectedItem=Palette(p.Theme).Id,Visibility=Visibility.Collapsed};appearance.Children.Add(themes);
         var samplesRow=new WrapPanel{Margin=new Thickness(0,8,0,14)};appearance.Children.Add(samplesRow);
         foreach(var item in appPalettes){
             string value=item.Id;var content=new StackPanel{Width=126};content.Children.Add(ThemeSample(item));
-            var label=Label(item.Name,13,StudioText);label.Margin=new Thickness(0,5,0,0);content.Children.Add(label);
-            var b=StudioButton("",()=>themes.SelectedItem=value);b.Content=content;b.Margin=new Thickness(0,0,7,5);b.Padding=new Thickness(7);b.Tag=value;b.ToolTip=item.Name;
-            System.Windows.Automation.AutomationProperties.SetName(b,item.Name);samplesRow.Children.Add(b);
+            var label=Label(PaletteName(item),13,StudioText);label.Margin=new Thickness(0,5,0,0);content.Children.Add(label);
+            var b=StudioButton("",()=>themes.SelectedItem=value);b.Content=content;b.Margin=new Thickness(0,0,7,5);b.Padding=new Thickness(7);b.Tag=value;b.ToolTip=PaletteName(item);
+            System.Windows.Automation.AutomationProperties.SetName(b,PaletteName(item));samplesRow.Children.Add(b);
         }
         Action marks=()=>{foreach(var b in samplesRow.Children.OfType<Button>()){
             bool selected=Equals(b.Tag,themes.SelectedItem);b.Background=selected?StudioSelected:StudioPanel;
-            var caption=(TextBlock)((StackPanel)b.Content).Children[1];caption.Text=Palette((string)b.Tag).Name+(selected?"  ✓":"");
+            var caption=(TextBlock)((StackPanel)b.Content).Children[1];caption.Text=PaletteName(Palette((string)b.Tag))+(selected?"  ✓":"");
             caption.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
         }};
         themes.SelectionChanged+=(s,e)=>marks();marks();
-        appearance.Children.Add(StudioTitle("Цвет акцента",17));var swatches=new WrapPanel();appearance.Children.Add(swatches);
+        appearance.Children.Add(StudioTitle(L("Цвет акцента","Accent color"),17));var swatches=new WrapPanel();appearance.Children.Add(swatches);
         var accent=new TextBox{Text=p.Accent};foreach(string hexColor in new[]{"#9CE7C1","#9CB5DB","#BCA7E4","#E5A6A7","#DFC5A1","#9FAAB8"}){
             string value=hexColor;var b=StudioButton("   ",()=>accent.Text=value);b.Background=ColorBrush(value);b.ToolTip=value;swatches.Children.Add(b);}
-        var colorDetails=new StackPanel();colorDetails.Children.Add(Label("Свой цвет · #RRGGBB",13,StudioMuted));colorDetails.Children.Add(accent);AddWheel(colorDetails,accent);
-        var customColor=new Expander{Header="Свой цвет",Foreground=StudioMuted,Content=colorDetails,Margin=new Thickness(0,4,0,12)};
+        var colorDetails=new StackPanel();colorDetails.Children.Add(Label(L("Свой цвет · #RRGGBB","Custom color · #RRGGBB"),13,StudioMuted));colorDetails.Children.Add(accent);AddWheel(colorDetails,accent);
+        var customColor=new Expander{Header=L("Свой цвет","Custom color"),Foreground=StudioMuted,Content=colorDetails,Margin=new Thickness(0,4,0,12)};
         appearance.Children.Add(customColor);customColor.Expanded+=(sender,args)=>{if(!IsDesignSelfTest)Dispatcher.BeginInvoke(new Action(()=>colorDetails.BringIntoView()),System.Windows.Threading.DispatcherPriority.Loaded);};
         themes.SelectionChanged+=(sender,args)=>{string custom;accent.Text=p.ThemeAccents.TryGetValue((string)themes.SelectedItem,out custom)?custom:"";};
-        motion.Children.Add(StudioTitle("Плавные переходы",21));motion.Children.Add(Label("Мягкое появление страниц и панели настройки.",13,StudioMuted));
-        var transitions=Option(motion,"Анимировать переходы",p.StudioMotion);
-        desktop.Children.Add(StudioTitle("Рабочий стол",21));
-        var sw=Option(desktop,"Скрывать виджеты в Alt+Tab",p.HideSwitcher);var desk=Option(desktop,"Оставлять виджеты при Win+D",p.StayDesktop);
-        weatherPanel.Children.Add(StudioTitle("Город · Open-Meteo",21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
-        advanced.Children.Add(StudioTitle("Запуск и обновления",21));
-        advanced.Children.Add(StudioButton("Быстрый старт",()=>{w.Close();ShowWelcome(false);}));
-        advanced.Children.Add(StudioButton("Репозиторий DeskLayers на GitHub",()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
-        advanced.Children.Add(StudioButton("Скачать DeskLayers.exe вручную",()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
-        var startup=Option(advanced,"Запускать при входе в Windows",StartupEnabled());var updates=Option(advanced,"Автоматически устанавливать обновления",p.AutoUpdate);
-        if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label("В тестовом режиме эти параметры не меняются.",13,StudioMuted));}
+        motion.Children.Add(StudioTitle(L("Плавные переходы","Smooth transitions"),21));motion.Children.Add(Label(L("Мягкое появление страниц и панели настройки.","Fade and slide between pages and settings."),13,StudioMuted));
+        var transitions=Option(motion,L("Анимировать переходы","Animate transitions"),p.StudioMotion);
+        desktop.Children.Add(StudioTitle(L("Рабочий стол","Desktop"),21));
+        var sw=Option(desktop,L("Скрывать виджеты в Alt+Tab","Hide widgets from Alt+Tab"),p.HideSwitcher);var desk=Option(desktop,L("Оставлять виджеты при Win+D","Keep widgets visible with Win+D"),p.StayDesktop);
+        weatherPanel.Children.Add(StudioTitle(L("Город · Open-Meteo","City · Open-Meteo"),21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
+        advanced.Children.Add(StudioTitle(L("Запуск и обновления","Startup and updates"),21));
+        advanced.Children.Add(StudioButton(L("Быстрый старт","Quick Start"),()=>{w.Close();ShowWelcome(false);}));
+        advanced.Children.Add(StudioButton(L("Репозиторий DeskLayers на GitHub","DeskLayers repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
+        advanced.Children.Add(StudioButton(L("Скачать DeskLayers.exe вручную","Download DeskLayers.exe manually"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
+        var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
+        if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
-        var apply=StudioButton("Сохранить",delegate{
-            message.Foreground=StudioError;var hex=accent.Text.Trim();if(hex.Length>0&&!System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")){message.Text="Пример цвета: #9CE7C1";return;}
+        var apply=StudioButton(L("Сохранить","Save"),delegate{
+            message.Foreground=StudioError;var hex=accent.Text.Trim();if(hex.Length>0&&!System.Text.RegularExpressions.Regex.IsMatch(hex,"^#[0-9a-fA-F]{6}$")){message.Text=L("Пример цвета: #9CE7C1","Example color: #9CE7C1");return;}
             string name=city.Text.Trim();double lat=p.Latitude,lon=p.Longitude;var hit=selectedCity();
             if(hit!=null){lat=hit.latitude;lon=hit.longitude;name=hit.name;}
-            else if(name.Length>0&&name!=p.City){message.Text="Выберите город из подсказок.";return;}
+            else if(name.Length>0&&name!=p.City){message.Text=L("Выберите город из подсказок.","Select a city from the suggestions.");return;}
             try{
                 if(!IsDesignPreview&&StartupEnabled()!=(startup.IsChecked==true))SetStartup(startup.IsChecked==true);
                 if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
-                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
-                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text="Сохранено";
-            }catch(Exception){message.Text="Не удалось сохранить настройки.";}
+                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
+                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите DeskLayers.","Saved. Restart DeskLayers."):L("Сохранено","Saved");
+            }catch(Exception){message.Text=L("Не удалось сохранить настройки.","Could not save your settings.");}
         },true);
         StudioSettings(w,appearance,motion,desktop,weatherPanel,advanced,apply,message);
     }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -58,16 +58,16 @@ public partial class Desk {
         var debounce=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(350)};int revision=0;bool selecting=false;Place chosen=null;
         input.TextChanged+=delegate{if(selecting)return;revision++;chosen=null;debounce.Stop();list.Visibility=Visibility.Collapsed;hint.Text="";if(input.Text.Trim().Length>=2)debounce.Start();};
         debounce.Tick+=async delegate{
-            debounce.Stop();int current=revision;string query=input.Text.Trim();hint.Text="Поиск…";
+            debounce.Stop();int current=revision;string query=input.Text.Trim();hint.Text=L("Поиск…","Searching…");
             try{
                 var hits=await Task.WhenAll(Places(query,"ru"),Places(query,"en"));if(current!=revision)return;
                 var choices=new List<Place>();
-                if(hits.All(a=>a==null)){hint.Text="Поиск недоступен. Проверьте подключение к сети.";return;}
+                if(hits.All(a=>a==null)){hint.Text=L("Поиск недоступен. Проверьте подключение к сети.","Search is unavailable. Check your internet connection.");return;}
                 foreach(var g in hits.Where(a=>a!=null).SelectMany(a=>a).GroupBy(t=>t.id)){
                     var t=g.First();t.caption=String.Join(" / ",g.Select(k=>k.name).Distinct())+"\n"+String.Join(" · ",new[]{t.admin1,t.country,t.timezone}.Where(v=>!String.IsNullOrEmpty(v)));choices.Add(t);
                 }
-                list.ItemsSource=choices;list.Visibility=ShowIf(choices.Count>0);hint.Text=choices.Count>0?"Выберите город из списка":"Совпадений нет";
-            }catch(Exception){if(current==revision)hint.Text="Поиск недоступен. Измените запрос, чтобы повторить.";}
+                list.ItemsSource=choices;list.Visibility=ShowIf(choices.Count>0);hint.Text=choices.Count>0?L("Выберите город из списка","Choose a city from the list"):L("Совпадений нет","No matches");
+            }catch(Exception){if(current==revision)hint.Text=L("Поиск недоступен. Измените запрос, чтобы повторить.","Search is unavailable. Edit the query to try again.");}
         };
         list.SelectionChanged+=delegate{var hit=list.SelectedItem as Place;if(hit==null)return;chosen=hit;selecting=true;input.Text=hit.name;selecting=false;list.Visibility=Visibility.Collapsed;hint.Text=hit.timezone;};
         w.Closed+=delegate{revision++;debounce.Stop();};return delegate{return chosen;};
