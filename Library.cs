@@ -61,6 +61,37 @@ public partial class Desk {
         if(pos.Visible){if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
         Sync(id);Filter();Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
     }
+    static Size ResponsiveTileBaseline(string id,Placement pos){
+        var start=StudioStartingSize(id);
+        if(id=="music"&&MusicLayoutKey(pos)=="cover")return new Size(start.Width,305);
+        return start;
+    }
+    static double ResponsiveTileZoom(string id,Placement pos,double width,double height,bool automaticHeight){
+        if(id=="clock")return 1; // Clock typography already fits width and height independently.
+        var start=ResponsiveTileBaseline(id,pos);
+        if(Double.IsNaN(width)||Double.IsInfinity(width)||width<=0)width=start.Width;
+        if(Double.IsNaN(height)||Double.IsInfinity(height)||height<=0)height=start.Height;
+        double horizontal=Math.Max(.15,(width-40)/Math.Max(1,start.Width-40));
+        double vertical=Math.Max(.15,(height-24)/Math.Max(1,start.Height-24));
+        if(automaticHeight)return Bound(horizontal,.65,3.2);
+        // Keep aspect ratio and leave room for the narrow dimension.
+        var balanced=Math.Pow(horizontal,.64)*Math.Pow(vertical,.36);
+        return Bound(Math.Min(balanced,Math.Min(horizontal*1.16,vertical*1.22)),.65,3.2);
+    }
+    static double ContentZoom(FrameworkElement content){
+        var zoom=content.LayoutTransform as ScaleTransform;
+        return zoom==null?1:zoom.ScaleX;
+    }
+    void SizeTileContent(string id,Window w,Border shell,StackPanel content,Placement pos){
+        bool automatic=w.SizeToContent==SizeToContent.Height||w.SizeToContent==SizeToContent.WidthAndHeight;
+        double width=w.ActualWidth>0?w.ActualWidth:w.Width,height=w.ActualHeight>0?w.ActualHeight:w.Height;
+        double scale=ResponsiveTileZoom(id,pos,width,height,automatic);
+        var transform=content.LayoutTransform as ScaleTransform;
+        if(transform==null){transform=new ScaleTransform(scale,scale);content.LayoutTransform=transform;}
+        else if(Math.Abs(transform.ScaleX-scale)>.004)transform.ScaleX=transform.ScaleY=scale;
+        if(IsNote(id)&&w.SizeToContent==SizeToContent.Manual&&shell.ActualHeight>0)
+            notes[id].Fit(Math.Max(0,shell.ActualHeight-shell.Padding.Top-shell.Padding.Bottom-shell.BorderThickness.Top-shell.BorderThickness.Bottom)/ContentZoom(content));
+    }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {
         var w=new Window {Title=DisplayName(id),Language=Language,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
@@ -80,7 +111,10 @@ public partial class Desk {
             w.SizeChanged+=(sender,args)=>ClockLooks(w,pos);
         }
         else if(id=="weather"){
-            weatherCity=Metric(stack,13);weather=Metric(stack,27);weather.FontWeight=FontWeights.SemiBold;
+            weatherCity=Metric(stack,13);
+            var conditions=new DockPanel();stack.Children.Add(conditions);
+            liveWeatherGlyph=NewWeatherGlyph();DockPanel.SetDock(liveWeatherGlyph,Dock.Left);conditions.Children.Add(liveWeatherGlyph);
+            weather=Label("",27,white);weather.FontWeight=FontWeights.SemiBold;weather.VerticalAlignment=VerticalAlignment.Center;conditions.Children.Add(weather);
             var meta=new WrapPanel();stack.Children.Add(meta);
             weatherUpdated=Label("",11,white);weatherUpdated.Margin=new Thickness(0,0,9,0);meta.Children.Add(weatherUpdated);
             weatherZone=Label("",11,white);meta.Children.Add(weatherZone);
@@ -100,10 +134,15 @@ public partial class Desk {
             if(IsMedia(id)||id=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
             else{w.SizeToContent=SizeToContent.Manual;w.Height=initial.Height;}
         }
-        if(note)shell.SizeChanged+=delegate{
-            if(w.SizeToContent==SizeToContent.Manual)notes[id].Fit(shell.ActualHeight-shell.Padding.Top-shell.Padding.Bottom-shell.BorderThickness.Top-shell.BorderThickness.Bottom);
+        Action sizeContents=()=>SizeTileContent(id,w,shell,stack,pos);
+        w.SizeChanged+=(sender,args)=>sizeContents();
+        if(note)shell.SizeChanged+=(sender,args)=>sizeContents();
+        sizeContents();
+        if(id=="music")stack.LayoutUpdated+=delegate{
+            double unscaled=stack.DesiredSize.Height/ContentZoom(stack);
+            double min=Math.Max(CoverLayoutMinimum(pos),(unscaled+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale));
+            if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);
         };
-        if(id=="music")stack.LayoutUpdated+=delegate{double min=Math.Max(CoverLayoutMinimum(pos),(stack.DesiredSize.Height+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale));if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);};
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(w,shell,pos);
         shell.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!pos.Locked && e.ButtonState==MouseButtonState.Pressed){w.DragMove();pos.X=w.Left;pos.Y=w.Top;Save();}};
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
@@ -120,7 +159,9 @@ public partial class Desk {
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
         StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
-        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
+        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);
+        var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
+        if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
     }
     void UpdateExtras(){
         RenderMonth();RefreshBlocks();

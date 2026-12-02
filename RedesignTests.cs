@@ -150,6 +150,20 @@ public partial class Desk {
             log.Add("PASS added-only, undo, empty search, focus affordance and idle glow release");
             capture("01-library");d.search.Text="Часы";CheckStudio(d.covers["clock"].Visibility==Visibility.Visible&&d.covers["music"].Visibility==Visibility.Collapsed,"Gallery search");d.search.Clear();
             CheckStudio(ClockType(436,210,1,true)>ClockType(218,105,1,true),"Clock digits grow with window");
+            foreach(string tileId in ids.Where(id=>id!="clock").Concat(new[]{"custom-fixture"})){
+                var baseline=StudioStartingSize(tileId);var draftTile=new Placement();
+                CheckStudio(Math.Abs(ResponsiveTileZoom(tileId,draftTile,baseline.Width,baseline.Height,false)-1)<.01&&
+                    ResponsiveTileZoom(tileId,draftTile,baseline.Width*1.6,baseline.Height*1.6,false)>1.5&&
+                    ResponsiveTileZoom(tileId,draftTile,baseline.Width*.75,baseline.Height*.75,false)<.85,"Responsive inner content scale for "+tileId);
+            }
+            var weatherWindow=d.tiles["weather"];var weatherFrame=(Border)weatherWindow.Content;
+            var weatherContent=(StackPanel)weatherFrame.Child;var weatherPlacement=d.p.Layout["weather"];
+            double oldWidth=weatherWindow.Width,oldHeight=weatherWindow.Height;
+            weatherWindow.Width=455;weatherWindow.Height=195;
+            d.SizeTileContent("weather",weatherWindow,weatherFrame,weatherContent,weatherPlacement);
+            CheckStudio(ContentZoom(weatherContent)>1.5&&d.weather.IsDescendantOf(weatherContent)&&d.weatherCity.IsDescendantOf(weatherContent),"Weather text and temperature inherit live resize scale");
+            weatherWindow.Width=oldWidth;weatherWindow.Height=oldHeight;
+            d.SizeTileContent("weather",weatherWindow,weatherFrame,weatherContent,weatherPlacement);
             var untouched=d.p.Layout["clock"];var draftLook=untouched.Draft();draftLook.Look.Parts["weekday"]=false;
             CheckStudio(WidgetPart(untouched,"weekday"),"Appearance edits do not mutate saved record");
             d.EditWidget("clock");measure();var appearance=d.stage.Children[1];
@@ -166,7 +180,22 @@ public partial class Desk {
             var save=StudioTestChildren(appearance).OfType<Button>().First(item=>Equals(item.Content,"Сохранить")||Equals(item.Content,"Добавить на рабочий стол"));save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CheckStudio(!WidgetPart(untouched,"weekday")&&d.clockDay.Visibility==Visibility.Collapsed&&WidgetPart(untouched,"date")&&WidgetColor(untouched,"text")=="#FAB014"&&untouched.Look.Font=="Consolas","Clock toggles and palette persisted");
             StudioTestOutside((Grid)appearance);
-            CheckStudio(VisualParts("weather").Length==4&&VisualParts("calendar").Length==3&&VisualParts("sketchnote").Length==4&&VisualParts("media").Length==3,"Widget-specific elements exist");
+            CheckStudio(ClassifyWeather(0,true)==WeatherGlyphKind.Sun&&ClassifyWeather(0,false)==WeatherGlyphKind.Moon&&
+                ClassifyWeather(2,true)==WeatherGlyphKind.PartlyDay&&ClassifyWeather(3,true)==WeatherGlyphKind.Cloud&&
+                ClassifyWeather(63,true)==WeatherGlyphKind.Rain&&ClassifyWeather(85,false)==WeatherGlyphKind.Snow&&
+                ClassifyWeather(48,false)==WeatherGlyphKind.Fog&&ClassifyWeather(95,true)==WeatherGlyphKind.Storm,"Documented weather icons map to condition and daylight");
+            var liveReport=json.DeserializeObject("{\"current\":{\"temperature_2m\":-2.5,\"weather_code\":63,\"is_day\":1}}") as Dictionary<string,object>;
+            double weatherTemperature;int? conditionCode;bool? conditionDay;
+            CheckStudio(TryCurrentWeather(liveReport,out weatherTemperature,out conditionCode,out conditionDay)&&weatherTemperature==-2.5&&
+                conditionCode==63&&conditionDay==true,"Weather API fixture includes real condition fields");
+            var oldWeather=new Profile{Forecast="5 °C",Updated=DateTime.UtcNow};
+            CheckStudio(DisplayWeather(oldWeather,DateTime.UtcNow)==WeatherGlyphKind.Unknown&&WeatherArt(WeatherGlyphKind.Rain,null,false).IsFrozen,"Legacy profile uses neutral icon and artwork is vector");
+            Profile restoredWeather=json.Deserialize<Profile>(json.Serialize(new Profile{WeatherCode=63,WeatherIsDay=true,Updated=DateTime.UtcNow}));
+            CheckStudio(DisplayWeather(restoredWeather,DateTime.UtcNow)==WeatherGlyphKind.Rain&&DisplayWeather(restoredWeather,DateTime.UtcNow.AddHours(3))==WeatherGlyphKind.Unknown,"Weather condition persists and expires");
+            CheckStudio(d.liveWeatherGlyph!=null&&StudioTestChildren(d.DraftPreview("weather",d.p.Layout["weather"].Draft(),true,true,true))
+                .OfType<Image>().Any(image=>image.Name=="WeatherConditionGlyph"),"Weather icons exist in live widget and preview");
+            log.Add("PASS adaptive widget contents and weather condition icons");
+            CheckStudio(VisualParts("weather").Length==5&&VisualParts("calendar").Length==3&&VisualParts("sketchnote").Length==4&&VisualParts("media").Length==3,"Widget-specific elements exist");
             foreach(var key in ids){
                 var test=d.p.Layout[key].Draft();test.Material="Прозрачный";test.Look.Colors["text"]="#AB2414";test.Look.Font="Consolas";
                 var preview=d.DraftPreview(key,test,true,true,true) as Border;
@@ -333,7 +362,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.15","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.16","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

@@ -36,7 +36,12 @@ public partial class Desk {
         }
         else if(id=="weather"){
             if(WidgetPart(draft,"city"))body.Children.Add(Label(weatherCity.Text,14,WidgetBrush(draft,"city",ink)));
-            if(WidgetPart(draft,"temperature"))body.Children.Add(Label(weather.Text,25,WidgetBrush(draft,"temperature",ink)));
+            var conditions=new DockPanel();body.Children.Add(conditions);
+            var glyph=NewWeatherGlyph();PaintWeatherGlyph(glyph,draft);DockPanel.SetDock(glyph,Dock.Left);conditions.Children.Add(glyph);
+            if(WidgetPart(draft,"temperature")){
+                var degrees=Label(weather.Text,27,WidgetBrush(draft,"temperature",ink));degrees.VerticalAlignment=VerticalAlignment.Center;degrees.FontWeight=FontWeights.SemiBold;
+                conditions.Children.Add(degrees);
+            }else conditions.LastChildFill=false;
             if(WidgetPart(draft,"updated")&&weatherUpdated.Text.Length>0)body.Children.Add(Label(weatherUpdated.Text,11,WidgetBrush(draft,"updated",accent)));
             if(WidgetPart(draft,"zone")&&weatherZone.Text.Length>0)body.Children.Add(Label(weatherZone.Text,11,WidgetBrush(draft,"zone",accent)));
         }
@@ -52,6 +57,10 @@ public partial class Desk {
         else if(p.StudioBlocks.ContainsKey(id)){body.Width=420;body.Children.Add(StudioLayoutView(p.StudioBlocks[id],draft));}
         else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(Label(t.Text,t.FontSize,ink));
         double scale=draft.Scale>0?draft.Scale:p.Scale;
+        if(draft.Width>0&&draft.Height>0){
+            double zoom=ResponsiveTileZoom(id,draft,draft.Width,draft.Height,false);
+            if(Math.Abs(zoom-1)>.004)body.LayoutTransform=new ScaleTransform(zoom,zoom);
+        }
         if(IsBuilder(id)&&!WidgetPart(draft,"content"))body.Visibility=Visibility.Collapsed;
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
         var frame=new Border{Child=body,Padding=new Thickness(16),CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};

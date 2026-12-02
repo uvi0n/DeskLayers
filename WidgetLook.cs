@@ -39,7 +39,7 @@ public partial class Desk {
     }
     static string[][] VisualParts(string id){
         if(id=="clock")return new[]{new[]{"time",L("Время","Time")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}};
-        if(id=="weather")return new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}};
+        if(id=="weather")return new[]{new[]{"weather-icon",L("Значок погоды","Weather icon")},new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}};
         if(id=="calendar")return new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Листание месяцев и заголовок","Month title and navigation")},new[]{"weekdays",L("Дни недели над сеткой","Weekday headers")}};
         if(IsNote(id))return id=="sketchnote"?new[]{new[]{"note-toolbar",L("Панель заметки","Note toolbar")},new[]{"note-text",L("Текст","Text")},new[]{"note-fold",L("Уголок стикера","Folded corner")},new[]{"note-ink",L("Рисунок","Drawing")}}:
             new[]{new[]{"note-toolbar",L("Панель заметки","Note toolbar")},new[]{"note-text",L("Текст","Text")},new[]{"note-fold",L("Уголок стикера","Folded corner")}};
@@ -50,7 +50,7 @@ public partial class Desk {
     static string[][] VisualColors(string id){
         var items=new List<string[]>{new[]{"text",L("Основной текст","Main text")},new[]{"accent",L("Доп. текст и акцент","Secondary text and accent")},new[]{"border",L("Рамка","Border")}};
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
-        if(id=="weather")items.AddRange(new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
+        if(id=="weather")items.AddRange(new[]{new[]{"weather-icon",L("Значок погоды","Weather icon")},new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
         if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
         if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Громкость и базовый цвет значков","Volume and default icon color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
@@ -157,6 +157,7 @@ public partial class Desk {
     }
     void ApplyWeatherLooks(Placement pos){
         if(weather==null)return;
+        PaintWeatherGlyph(liveWeatherGlyph,pos);
         var additional=ThemeWidgetAccent(pos);
         var content=WidgetBrush(pos,"text",ThemeWidgetInk(pos));
         weatherCity.Visibility=ShowIf(WidgetPart(pos,"city"));weatherCity.Foreground=WidgetBrush(pos,"city",content);
