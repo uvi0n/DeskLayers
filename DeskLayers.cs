@@ -25,6 +25,9 @@ public class Profile {
     public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=true, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
     public bool Clock = true, Weather = true;
     public string Forecast = "";
+    public int? WeatherCode;
+    public bool? WeatherIsDay;
+    public bool WeatherConditionChecked;
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
     public List<string> RecentAccents=new List<string>();
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
@@ -139,16 +142,20 @@ public partial class Desk : Window {
     }
     DateTime retry;
     void Tick() {
-        minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (DateTime.UtcNow-p.Updated).TotalMinutes>=30) FetchWeather();
+        minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
         minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
-        if(fetching) return; fetching=true; int id=locationRequest;
-        try { string url=String.Format(CultureInfo.InvariantCulture,"https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m",p.Latitude,p.Longitude);
+        if(fetching||IsDesignSelfTest)return;fetching=true;int id=locationRequest;
+        try{
+            string url=String.Format(CultureInfo.InvariantCulture,"https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,weather_code,is_day",p.Latitude,p.Longitude);
             var data=json.DeserializeObject(await http.GetStringAsync(url)) as Dictionary<string,object>;
-            var current=(Dictionary<string,object>)data["current"]; if(id!=locationRequest) return;
-            p.Forecast=current["temperature_2m"]+" °C"; p.Updated=DateTime.UtcNow; Save(); UpdateClock();
-        } catch(Exception) { retry=DateTime.UtcNow.AddMinutes(5); if(id==locationRequest && p.Forecast.Length==0) weather.Text=p.City+L(" · нет связи"," · offline"); } finally { fetching=false; }
+            if(id!=locationRequest)return;
+            double temp;int? code;bool? day;
+            if(!TryCurrentWeather(data,out temp,out code,out day))throw new FormatException("Unexpected Open-Meteo current weather response");
+            p.Forecast=temp.ToString("0.#",UiCulture)+" °C";p.WeatherCode=code;p.WeatherIsDay=day;p.WeatherConditionChecked=true;p.Updated=DateTime.UtcNow;retry=DateTime.MinValue;Save();UpdateWeatherFields();
+        }catch(Exception){if(id==locationRequest){retry=DateTime.UtcNow.AddMinutes(5);UpdateWeatherFields();}}
+        finally{fetching=false;}
     }
     void OpenDeskLink(string url){
         if(IsDesignSelfTest)return;
@@ -222,7 +229,7 @@ public partial class Desk : Window {
             else if(name.Length>0&&name!=p.City){message.Text=L("Выберите город из подсказок.","Select a city from the suggestions.");return;}
             try{
                 if(!IsDesignPreview&&StartupEnabled()!=(startup.IsChecked==true))SetStartup(startup.IsChecked==true);
-                if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";retry=DateTime.MinValue;}
+                if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";p.WeatherCode=null;p.WeatherIsDay=null;p.WeatherConditionChecked=false;retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
                 p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
