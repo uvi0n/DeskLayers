@@ -13,7 +13,7 @@ public sealed class WidgetLook {
     public double MusicControlGap=6;
     public bool WaveOn=false,WaveReverse=false;
     public string WaveStyle="mirror",WaveSlot="right";
-    public double WaveWidth=75,WaveHeight=33,WaveX=0,WaveY=0,WaveDensity=30,WaveOpacity=85,WaveGain=1.35,WaveSmooth=60;
+    public double WaveWidth=75,WaveHeight=33,WaveX=0,WaveY=0,WaveDensity=30,WaveOpacity=85,WaveGain=1.35,WaveSmooth=46;
     public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0;
     public double MusicCoverRound=-1;
     public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right",PlayerLayout="classic";

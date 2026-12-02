@@ -431,7 +431,7 @@ public partial class Desk {
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
             d.CheckMusicWaves();
-            log.Add("PASS audio visualizer editor, five rendered styles, six slots, selected-app history and persistence");
+            log.Add("PASS audio visualizer editor, eight rendered styles, six slots, stationary columns, reset and persistence");
             CheckStudio(IsSlotUpdateFile("slot.exe")&&IsSlotUpdateFile("DeskLayers.exe")&&!IsSlotUpdateFile("unrelated.exe")&&
                 CanReplaceSlotAssembly(new AssemblyName("DeskLayers, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
                 CanReplaceSlotAssembly(new AssemblyName("Slot, Version=0.10.23.0"),new AssemblyName("Slot, Version=0.10.24.0"))&&
@@ -503,7 +503,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.31","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.32","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
