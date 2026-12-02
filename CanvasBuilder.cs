@@ -108,8 +108,8 @@ public partial class Desk {
         var more=StudioButton("⋯",delegate{});tools.Children.Add(more);
         var menu=new ContextMenu();more.ContextMenu=menu;more.Click+=(s,e)=>{menu.PlacementTarget=more;menu.IsOpen=true;};
         Func<WidgetFile> data=()=>new WidgetFile{Name=name.Text.Trim(),Blocks=blocks.Select(b=>b.Content).ToArray(),Layout=snapshot()};
-        var export=new MenuItem{Header=L("Экспорт .dlwidget","Export .dlwidget")};menu.Items.Add(export);export.Click+=(s,e)=>{var d=new SaveFileDialog{Filter="DeskLayers|*.dlwidget"};if(d.ShowDialog(this)==true)try{File.WriteAllText(d.FileName,json.Serialize(data()));}catch(IOException){info.Text=L("Не удалось записать файл.","Could not write the file.");}};
-        var import=new MenuItem{Header=L("Импорт .dlwidget","Import .dlwidget")};menu.Items.Add(import);import.Click+=(s,e)=>{var d=new OpenFileDialog{Filter="DeskLayers|*.dlwidget"};if(d.ShowDialog(this)!=true)return;try{
+        var export=new MenuItem{Header=L("Экспорт .dlwidget","Export .dlwidget")};menu.Items.Add(export);export.Click+=(s,e)=>{var d=new SaveFileDialog{Filter="Slot|*.dlwidget"};if(d.ShowDialog(this)==true)try{File.WriteAllText(d.FileName,json.Serialize(data()));}catch(IOException){info.Text=L("Не удалось записать файл.","Could not write the file.");}};
+        var import=new MenuItem{Header=L("Импорт .dlwidget","Import .dlwidget")};menu.Items.Add(import);import.Click+=(s,e)=>{var d=new OpenFileDialog{Filter="Slot|*.dlwidget"};if(d.ShowDialog(this)!=true)return;try{
             if(new FileInfo(d.FileName).Length>65536)throw new FormatException();var item=json.Deserialize<WidgetFile>(File.ReadAllText(d.FileName));
             if(item==null||String.IsNullOrWhiteSpace(item.Name)||item.Blocks==null||item.Blocks.Length>32||item.Blocks.Any(b=>b==null)||item.Layout!=null&&(item.Layout.Length>32||item.Layout.Any(b=>b==null)))throw new FormatException();
             checkpoint();name.Text=item.Name;blocks=item.Layout==null?ConvertBlocks(item.Blocks):item.Layout.ToList();foreach(var b in blocks)NormalizeBlock(b);selected=-1;refresh();

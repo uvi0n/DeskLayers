@@ -10,7 +10,7 @@ public partial class Desk {
     static FrameworkElement MusicExample(){
         var paper=new Grid{Width=616,Height=232,Background=new LinearGradientBrush(Color.FromRgb(38,38,44),Color.FromRgb(23,25,29),32)};
         var body=new DockPanel{Margin=new Thickness(22,10,22,17)};paper.Children.Add(body);
-        var heading=Caption("♫   Музыка",20,white,true);DockPanel.SetDock(heading,Dock.Top);heading.Margin=new Thickness(0,0,0,10);body.Children.Add(heading);
+        var heading=Caption(L("♫   Музыка","♫   Music"),20,white,true);DockPanel.SetDock(heading,Dock.Top);heading.Margin=new Thickness(0,0,0,10);body.Children.Add(heading);
         var cover=new Border{Width=164,Height=164,VerticalAlignment=VerticalAlignment.Center,CornerRadius=new CornerRadius(8),Background=new ImageBrush(Sample("Dynasty")){Stretch=Stretch.UniformToFill},Margin=new Thickness(0,0,22,0)};
         DockPanel.SetDock(cover,Dock.Left);body.Children.Add(cover);
         var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center};body.Children.Add(info);

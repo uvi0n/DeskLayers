@@ -44,7 +44,7 @@ public partial class Desk {
     FrameworkElement StudioNavigation(){
         studioNav=new StackPanel{Margin=new Thickness(10,8,10,8)};
         var brand=new DockPanel{Margin=new Thickness(8,10,0,24)};var logo=new Image{Source=Sample("Mark"),Width=32,Height=32,Margin=new Thickness(0,0,8,0)};
-        brand.Children.Add(logo);brand.Children.Add(StudioTitle("DeskLayers",20));studioNav.Children.Add(brand);
+        brand.Children.Add(logo);brand.Children.Add(StudioTitle(BrandName,20));studioNav.Children.Add(brand);
         string[] labels={"Библиотека","Мои виджеты","Конструктор","Настройки"},glyphs={ "\uE80A","\uE7F4","\uE81E","\uE713" };
         for(int i=0;i<labels.Length;i++){
             int index=i;string label=labels[i];
@@ -86,10 +86,10 @@ public partial class Desk {
         var view=new DockPanel{Margin=new Thickness(25,1,14,12)};
         var header=new DockPanel();DockPanel.SetDock(header,Dock.Top);view.Children.Add(header);
         var quick=StudioButton(L("Быстрый старт","Quick Start"),()=>ShowWelcome(false));quick.Name="StudioQuickStart";
-        quick.ToolTip=L("Открыть короткий гид по DeskLayers","Open the DeskLayers quick guide");quick.VerticalAlignment=VerticalAlignment.Center;
+        quick.ToolTip=L("Открыть короткий гид по Slot","Open the Slot quick guide");quick.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(quick,Dock.Right);header.Children.Add(quick);
         section=StudioTitle(SectionName("Библиотека"),31);header.Children.Add(section);
-        var tagline=Label(L("Добавляйте виджеты на рабочий стол и настраивайте их прямо здесь.","Add widgets to your desktop and customize them here."),14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
+        var tagline=Label(L("Виджеты для рабочего стола","Desktop widgets"),14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
         var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
         foreach(var mode in new[]{"Все","Системные","Мои",DesktopFilter}){

@@ -105,7 +105,7 @@ public partial class Desk {
     }
     async Task<LyricsRecord[]> LyricsResponse(string url,bool multiple){
         using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
-            request.Headers.UserAgent.ParseAdd("DeskLayers/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
+            request.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
             using(var reply=await http.SendAsync(request)){
                 if((int)reply.StatusCode==429){
                     var delay=reply.Headers.RetryAfter;DateTime until=DateTime.UtcNow.AddMinutes(2);
@@ -166,7 +166,7 @@ public partial class Desk {
             }catch(Exception){note.Text=L("Не удалось прочитать файл .lrc.","Could not read the .lrc file.");}
         });import.IsEnabled=!String.IsNullOrEmpty(edit.Key);panel.Children.Add(import);
         var remove=StudioButton(L("Отвязать файл","Unlink file"),()=>{edit.Path="";note.Text=L("Файл отвязан. Нажмите «Сохранить».","File unlinked. Click Save.");});remove.IsEnabled=import.IsEnabled;panel.Children.Add(remove);
-        var privacy=Label(L("При поиске в LRCLIB передаются название, исполнитель, альбом и длительность. Автопоиск срабатывает на новом треке.","DeskLayers sends the title, artist, album and duration to LRCLIB. If enabled, it searches each time the track changes."),11,StudioMuted);privacy.TextWrapping=TextWrapping.Wrap;panel.Children.Add(privacy);
+        var privacy=Label(L("При поиске в LRCLIB передаются название, исполнитель, альбом и длительность. Автопоиск срабатывает на новом треке.","Slot sends the title, artist, album and duration to LRCLIB. If enabled, it searches each time the track changes."),11,StudioMuted);privacy.TextWrapping=TextWrapping.Wrap;panel.Children.Add(privacy);
         Button searchLyrics=null;
         searchLyrics=StudioButton(L("Найти в LRCLIB","Find in LRCLIB"),async ()=>{
             if(findingLyrics)return;if(DateTime.UtcNow<lyricsRateUntil){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}
@@ -175,7 +175,7 @@ public partial class Desk {
             try{
                 string url=LyricsServiceUrl(status,performer,studioTrackAlbum,(int)Math.Round(duration.TotalSeconds));
                 using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
-                    request.Headers.UserAgent.ParseAdd("DeskLayers/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
+                    request.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
                     using(var reply=await http.SendAsync(request)){
                         if((int)reply.StatusCode==404){note.Text=L("Точных таймкодов для трека нет.","No matching timed lyrics for this track.");return;}
                         if((int)reply.StatusCode==429){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}

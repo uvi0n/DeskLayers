@@ -44,7 +44,7 @@ public partial class Desk {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OwnPath,flags){UseShellExecute=false});
             Quit();
         }catch(System.ComponentModel.Win32Exception){
-            System.Windows.MessageBox.Show(this,L("Не удалось перезапустить DeskLayers. Закройте его через трей и откройте снова.","Could not restart DeskLayers. Quit from the tray and open it again."),"DeskLayers");
+            System.Windows.MessageBox.Show(this,L("Не удалось перезапустить Slot. Закройте его через трей и откройте снова.","Could not restart Slot. Quit from the tray and open it again."),BrandName);
         }
     }
     static bool WaitForLanguageRestart(string[] args){

@@ -58,7 +58,7 @@ public partial class Desk {
             language.SelectedIndex=0;StudioTestClick(settings,"Save");
             var roundTrip=json.Deserialize<Profile>(json.Serialize(d.p));
             CheckStudio(roundTrip.UiLanguage=="ru"&&d.p.Titles[userNote]=="Личная заметка"&&d.p.Layout["clock"].Material=="Сплошной цвет","Language change persists without changing content");
-            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Restart DeskLayers")&&b.Visibility==Visibility.Visible),"Explicit restart action available after saving");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Restart Slot")&&b.Visibility==Visibility.Visible),"Explicit restart action available after saving");
             log.Add("PASS English library, search, widget inspector, lyrics, layouts, builder, note tools, welcome, and language persistence.");
         }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}
         File.WriteAllLines(path,log);
@@ -76,6 +76,8 @@ public partial class Desk {
             };
             Action measure=()=>{d.stage.Measure(new Size(1100,740));d.stage.Arrange(new Rect(0,0,1100,740));d.stage.UpdateLayout();};
             measure();
+            CheckStudio(d.Title=="Slot"&&System.Diagnostics.FileVersionInfo.GetVersionInfo(OwnPath).ProductName=="Slot","Slot product name in the UI and executable metadata");
+            CheckStudio(Sample("Mark").PixelWidth==128,"Updated embedded Slot mark");
             CheckStudio(d.tiles["music"].Width==344&&d.tiles["clock"].Width==218&&d.tiles["textnote"].Height==215,"Per-widget starting sizes");
             d.p.Layout["note-fixture"]=new Placement{Width=401,Height=291};
             d.p.Titles["note-fixture"]="User size fixture";d.CreateTile("note-fixture",d.p.Layout["note-fixture"]);
@@ -271,7 +273,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.7","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.8","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -293,7 +295,7 @@ public partial class Desk {
             var motion=StudioTestChildren(settings).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
             motion.IsChecked=false;StudioTestClick(settings,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.stage.Children.Count==2,"Settings saves without closing");
             StudioTestClick(settings,"Дополнительно");
-            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий DeskLayers на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать DeskLayers.exe вручную")),"GitHub and manual download buttons");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную")),"GitHub and manual download buttons");
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");

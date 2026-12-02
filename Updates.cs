@@ -7,8 +7,11 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("0.10.7.0")]
-[assembly: AssemblyFileVersion("0.10.7.0")]
+[assembly: AssemblyTitle("Slot")]
+[assembly: AssemblyProduct("Slot")]
+[assembly: AssemblyDescription("Desktop widgets for Windows")]
+[assembly: AssemblyVersion("0.10.8.0")]
+[assembly: AssemblyFileVersion("0.10.8.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";
@@ -54,7 +57,7 @@ public partial class Desk {
             string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{File.Copy(OwnPath,temp);File.Replace(temp,target,null);}finally{if(File.Exists(temp))File.Delete(temp);}
             Process.Start(target,args[3]=="background"?"--background":"");
-        }catch(Exception e){System.Windows.MessageBox.Show("Не удалось установить обновление: "+e.Message,"DeskLayers");}
+        }catch(Exception e){System.Windows.MessageBox.Show(L("Не удалось установить обновление: ","Could not install the update: ")+e.Message,BrandName);}
         return true;
     }
 }

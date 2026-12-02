@@ -19,13 +19,13 @@ public partial class Desk {
     }
     void ShowWelcome(bool first){
         if(editor!=null)return;
-        var token=new Window{Title=L("Быстрый старт DeskLayers","DeskLayers Quick Start")};editor=token;
+        var token=new Window{Title=L("Быстрый старт Slot","Slot Quick Start")};editor=token;
         var panel=new DockPanel{Margin=new Thickness(22,16,22,17)};
         var head=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
         var close=StudioButton("×",token.Close);close.VerticalAlignment=VerticalAlignment.Top;close.ToolTip=L("Закрыть гайд","Close guide");
         AutomationProperties.SetName(close,L("Закрыть гайд","Close guide"));DockPanel.SetDock(close,Dock.Right);head.Children.Add(close);
         var brand=new DockPanel();var image=new Image{Source=Sample("Mark"),Width=35,Height=35,Margin=new Thickness(0,0,10,0)};DockPanel.SetDock(image,Dock.Left);brand.Children.Add(image);
-        var mark=StudioTitle(L("DeskLayers   /   Быстрый старт","DeskLayers   /   Quick Start"),15);mark.VerticalAlignment=VerticalAlignment.Center;brand.Children.Add(mark);head.Children.Add(brand);
+        var mark=StudioTitle(BrandName+"   /   "+L("Быстрый старт","Quick Start"),15);mark.VerticalAlignment=VerticalAlignment.Center;brand.Children.Add(mark);head.Children.Add(brand);
         var bottom=new WrapPanel{Margin=new Thickness(0,8,0,0),HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(bottom,Dock.Bottom);panel.Children.Add(bottom);
         if(first)bottom.Children.Add(StudioButton(L("Добавить часы и заметку","Add Clock and Note"),()=>{
             token.Close();foreach(string id in new[]{"clock","textnote"})if(!p.Layout[id].Visible)Toggle(id);ShowStudioLibrary();
