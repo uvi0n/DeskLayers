@@ -71,7 +71,11 @@ public partial class Desk {
         readonly StackPanel upcoming=new StackPanel();
         readonly TextBlock[] following=new TextBlock[LyricMaxLines-1];
         int visibleLines=2;
-        double fadeMs=225;
+        double fadeMs=225,preferredSize=13,fitWidth,fitHeight;
+        bool fitAll=true;
+        string[] wanted=new string[0];
+        readonly TextBlock measureLyric=new TextBlock{TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.None,
+            LineStackingStrategy=LineStackingStrategy.BlockLineHeight};
         readonly TranslateTransform rise=new TranslateTransform(),upcomingRise=new TranslateTransform();
         readonly RectangleGeometry clip=new RectangleGeometry(),completedClip=new RectangleGeometry();
         double filled;
@@ -93,7 +97,7 @@ public partial class Desk {
             highlight.SizeChanged+=(s,e)=>UpdateClip();
             upcoming.Name="UpcomingLyricLines";upcoming.RenderTransform=upcomingRise;Children.Add(upcoming);
             for(int i=0;i<following.Length;i++){
-                var text=Label("",11,StudioMuted);text.TextWrapping=TextWrapping.Wrap;text.Visibility=Visibility.Collapsed;
+                var text=Label("",11,StudioMuted);text.TextWrapping=TextWrapping.Wrap;text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;text.Visibility=Visibility.Collapsed;
                 following[i]=text;upcoming.Children.Add(text);
             }
         }
@@ -105,26 +109,86 @@ public partial class Desk {
             var secondary=WidgetBrush(pos,"lyrics-next",accent);
             current.Foreground=karaoke?secondary:active;highlight.Foreground=active;
             visibleLines=VisibleLyricLines(pos);fadeMs=LyricMotionLength(pos);
-            double size=LyricTextSize(pos);
-            current.FontSize=highlight.FontSize=departing.FontSize=size;
-            current.LineHeight=highlight.LineHeight=departing.LineHeight=size*1.35;departing.Foreground=active;
-            foreach(var text in following){
-                text.FontSize=Math.Max(9,size*.84);text.TextTrimming=TextTrimming.None;text.Foreground=secondary;
-            }
+            preferredSize=LyricTextSize(pos);fitAll=pos.Look==null||pos.Look.LyricKeepAll;
+            departing.Foreground=active;
+            foreach(var text in following){text.TextTrimming=TextTrimming.None;text.Foreground=secondary;}
             upcoming.Opacity=WidgetColor(pos,"lyrics-next")==null?.72:1;
             current.TextWrapping=TextWrapping.Wrap;
             highlight.Visibility=ShowIf(karaoke);
             if(karaoke)highlight.Text=current.Text;
+            ApplyLineFit();
+        }
+        static double LineDemand(TextBlock probe,TextBlock style,string text,double size,double width){
+            if(String.IsNullOrWhiteSpace(text))return 0;
+            probe.FontFamily=style.FontFamily;probe.FontStyle=style.FontStyle;probe.FontWeight=style.FontWeight;probe.FontStretch=style.FontStretch;
+            probe.Language=style.Language;probe.FlowDirection=style.FlowDirection;
+            probe.FontSize=size;probe.LineHeight=size*1.35;probe.Text=text;
+            probe.Measure(new Size(Math.Max(1,width-style.Margin.Left-style.Margin.Right),Double.PositiveInfinity));
+            return probe.DesiredSize.Height+style.Margin.Top+style.Margin.Bottom;
+        }
+        int CountFitting(double size,int requested,double height){
+            double used=0;
+            for(int index=0;index<requested;index++){
+                bool main=index==0;var style=main?current:following[index-1];
+                var text=main?current.Text:wanted[index-1];
+                used+=LineDemand(measureLyric,style,text,main?size:size*.84,fitWidth);
+                if(used>height)return index;
+            }
+            return requested;
+        }
+        public void FitWithin(double width,double height){
+            if(width<=0||height<=0)return;
+            if(Math.Abs(width-fitWidth)<.2&&Math.Abs(height-fitHeight)<.2)return;
+            fitWidth=width;fitHeight=height;ApplyLineFit();
+        }
+        void ApplyLineFit(){
+            int requested=String.IsNullOrWhiteSpace(current.Text)?0:Math.Min(visibleLines,wanted.Length+1);
+            double size=preferredSize;
+            int count=requested;
+            if(fitWidth>0&&fitHeight>0&&requested>0){
+                // The ruler and top margin occupy 15 DIPs before the first row.
+                double height=Math.Max(0,fitHeight-16);
+                count=CountFitting(size,requested,height);
+                if(fitAll&&count<requested){
+                    double low=.55,high=size;
+                    if(CountFitting(low,requested,height)>=requested){
+                        for(int i=0;i<10;i++){
+                            double middle=(low+high)*.5;
+                            if(CountFitting(middle,requested,height)>=requested)low=middle;else high=middle;
+                        }
+                        size=low;count=requested;
+                    }else{size=low;count=CountFitting(size,requested,height);}
+                }
+            }
+            current.FontSize=highlight.FontSize=departing.FontSize=size;
+            current.LineHeight=highlight.LineHeight=departing.LineHeight=size*1.35;
+            row.Visibility=ShowIf(count>0);
+            for(int i=0;i<following.Length;i++){
+                var text=following[i];double smaller=size*.84;text.FontSize=smaller;text.LineHeight=smaller*1.35;
+                bool selected=i<count-1;text.Text=selected?wanted[i]:"";text.Visibility=ShowIf(selected);
+            }
+        }
+        public bool FitTeaser(TextBlock teaser,Placement pos,double width,double height){
+            double size=LyricTextSize(pos),budget=Math.Max(0,height-5);
+            if(width>0&&height>0&&LineDemand(measureLyric,teaser,teaser.Text,size,width)>budget){
+                if(pos.Look!=null&&!pos.Look.LyricKeepAll)return false;
+                double low=.55,high=size;
+                if(LineDemand(measureLyric,teaser,teaser.Text,low,width)>budget)return false;
+                for(int i=0;i<10;i++){
+                    double middle=(low+high)*.5;
+                    if(LineDemand(measureLyric,teaser,teaser.Text,middle,width)<=budget)low=middle;else high=middle;
+                }
+                size=low;
+            }
+            teaser.FontSize=size;teaser.LineHeight=size*1.35;
+            return true;
         }
         public void SetLines(string first,string[] next,bool motion,bool sequential=false,double untilNextMs=Double.PositiveInfinity){
             string oldText=current.Text;
             double distance=Math.Max(current.LineHeight,row.ActualHeight);
             StopTransition();
             current.Text=first;highlight.Text=mode=="karaoke"?first:"";
-            int count=Math.Min(visibleLines-1,next.Length);
-            for(int i=0;i<following.Length;i++){
-                var text=following[i];text.Text=i<count?next[i]:"";text.Visibility=ShowIf(i<count);
-            }
+            wanted=next;ApplyLineFit();
             if(mode=="classic"||!motion||String.IsNullOrWhiteSpace(first))return;
             if(sequential&&!String.IsNullOrWhiteSpace(oldText))AnimateAdvance(oldText,distance,untilNextMs);
             else AnimateFade();
@@ -289,16 +353,22 @@ public partial class Desk {
         lyricRegion=new DockPanel{Name="SongLyricsRegion",Visibility=Visibility.Collapsed};
         lyricViewport=new Grid{Name="SongLyricsViewport",ClipToBounds=true};
         studioLyricsPanel=new LyricView{Visibility=Visibility.Collapsed};
-        syncedLyricScroll=new ScrollViewer{Name="SyncedLyricsScroll",Content=studioLyricsPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+        syncedLyricScroll=new ScrollViewer{Name="SyncedLyricsScroll",Content=studioLyricsPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Visibility=Visibility.Collapsed};
         lyricViewport.Children.Add(syncedLyricScroll);
         plainLyricText=Label("",13,Brushes.White);plainLyricText.TextWrapping=TextWrapping.Wrap;plainLyricText.TextTrimming=TextTrimming.None;
-        plainLyricPane=new ScrollViewer{Content=plainLyricText,Margin=new Thickness(0,7,0,0),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Visibility=Visibility.Collapsed};
+        plainLyricPane=new ScrollViewer{Content=plainLyricText,Margin=new Thickness(0,7,0,0),VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Visibility=Visibility.Collapsed};
         lyricViewport.Children.Add(plainLyricPane);
         lyricTeaser=Label("",13,Brushes.White);lyricTeaser.Name="PendingLyricLine";lyricTeaser.Opacity=.5;
         lyricTeaser.VerticalAlignment=VerticalAlignment.Bottom;lyricTeaser.Margin=new Thickness(0,0,0,4);
-        lyricTeaser.TextWrapping=TextWrapping.Wrap;lyricTeaser.TextTrimming=TextTrimming.None;lyricTeaser.Visibility=Visibility.Collapsed;
+        lyricTeaser.TextWrapping=TextWrapping.Wrap;lyricTeaser.TextTrimming=TextTrimming.None;lyricTeaser.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;lyricTeaser.Visibility=Visibility.Collapsed;
         lyricViewport.Children.Add(lyricTeaser);
+        lyricViewport.SizeChanged+=(sender,args)=>{
+            studioLyricsPanel.FitWithin(args.NewSize.Width,args.NewSize.Height);
+            if(lyricTeaser.Visibility!=Visibility.Collapsed){
+                var pos=p.Layout["music"];lyricTeaser.Visibility=studioLyricsPanel.FitTeaser(lyricTeaser,pos,args.NewSize.Width,args.NewSize.Height)?Visibility.Visible:Visibility.Hidden;
+            }
+        };
         lyricSizer=new System.Windows.Controls.Primitives.Thumb{Name="SongLyricsResizeGrip",Width=42,Height=11,HorizontalAlignment=HorizontalAlignment.Center,
             Cursor=System.Windows.Input.Cursors.SizeNS,ToolTip=L("Потяни, чтобы изменить высоту только текста песни","Drag to resize only the lyrics")};
         lyricSizer.Template=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Thumb'><Grid Background='Transparent'><Border Name='grip' Width='26' Height='3' CornerRadius='2' Background='#8CA7B7' Opacity='.45' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='grip' Property='Opacity' Value='.9'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
@@ -329,6 +399,7 @@ public partial class Desk {
         plainLyricText.FontSize=lyricTeaser.FontSize=size;
         lyricTeaser.Foreground=WidgetBrush(pos,"lyrics-next",ThemeWidgetAccent(pos));
         lyricSizer.Visibility=ShowIf(!pos.Locked);
+        studioLyricsPanel.FitWithin(lyricViewport.ActualWidth,lyricViewport.Height);
     }
     void UpdateLyricRegion(){
         if(lyricRegion!=null){
@@ -338,14 +409,19 @@ public partial class Desk {
             lyricRegion.Visibility=showing?Visibility.Visible:holdLyricFootprint?Visibility.Hidden:Visibility.Collapsed;
         }
     }
-    FrameworkElement LyricPreview(Placement draft,Brush ink,Brush accent){
+    FrameworkElement LyricPreview(Placement draft,Brush ink,Brush accent,bool fitPreview=false){
         var view=new LyricView{ClipToBounds=true};
         view.SetLook(draft,ink,accent);
         var sample=new[]{L("Следующая строка текста","Here comes the next lyric line"),L("Мелодия ведёт дальше","The melody keeps moving"),
             L("Строки сменяются в такт","The lines follow the music"),L("Всё звучит своим чередом","Everything falls into place"),
             L("И ещё одна строчка","And one more line"),L("Перед новым куплетом","Before the next verse"),L("Последняя строка примера","The final preview line")};
         view.SetLines(L("Эта строка звучит сейчас","This is the line playing now"),sample,false);
-        double height=LyricRegionHeight(draft);if(height>0)view.Height=Math.Max(36,height);
+        double height=LyricRegionHeight(draft);
+        if(fitPreview){
+            double viewport=height>0?Math.Max(36,height):Math.Max(33,LyricTextSize(draft)*1.43*VisibleLyricLines(draft)+13);
+            view.Height=viewport;view.FitWithin(255,viewport);
+            view.SizeChanged+=(sender,args)=>view.FitWithin(args.NewSize.Width,viewport);
+        }else if(height>0)view.Height=Math.Max(36,height);
         if(LyricStyle(draft)!="classic"&&p.StudioMotion&&SystemParameters.ClientAreaAnimation){
             RoutedEventHandler animate=null;
             animate=(sender,args)=>{view.Loaded-=animate;view.AnimateFade();};
@@ -417,7 +493,11 @@ public partial class Desk {
         }
         displayLyricEnd=false;
         if(seconds<trackLyrics[index].Seconds){
-            lyricTeaser.Text=trackLyrics[index].Text;lyricTeaser.Visibility=Visibility.Visible;
+            if(lyricTeaser.Text!=trackLyrics[index].Text||lyricTeaser.Visibility==Visibility.Collapsed){
+                lyricTeaser.Text=trackLyrics[index].Text;holdLyricFootprint=true;
+                var pos=p.Layout["music"];
+                lyricTeaser.Visibility=studioLyricsPanel.FitTeaser(lyricTeaser,pos,lyricViewport.ActualWidth,lyricViewport.Height)?Visibility.Visible:Visibility.Hidden;
+            }
             studioLyricsPanel.Visibility=plainLyricPane.Visibility=Visibility.Collapsed;
             displayLyricsIndex=-2;displayLyricIntro=false;UpdateLyricRegion();return;
         }
@@ -494,6 +574,20 @@ public partial class Desk {
         CheckStudio(wrappedText.Text==longLine&&wrappedText.TextWrapping==TextWrapping.Wrap&&wrappedText.ActualHeight>wrappedText.LineHeight*2&&
             ((RectangleGeometry)wrappedMask.Children[1]).Rect.Height>0,"Long karaoke lines wrap and keep the full text");
         CheckStudio(ReadTimedLyrics("[00:02]"+longLine).Single().Text==longLine,"Parser does not trim long lyric lines at 220 characters");
+        var fitDraft=draft.Draft();fitDraft.Look.LyricLines=4;fitDraft.Look.LyricFontSize=30;fitDraft.Look.LyricKeepAll=true;
+        var fitted=new LyricView();fitted.SetLook(fitDraft,Brushes.White,Brushes.Gray);
+        fitted.SetLines("A whole lyric",new[]{"Second", "Third", "Fourth"},false);fitted.FitWithin(142,78);
+        var fitActive=fitted.Children.OfType<Grid>().Single();
+        var fitRows=fitted.Children.OfType<StackPanel>().Single();
+        var fitFirst=fitActive.Children.OfType<TextBlock>().First();
+        CheckStudio(fitFirst.FontSize<30&&fitActive.Visibility==Visibility.Visible&&fitRows.Children.OfType<TextBlock>().Count(row=>row.Visibility==Visibility.Visible)==3,
+            "Fit mode keeps all four complete rows with smaller type");
+        fitDraft.Look.LyricKeepAll=false;fitted.SetLook(fitDraft,Brushes.White,Brushes.Gray);
+        CheckStudio(fitFirst.FontSize==30&&fitRows.Children.OfType<TextBlock>().Count(row=>row.Visibility==Visibility.Visible)<3,
+            "Fixed-size mode omits whole rows that do not fit and keeps requested type size");
+        fitted.FitWithin(90,36);CheckStudio(fitActive.Visibility==Visibility.Collapsed,"A first row that cannot fit is hidden whole");
+        CheckStudio(syncedLyricScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Disabled&&plainLyricPane.VerticalScrollBarVisibility==ScrollBarVisibility.Hidden,
+            "Neither lyrics mode shows a scrollbar");
         var priorLines=trackLyrics;var priorReadable=currentReadableLyrics;
         trackLyrics=ReadTimedLyrics("[00:03]Fixture line\n[00:04]Next test");currentReadableLyrics=ReadableLyrics(trackLyrics,null);
         PaintLoadedLyrics(false,0);
@@ -728,6 +822,13 @@ public partial class Desk {
     }
     void AddLyricsStyleSettings(StackPanel box,Placement draft,Action redraw){
         AddLyricRange(box,"LyricLineCount",L("Строк на экране","Lines visible"),1,LyricMaxLines,1,VisibleLyricLines(draft),x=>draft.Look.LyricLines=(int)x,x=>x.ToString("0"),redraw);
+        var fit=Option(box,L("Всегда показывать выбранное число строк","Always show the selected number of lines"),draft.Look.LyricKeepAll);
+        fit.Name="LyricKeepAll";
+        var fitHint=Label(L("Включено: шрифт уменьшается по месту. Выключено: не влезшие строки скрываются целиком.",
+            "On: the font shrinks to fit. Off: rows that do not fit are hidden whole."),11,StudioMuted);
+        fitHint.TextWrapping=TextWrapping.Wrap;box.Children.Add(fitHint);
+        fit.Checked+=(sender,args)=>{draft.Look.LyricKeepAll=true;redraw();};
+        fit.Unchecked+=(sender,args)=>{draft.Look.LyricKeepAll=false;redraw();};
         AddLyricRange(box,"LyricFontSize",L("Размер шрифта","Font size"),10,42,1,LyricTextSize(draft),x=>draft.Look.LyricFontSize=x,x=>x.ToString("0"),redraw);
         AddLyricRange(box,"LyricBlockHeight",L("Высота блока","Lyrics block height"),0,420,10,LyricRegionHeight(draft),x=>draft.Look.LyricHeight=x,
             x=>x==0?L("Авто","Auto"):Math.Max(36,x).ToString("0"),redraw);

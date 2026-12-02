@@ -30,6 +30,46 @@ public partial class Desk {
         }
         return false;
     }
+    static Point LimitTilePosition(Rect screen,Size size,Point proposed){
+        // Keep a small handle visible on all four sides, including above the desktop.
+        double xGrip=Math.Min(36,Math.Min(size.Width,screen.Width)),yGrip=Math.Min(36,Math.Min(size.Height,screen.Height));
+        double left=Double.IsNaN(proposed.X)?screen.Left:proposed.X;
+        double top=Double.IsNaN(proposed.Y)?screen.Top:proposed.Y;
+        return new Point(Bound(left,screen.Left+xGrip-size.Width,screen.Right-xGrip),
+            Bound(top,screen.Top+yGrip-size.Height,screen.Bottom-yGrip));
+    }
+    void MoveWidget(Window window,Border surface,Placement placement){
+        Point pointer=new Point(),position=new Point();Matrix toDips=Matrix.Identity;
+        bool moved=false;
+        surface.MouseLeftButtonDown+=(sender,args)=>{
+            if(placement.Locked||window.IsMouseCaptured||InteractiveResizeTarget(args.OriginalSource as DependencyObject))return;
+            var presentation=PresentationSource.FromVisual(window);
+            if(presentation==null||presentation.CompositionTarget==null)return;
+            pointer=window.PointToScreen(args.GetPosition(window));position=new Point(window.Left,window.Top);
+            toDips=presentation.CompositionTarget.TransformFromDevice;moved=false;
+            if(surface.CaptureMouse()){window.Cursor=Cursors.SizeAll;args.Handled=true;}
+        };
+        surface.MouseMove+=(sender,args)=>{
+            if(!surface.IsMouseCaptured)return;
+            if(args.LeftButton!=MouseButtonState.Pressed||placement.Locked){surface.ReleaseMouseCapture();return;}
+            var difference=toDips.Transform(window.PointToScreen(args.GetPosition(window))-pointer);
+            if(!moved&&Math.Abs(difference.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(difference.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            moved=true;
+            var next=LimitTilePosition(RealLayoutBounds(),new Size(Math.Max(1,window.ActualWidth),Math.Max(1,window.ActualHeight)),position+difference);
+            if(window.Left!=next.X)window.Left=next.X;
+            if(window.Top!=next.Y)window.Top=next.Y;
+            window.Cursor=Cursors.SizeAll;args.Handled=true;
+        };
+        surface.MouseLeftButtonUp+=(sender,args)=>{
+            if(surface.IsMouseCaptured){surface.ReleaseMouseCapture();args.Handled=true;}
+        };
+        surface.LostMouseCapture+=(sender,args)=>{
+            if(!ReferenceEquals(args.OriginalSource,surface))return;
+            window.Cursor=null;
+            if(moved){moved=false;placement.X=window.Left;placement.Y=window.Top;Save();}
+        };
+        surface.Unloaded+=(sender,args)=>{if(surface.IsMouseCaptured)surface.ReleaseMouseCapture();};
+    }
     void ResizeEdges(Window w,Border shell,Placement pos){
         int x=0,y=0;Point start=new Point();double width=0,height=0,left=0,top=0;
         Action<Point> edges=delegate(Point pt){

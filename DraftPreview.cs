@@ -22,7 +22,7 @@ public partial class Desk {
                 MusicTimelinePreview(draft,timelineInk),
                 draft.Controls?TransportPreview(TransportStyle(draft),transportInk,draft):null,
                 draft.Volume?SpotifyVolumePreview(transportInk,draft):null,
-                draft.StudioLyrics?LyricPreview(draft,ink,accent):null);
+                draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null);
         }else if(IsMedia(id))body.Children.Add(MediaSurface(id,300,draft));
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)));

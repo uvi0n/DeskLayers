@@ -400,27 +400,35 @@ public partial class Desk {
         pinned.Children.Add(background);foreach(var label in box.Children.OfType<TextBlock>())label.Foreground=StudioMuted;
         box.Margin=new Thickness(0,0,0,8);
         var scroll=new ScrollViewer{Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        var panels=box.Children.OfType<StackPanel>().Where(panel=>new[]{"widget-typography","music-controls","music-lyrics","music-effects"}.Contains(panel.Tag as string)).ToDictionary(panel=>(string)panel.Tag);
-        if(panels.Count>0){
-            foreach(var panel in panels.Values)box.Children.Remove(panel);
-            var tabs=new WrapPanel{Margin=new Thickness(0,0,0,10)};
-            var tabBody=new ContentControl();var sections=new[]{
-                new{Caption=L("Оформление","Appearance"),Panel=box},
-                new{Caption=L("Текст","Text"),Panel=panels["widget-typography"]},
-                new{Caption=L("Кнопки","Controls"),Panel=panels["music-controls"]},
-                new{Caption=L("Текст песни","Lyrics"),Panel=panels["music-lyrics"]},
-                new{Caption=L("Подсветка","Lighting"),Panel=panels["music-effects"]}
-            };
-            Action<StackPanel> select=panel=>{
-                tabBody.Content=panel;scroll.ScrollToTop();
-                foreach(Button choice in tabs.Children)choice.Background=ReferenceEquals(choice.Tag,panel)?StudioSelected:StudioPanel;
-            };
-            foreach(var tab in sections){
-                var panel=tab.Panel;var choice=StudioButton(tab.Caption,()=>select(panel));
-                choice.Tag=panel;choice.Padding=new Thickness(10,5,10,5);tabs.Children.Add(choice);
+        var captions=new[]{
+            new{Key="widget-typography",Caption=id=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
+            new{Key="widget-elements",Caption=IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
+            new{Key="music-controls",Caption=L("Кнопки","Controls")},
+            new{Key="music-lyrics",Caption=L("Текст песни","Lyrics")},
+            new{Key="music-effects",Caption=L("Подсветка","Lighting")}
+        };
+        var panels=box.Children.OfType<StackPanel>().Where(panel=>captions.Any(tab=>Equals(tab.Key,panel.Tag))).ToDictionary(panel=>(string)panel.Tag);
+        foreach(var panel in panels.Values){box.Children.Remove(panel);panel.Margin=new Thickness(0,0,0,8);}
+        var tabs=new WrapPanel{Name="WidgetInspectorTabs",Margin=new Thickness(0,0,0,10)};
+        var tabBody=new ContentControl{Name="WidgetInspectorActiveTab"};
+        Action<StackPanel> select=panel=>{
+            if(!ReferenceEquals(tabBody.Content,panel)){tabBody.Content=panel;scroll.ScrollToTop();}
+            foreach(Button choice in tabs.Children){
+                bool active=ReferenceEquals(choice.Tag,panel);
+                choice.Background=active?StudioSelected:StudioPanel;choice.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(choice,active?L("Открыто","Selected"):"");
             }
-            pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);select(box);
-        }else scrollBody.Children.Add(box);
+        };
+        Action<string,StackPanel> add=(caption,panel)=>{
+            var choice=StudioButton(caption,()=>select(panel));
+            choice.Tag=panel;choice.Padding=new Thickness(10,5,10,5);tabs.Children.Add(choice);
+        };
+        add(L("Оформление","Appearance"),box);
+        foreach(var tab in captions){
+            StackPanel panel;
+            if(panels.TryGetValue(tab.Key,out panel)&&panel.Children.Count>0)add(tab.Caption,panel);
+        }
+        pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);select(box);
         sheet.Children.Add(scroll);
         var shade=new Grid{Background=ColorBrush("#6D10151C")};var surface=StudioCard(sheet,0);surface.HorizontalAlignment=HorizontalAlignment.Right;surface.Margin=new Thickness(8,10,10,10);
         Action resize=()=>{surface.Width=Math.Max(320,Math.Min(620,stage.ActualWidth*.50));background.Height=Math.Max(82,Math.Min(182,stage.ActualHeight*.24));};

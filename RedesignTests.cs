@@ -40,7 +40,8 @@ public partial class Desk {
             var userNote=d.CreateExtra(true,"Личная заметка");CheckStudio(d.DisplayName(userNote)=="Личная заметка","User note names are not translated");
             var clock=d.p.Layout["clock"];clock.Material="Тема";d.EditWidget("clock");var drawer=d.stage.Children[1];
             StudioTestClick(drawer,"Solid color");StudioTestClick(drawer,"Save");
-            CheckStudio(clock.Material=="Сплошной цвет"&&StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Font and colors")),"Localized controls preserve canonical data");
+            StudioTestClick(drawer,"Font and colors");
+            CheckStudio(clock.Material=="Сплошной цвет"&&StudioTestChildren(drawer).OfType<TextBox>().Any(field=>field.Name=="WidgetColorHex"),"Localized controls preserve canonical data");
             capture("en-inspector");StudioTestOutside((Grid)drawer);
             d.EditWidget("music");drawer=d.stage.Children[1];StudioTestClick(drawer,"Lyrics");
             CheckStudio(StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Lyrics")),"English music and lyrics");
@@ -167,19 +168,37 @@ public partial class Desk {
             var untouched=d.p.Layout["clock"];var draftLook=untouched.Draft();draftLook.Look.Parts["weekday"]=false;
             CheckStudio(WidgetPart(untouched,"weekday"),"Appearance edits do not mutate saved record");
             d.EditWidget("clock");measure();var appearance=d.stage.Children[1];
-            var elements=StudioTestChildren(appearance).OfType<Expander>().Single(item=>Equals(item.Header,"Элементы виджета"));elements.IsExpanded=true;
-            var part=StudioTestChildren(elements).OfType<CheckBox>().Single(item=>Equals(item.Content,"День недели"));part.IsChecked=false;
-            var styled=StudioTestChildren(appearance).OfType<Expander>().Single(item=>Equals(item.Header,"Шрифт и цвета"));styled.IsExpanded=true;
-            var fontSearch=StudioTestChildren(styled).OfType<TextBox>().Single(input=>input.Name=="WidgetFontSearch");
-            var fonts=StudioTestChildren(styled).OfType<ComboBox>().Single(combo=>combo.Name=="WidgetFontChoice");
+            StudioTestClick(appearance,"Элементы");
+            var part=StudioTestChildren(appearance).OfType<CheckBox>().Single(item=>Equals(item.Content,"День недели"));part.IsChecked=false;
+            StudioTestClick(appearance,"Шрифт и цвета");
+            var fontSearch=StudioTestChildren(appearance).OfType<TextBox>().Single(input=>input.Name=="WidgetFontSearch");
+            var fonts=StudioTestChildren(appearance).OfType<ComboBox>().Single(combo=>combo.Name=="WidgetFontChoice");
             fontSearch.Text="consol";CheckStudio(fonts.Items.Contains("Consolas")&&fonts.Items.Cast<string>().All(name=>name.IndexOf("consol",StringComparison.OrdinalIgnoreCase)>=0),"Search filters system fonts");
             fonts.SelectedItem="Consolas";fontSearch.Text="no-font-matches-this";
             CheckStudio(fonts.Items.Count==0&&d.clock.FontFamily.Source!="Consolas","No font result doesn't change the saved widget");
-            var hex=StudioTestChildren(styled).OfType<TextBox>().Single(input=>input.Name=="WidgetColorHex");hex.Text="#FAB014";
+            var hex=StudioTestChildren(appearance).OfType<TextBox>().Single(input=>input.Name=="WidgetColorHex");
+            var colorRole=StudioTestChildren(appearance).OfType<ComboBox>().Single(combo=>combo.Name=="WidgetColorRole");
+            colorRole.SelectedIndex=0;hex.Text="#FAB014";
+            foreach(var pair in new[]{new[]{"time","#2A5CEF"},new[]{"weekday","#A184FE"},new[]{"date","#FF872A"}}){
+                var button=StudioTestChildren(appearance).OfType<Button>().Single(item=>Equals(item.Tag,pair[0]));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));hex.Text=pair[1];
+            }
             measure();capture("11-clock-personal");
             var save=StudioTestChildren(appearance).OfType<Button>().First(item=>Equals(item.Content,"Сохранить")||Equals(item.Content,"Добавить на рабочий стол"));save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CheckStudio(!WidgetPart(untouched,"weekday")&&d.clockDay.Visibility==Visibility.Collapsed&&WidgetPart(untouched,"date")&&WidgetColor(untouched,"text")=="#FAB014"&&untouched.Look.Font=="Consolas","Clock toggles and palette persisted");
+            CheckStudio(((SolidColorBrush)d.clock.Foreground).Color==ColorBrush("#2A5CEF").Color&&
+                ((SolidColorBrush)d.date.Foreground).Color==ColorBrush("#FF872A").Color&&WidgetColor(untouched,"weekday")=="#A184FE","Clock quick color choices update separate date and digit colors");
             StudioTestOutside((Grid)appearance);
+            foreach(string widgetKey in ids.Where(widgetKey=>widgetKey!="music")){
+                d.EditWidget(widgetKey);var panel=(Grid)d.stage.Children[1];
+                var previewPane=StudioTestChildren(panel).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
+                StudioTestClick(panel,"Шрифт и цвета");
+                CheckStudio(StudioTestChildren(panel).OfType<TextBox>().Any(field=>field.Name=="WidgetColorHex")&&
+                    !StudioTestChildren(panel).OfType<ScrollViewer>().Any(scroll=>StudioTestChildren(scroll).Contains(previewPane)),widgetKey+" has accessible colors and a pinned preview");
+                StudioTestClick(panel,IsMedia(widgetKey)||d.IsBuilder(widgetKey)?"Содержимое":"Элементы");
+                CheckStudio(StudioTestChildren(panel).OfType<CheckBox>().Any(),widgetKey+" has an independent element panel");
+                StudioTestOutside(panel);
+            }
             CheckStudio(ClassifyWeather(0,true)==WeatherGlyphKind.Sun&&ClassifyWeather(0,false)==WeatherGlyphKind.Moon&&
                 ClassifyWeather(2,true)==WeatherGlyphKind.PartlyDay&&ClassifyWeather(3,true)==WeatherGlyphKind.Cloud&&
                 ClassifyWeather(63,true)==WeatherGlyphKind.Rain&&ClassifyWeather(85,false)==WeatherGlyphKind.Snow&&
@@ -195,6 +214,14 @@ public partial class Desk {
             CheckStudio(d.liveWeatherGlyph!=null&&StudioTestChildren(d.DraftPreview("weather",d.p.Layout["weather"].Draft(),true,true,true))
                 .OfType<Image>().Any(image=>image.Name=="WeatherConditionGlyph"),"Weather icons exist in live widget and preview");
             log.Add("PASS adaptive widget contents and weather condition icons");
+            var desktop=new Rect(-1920,-300,3840,1380);var widgetSize=new Size(220,100);
+            var upper=LimitTilePosition(desktop,widgetSize,new Point(20,-350));
+            var beyond=LimitTilePosition(desktop,widgetSize,new Point(-5000,-5000));
+            CheckStudio(upper.Y==-350&&beyond.Y==-364&&beyond.X==-2104&&LimitTilePosition(desktop,widgetSize,new Point(5000,5000))==new Point(1884,1044),
+                "Partially hidden top/left/right/bottom placements keep a visible grip");
+            const string tucked="note-tucked-fixture";var tuckedSize=new Placement{X=120,Y=SystemParameters.VirtualScreenTop-40,Width=306,Height=215};
+            d.p.Layout[tucked]=tuckedSize;d.p.Titles[tucked]="Tucked test note";d.CreateTile(tucked,tuckedSize);
+            CheckStudio(d.tiles[tucked].Top==SystemParameters.VirtualScreenTop-40,"Window restores a partially hidden top position after restart");
             CheckStudio(VisualParts("weather").Length==5&&VisualParts("calendar").Length==3&&VisualParts("sketchnote").Length==4&&VisualParts("media").Length==3,"Widget-specific elements exist");
             foreach(var key in ids){
                 var test=d.p.Layout[key].Draft();test.Material="Прозрачный";test.Look.Colors["text"]="#AB2414";test.Look.Font="Consolas";
@@ -316,11 +343,13 @@ public partial class Desk {
             StudioTestClick(musicDrawer,"Текст песни");
             CheckStudio(StudioTestChildren(musicDrawer).OfType<Expander>().Any(e=>Equals(e.Header,"Текст песни")),"Lyrics opens in its own tab");
             var lyricSliders=StudioTestChildren(musicDrawer).OfType<Slider>().ToDictionary(slider=>slider.Name);
+            var keepAll=StudioTestChildren(musicDrawer).OfType<CheckBox>().Single(option=>option.Name=="LyricKeepAll");
+            CheckStudio(keepAll.IsChecked==true,"Fit all selected lyric rows is the default");keepAll.IsChecked=false;
             lyricSliders["LyricLineCount"].Value=6;lyricSliders["LyricFontSize"].Value=21;
             lyricSliders["LyricBlockHeight"].Value=160;lyricSliders["LyricFadeDuration"].Value=450;
             StudioTestClick(musicDrawer,"Сохранить");
             var savedLyrics=json.Deserialize<Placement>(json.Serialize(music));
-            CheckStudio(VisibleLyricLines(savedLyrics)==6&&LyricTextSize(savedLyrics)==21&&LyricMotionLength(savedLyrics)==450&&LyricRegionHeight(savedLyrics)==160,
+            CheckStudio(VisibleLyricLines(savedLyrics)==6&&LyricTextSize(savedLyrics)==21&&LyricMotionLength(savedLyrics)==450&&LyricRegionHeight(savedLyrics)==160&&!savedLyrics.Look.LyricKeepAll,
                 "Lyrics sliders save line count, font, height and animation independently");
             var lyricAppearance=(LyricView)d.LyricPreview(savedLyrics,Brushes.White,Brushes.Gray);
             CheckStudio(lyricAppearance.Height==160&&lyricAppearance.Children.OfType<Grid>().Single().Children.OfType<TextBlock>().First().FontSize==21&&
@@ -383,7 +412,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.20","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.21","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
