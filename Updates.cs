@@ -10,8 +10,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("0.10.22.0")]
-[assembly: AssemblyFileVersion("0.10.22.0")]
+[assembly: AssemblyVersion("0.10.23.0")]
+[assembly: AssemblyFileVersion("0.10.23.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -33,23 +33,30 @@ public partial class Desk {
             var release=json.Deserialize<ReleaseInfo>(await http.GetStringAsync(repository+"main/update.json"));
             Version ver;
             if(!Version.TryParse(release.version,out ver) || ver<=Assembly.GetExecutingAssembly().GetName().Version || !p.AutoUpdate)return;
-            var bytes=await http.GetByteArrayAsync(repository+"v"+ver.ToString(3)+"/DeskLayers.exe");
+            var bytes=await http.GetByteArrayAsync(repository+"v"+ver.ToString(3)+"/Slot.exe");
             if(!p.AutoUpdate || !String.Equals(Hash(bytes),release.sha256,StringComparison.OrdinalIgnoreCase))return;
             string cache=Path.Combine(folder,"updates",ver.ToString());Directory.CreateDirectory(cache);
-            string staged=Path.Combine(cache,"DeskLayers.exe");File.WriteAllBytes(staged,bytes);
+            string staged=Path.Combine(cache,"Slot.exe");File.WriteAllBytes(staged,bytes);
             if(AssemblyName.GetAssemblyName(staged).Version!=ver || !p.AutoUpdate || quitting)return;
             string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" "+(IsVisible?"library":"background");
             Process.Start(new ProcessStartInfo(staged,arguments){UseShellExecute=false});Quit();
         }catch(Exception e){Trace.TraceWarning("Update: "+e.Message);}finally{checking=false;}
+    }
+    static bool IsSlotUpdateFile(string filename){
+        return String.Equals(filename,"Slot.exe",StringComparison.OrdinalIgnoreCase)||
+               String.Equals(filename,"DeskLayers.exe",StringComparison.OrdinalIgnoreCase);
+    }
+    static bool CanReplaceSlotAssembly(AssemblyName before,AssemblyName after){
+        return (before.Name=="DeskLayers"||before.Name=="Slot")&&after.Name=="Slot"&&before.Version<after.Version;
     }
     static bool InstallUpdate(string[] args){
         if(args.Length==0 || args[0]!="--install")return false;
         if(args.Length!=4)return true;
         try{
             string target=Path.GetFullPath(args[2]);
-            if(!String.Equals(Path.GetFileName(target),"DeskLayers.exe",StringComparison.OrdinalIgnoreCase))return true;
+            if(!IsSlotUpdateFile(Path.GetFileName(target)))return true;
             var old=AssemblyName.GetAssemblyName(target);
-            if(old.Name!=Assembly.GetExecutingAssembly().GetName().Name || old.Version>=Assembly.GetExecutingAssembly().GetName().Version)return true;
+            if(!CanReplaceSlotAssembly(old,Assembly.GetExecutingAssembly().GetName()))return true;
             int pid;if(!int.TryParse(args[1],out pid))return true;
             try{using(var process=Process.GetProcessById(pid)){
                 if(!String.Equals(process.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase) || !process.WaitForExit(30000))return true;

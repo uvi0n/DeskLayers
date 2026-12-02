@@ -405,7 +405,8 @@ public partial class Desk {
             new{Key="widget-elements",Caption=IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
             new{Key="music-controls",Caption=L("Кнопки","Controls")},
             new{Key="music-lyrics",Caption=L("Текст песни","Lyrics")},
-            new{Key="music-effects",Caption=L("Подсветка","Lighting")}
+            new{Key="music-effects",Caption=L("Подсветка","Lighting")},
+            new{Key="music-wave",Caption=L("Волны","Waves")}
         };
         var panels=box.Children.OfType<StackPanel>().Where(panel=>captions.Any(tab=>Equals(tab.Key,panel.Tag))).ToDictionary(panel=>(string)panel.Tag);
         foreach(var panel in panels.Values){box.Children.Remove(panel);panel.Margin=new Thickness(0,0,0,8);}

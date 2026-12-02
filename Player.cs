@@ -90,6 +90,7 @@ public partial class Desk {
             string[] captions={L("Обложка","Album art"),L("Название трека","Track title"),L("Исполнитель","Artist"),L("Название плеера","Player name"),L("Время и длительность","Elapsed time and duration"),L("Управление треком","Playback controls"),L("Громкость плеера","Player volume"),L("Полоса трека и перемотка","Progress bar and seeking")};
             var effectPanel=new StackPanel{Tag="music-effects"};
             var lyricsPanel=new StackPanel{Tag="music-lyrics"};
+            var wavePanel=new StackPanel{Tag="music-wave"};AddMusicVisualizerOptions(wavePanel,draft,()=>redraw());box.Children.Add(wavePanel);
             StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
             var detail=new StackPanel{Tag="music-controls"};
             AddTransportOptions(detail,draft,()=>redraw());
@@ -160,6 +161,7 @@ public partial class Desk {
         UpdateVolumePolling(sourceSession!=null&&!studioFocus&&pos.Visible&&pos.Volume);
         if(sourceSession==null){
             previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
+            RefreshMusicVisualizer(pos,null);
             progress.Stop();duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);
             playerName.Text="";PaintTime();PaintVolume(null);RefreshMusicScenery();return;
         }
@@ -180,7 +182,7 @@ public partial class Desk {
         bool needsProgress=playing&&(pos.Time||pos.TrackBar||pos.StudioLyrics)&&pos.Visible&&!studioFocus;
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
-        ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
+        RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
     }
     void PaintTime(){
         double seconds=CurrentMediaSeconds();

@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -388,6 +389,14 @@ public partial class Desk {
             d.CheckBufferedTrackHandoff();
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
+            d.CheckMusicWaves();
+            log.Add("PASS audio visualizer editor, five rendered styles, six slots, selected-app history and persistence");
+            CheckStudio(IsSlotUpdateFile("slot.exe")&&IsSlotUpdateFile("DeskLayers.exe")&&!IsSlotUpdateFile("unrelated.exe")&&
+                CanReplaceSlotAssembly(new AssemblyName("DeskLayers, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
+                CanReplaceSlotAssembly(new AssemblyName("Slot, Version=0.10.23.0"),new AssemblyName("Slot, Version=0.10.24.0"))&&
+                !CanReplaceSlotAssembly(new AssemblyName("Unrelated, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
+                !CanReplaceSlotAssembly(new AssemblyName("Slot, Version=0.10.23.0"),new AssemblyName("Slot, Version=0.10.23.0")),
+                "Legacy and new Slot binaries can update in-place without replacing unrelated or newer files");
             log.Add("PASS lyric parser, seeking, styles, two colors and karaoke preview");
             log.Add("PASS adaptive wallpaper, album light and brightness controls");
             log.Add("PASS inspector, blurred wallpaper glass and add widget");
@@ -429,7 +438,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.22","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.23","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

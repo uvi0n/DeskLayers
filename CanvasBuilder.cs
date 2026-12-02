@@ -129,8 +129,8 @@ public partial class Desk {
             string kind=value;Action<Point?> add=where=>{if(blocks.Count>=32)return;checkpoint();var b=new StudioBlock{Content=kind=="Текст"?L("Текст:Новый текст","Текст:New text"):kind,X=where.HasValue?where.Value.X:30+(blocks.Count/4)*75,Y=where.HasValue?where.Value.Y:22+(blocks.Count%4)*64,Width=kind=="Время"?180:145,Height=kind=="Время"?66:39,Size=kind=="Время"?43:20};NormalizeBlock(b);blocks.Add(b);selected=blocks.Count-1;refresh();};
             var button=StudioButton("＋ "+BlockKindCaption(kind),()=>add(null));leftPanel.Children.Add(button);
             Point origin=new Point();button.PreviewMouseLeftButtonDown+=(s,e)=>origin=e.GetPosition(button);
-            button.PreviewMouseMove+=(s,e)=>{var delta=e.GetPosition(button)-origin;if(e.LeftButton==MouseButtonState.Pressed&&delta.Length>8)DragDrop.DoDragDrop(button,new DataObject("DeskLayers.Block",kind),DragDropEffects.Copy);};
-            canvas.AllowDrop=true;canvas.Drop+=(s,e)=>{if(Equals(e.Data.GetData("DeskLayers.Block"),kind)){add(e.GetPosition(canvas));e.Handled=true;}};
+            button.PreviewMouseMove+=(s,e)=>{var delta=e.GetPosition(button)-origin;if(e.LeftButton==MouseButtonState.Pressed&&delta.Length>8)DragDrop.DoDragDrop(button,new DataObject("Slot.Block",kind),DragDropEffects.Copy);};
+            canvas.AllowDrop=true;canvas.Drop+=(s,e)=>{if(Equals(e.Data.GetData("Slot.Block"),kind)){add(e.GetPosition(canvas));e.Handled=true;}};
         }
         var snapOption=Option(leftPanel,L("Привязка к сетке","Snap to grid"),true);snapOption.Checked+=(s,e)=>snap=true;snapOption.Unchecked+=(s,e)=>snap=false;
         leftPanel.Children.Add(StudioTitle(L("Слои","Layers"),16));leftPanel.Children.Add(layerList);
