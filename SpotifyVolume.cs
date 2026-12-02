@@ -22,6 +22,8 @@ public partial class Desk {
         "<ControlTemplate.Triggers><Trigger Property='IsEnabled' Value='False'><Setter TargetName='rail' Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     Slider volumeSlider;
     Button volumeToggle;
+    System.Windows.Shapes.Path volumeSpeaker;
+    int? volumePaintedLevel;
     bool updatingVolume,draggingVolume;
     int lastAudibleVolume=55;
     string queuedVolumeSource,volumeReadSource;
@@ -29,6 +31,10 @@ public partial class Desk {
     readonly DispatcherTimer volumeCommit=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(125)};
     const string SpeakerOn="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,5 L13,7 13,9 11,11 M14,3 L16,6 16,10 14,13";
     const string SpeakerOff="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,6 L16,11 M16,6 L11,11";
+    static readonly Geometry SpeakerOnGeometry=VolumeGeometry(SpeakerOn),SpeakerOffGeometry=VolumeGeometry(SpeakerOff);
+    static Geometry VolumeGeometry(string data){
+        var geometry=Geometry.Parse(data);geometry.Freeze();return geometry;
+    }
     static double VolumeDelta(int current,double target){return (Bound(target,0,100)-Bound(current,0,100))/100;}
     static Slider VolumeControl(double value,Brush ink){
         var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=22,Width=CompactVolumeWidth,TickFrequency=1,SmallChange=2,LargeChange=10,
@@ -39,7 +45,7 @@ public partial class Desk {
     }
     static FrameworkElement SpotifyVolumePreview(Brush ink){
         var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};
-        var glyph=new System.Windows.Shapes.Path{Data=Geometry.Parse(SpeakerOn),Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
+        var glyph=new System.Windows.Shapes.Path{Data=SpeakerOnGeometry,Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
             Width=14,Height=14,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(glyph,Dock.Left);row.Children.Add(glyph);
         var slider=VolumeControl(32,ink);slider.IsHitTestVisible=false;slider.Focusable=false;row.Children.Add(slider);return row;
@@ -49,10 +55,13 @@ public partial class Desk {
     void BuildSpotifyVolume(StackPanel parent){
         volume=new StackPanel{ToolTip="Громкость текущего приложения"};parent.Children.Add(volume);
         var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};volume.Children.Add(row);
-        volumeToggle=Flat("","Выключить или вернуть звук",MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
-        Glyph(volumeToggle,"Выключить или вернуть звук",SpeakerOn);volumeToggle.Width=25;volumeToggle.Height=23;
+        volumeToggle=Flat("","Вернуть звук",MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
+        volumeSpeaker=new System.Windows.Shapes.Path{Data=SpeakerOffGeometry,Stroke=Brushes.White,StrokeThickness=1.7,
+            StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform,Width=15,Height=15};
+        volumeToggle.Content=volumeSpeaker;volumeToggle.Width=25;volumeToggle.Height=23;volumeToggle.Padding=new Thickness(7);
         DockPanel.SetDock(volumeToggle,Dock.Left);row.Children.Add(volumeToggle);
         volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
+        volumeSlider.ToolTip="Нет аудиосессии";
         row.Children.Add(volumeSlider);
         volumePoll.Tick+=(s,e)=>ReadVolumeControl();
         volumeCommit.Tick+=(s,e)=>{volumeCommit.Stop();if(!draggingVolume)StoreVolume(queuedVolumeSource,volumeSlider.Value);};
@@ -63,14 +72,21 @@ public partial class Desk {
     }
     void PaintVolume(int? value){
         if(volumeSlider==null||draggingVolume)return;
+        bool audible=value.GetValueOrDefault()>0;
+        if(audible)lastAudibleVolume=value.Value;
+        bool sliderChanged=value.HasValue&&volumeSlider.Value!=value.Value;
+        if(volumePaintedLevel==value&&!sliderChanged)return;
         updatingVolume=true;
         try{
-            volumeSlider.IsEnabled=volumeToggle.IsEnabled=value.HasValue;
-            if(value.HasValue){volumeSlider.Value=value.Value;if(value.Value>0)lastAudibleVolume=value.Value;}
-            Glyph(volumeToggle,value.GetValueOrDefault()>0?"Выключить звук":"Вернуть звук",value.GetValueOrDefault()>0?SpeakerOn:SpeakerOff);
-            volumeToggle.Width=25;volumeToggle.Height=23;
-            var path=volumeToggle.Content as System.Windows.Shapes.Path;if(path!=null)path.Stroke=volumeSlider.Foreground;
+            if(volumePaintedLevel.HasValue!=value.HasValue)volumeSlider.IsEnabled=volumeToggle.IsEnabled=value.HasValue;
+            if(sliderChanged)volumeSlider.Value=value.Value;
+            if((volumePaintedLevel.GetValueOrDefault()>0)!=audible){
+                volumeSpeaker.Data=audible?SpeakerOnGeometry:SpeakerOffGeometry;
+                string label=audible?"Выключить звук":"Вернуть звук";
+                volumeToggle.ToolTip=label;System.Windows.Automation.AutomationProperties.SetName(volumeToggle,label);
+            }
             volumeSlider.ToolTip=value.HasValue?value.Value+" %":"Нет аудиосессии";
+            volumePaintedLevel=value;
         }finally{updatingVolume=false;}
     }
     void ReadVolumeControl(){

@@ -68,10 +68,15 @@ public partial class Desk {
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
         bool shown=!studioFocus&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
-        if(!Object.ReferenceEquals(art,seenCover)){
+        if(!shown||!AllowMusicGlow(pos)){
+            musicCombined=null;hasAmbientColor=false;visualAnimated=false;
+            if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;
+            return;
+        }
+        if(pos.StudioMusicArt&&!Object.ReferenceEquals(art,seenCover)){
             seenCover=art;albumTone=VisualTone(art,new Rect(0,0,1,1),Color.FromRgb(64,124,111));
         }
-        bool shouldAnimate=shown&&playing&&AllowMusicGlow(pos)&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation;
+        bool shouldAnimate=playing&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation;
         var tint=pos.StudioMusicArt?albumTone:Color.FromRgb(64,124,111);
         double amount=Bound(pos.StudioMusicLight,.15,1);
         if(!hasAmbientColor||musicAmbientColor!=tint||shouldAnimate!=visualAnimated||previousLightStrength!=amount){
@@ -85,8 +90,7 @@ public partial class Desk {
             }
             musicCombined=FullCardGlow(musicBase,glow);
         }
-        var result=shown&&AllowMusicGlow(pos)?musicCombined:musicBase;
-        if(!Object.ReferenceEquals(musicLight.Background,result))musicLight.Background=result??StudioNeutral;
+        if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined??StudioNeutral;
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
         box.Children.Add(StudioTitle("Подсветка плеера",16));

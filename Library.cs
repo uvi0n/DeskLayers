@@ -58,7 +58,7 @@ public partial class Desk {
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
         if(pos.Visible){if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
-        Sync(id);Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
+        Sync(id);Filter();Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
     }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {

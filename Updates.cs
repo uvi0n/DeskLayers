@@ -7,8 +7,8 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("0.10.5.0")]
-[assembly: AssemblyFileVersion("0.10.5.0")]
+[assembly: AssemblyVersion("0.10.6.0")]
+[assembly: AssemblyFileVersion("0.10.6.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";

@@ -36,11 +36,18 @@ public partial class Desk {
     }
     void Card(string id,string name,string glyph){AddStudioCard(id,name);}
     void Filter(){
-        foreach(var e in covers){string id=e.Key;
-            bool extra=p.Titles.ContainsKey(id);
-            e.Value.Visibility=ShowIf(DisplayName(id).IndexOf(search.Text,StringComparison.CurrentCultureIgnoreCase)>=0 &&
-                (filter=="Все" || filter=="Системные" && !extra || filter=="Мои" && extra));
+        if(search==null)return;
+        string query=search.Text.Trim();
+        int placed=0,matched=0;
+        foreach(var e in covers){
+            string id=e.Key;
+            bool extra=p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
+            if(active)placed++;
+            bool kind=filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
+            bool visible=kind&&DisplayName(id).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
+            e.Value.Visibility=ShowIf(visible);if(visible)matched++;
         }
+        RefreshLibraryResults(placed,matched,query.Length>0);
     }
 
     void RestoreExtras(){foreach(var id in p.Titles.Keys.Where(k=>k.StartsWith("note-")||k.StartsWith("block-")||k.StartsWith("media-")).ToArray()){CreateTile(id,p.Layout[id]);Card(id,DisplayName(id),IsNote(id)?"✎":"⊞");}}
