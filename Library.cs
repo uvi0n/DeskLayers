@@ -29,7 +29,7 @@ public partial class Desk {
     }
     public Desk(bool background) {
         p=Read(); englishUi=p.UiLanguage=="en"; Language=System.Windows.Markup.XmlLanguage.GetLanguage(UiCulture.Name);
-        status=L("Ожидаю плеер","Waiting for a player");performer=L("Включите музыку на компьютере","Play something on your PC");MigrateMedia(); Title="DeskLayers"; var area=SystemParameters.WorkArea;Width=Math.Min(1100,area.Width*.90);Height=Math.Min(740,area.Height*.88);MinWidth=Math.Min(740,Width);MinHeight=Math.Min(420,Height);
+        status=L("Ожидаю плеер","Waiting for a player");performer=L("Включите музыку на компьютере","Play something on your PC");MigrateMedia(); Title=BrandName; var area=SystemParameters.WorkArea;Width=Math.Min(1100,area.Width*.90);Height=Math.Min(740,area.Height*.88);MinWidth=Math.Min(740,Width);MinHeight=Math.Min(420,Height);
         Background=ColorBrush("#111722"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Shell();
         for(int i=0;i<ids.Length;i++) {
@@ -43,7 +43,7 @@ public partial class Desk {
         }
         RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
         if(IsDesignSelfTest){UpdateClock();UpdateExtras();return;}
-        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text="DeskLayers"; tray.Visible=true;
+        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text=BrandName; tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();menu.Items.Add(L("Библиотека","Library"),null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add(L("Фокус: скрыть виджеты","Focus: hide widgets"),null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add(L("Выход","Quit"),null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };

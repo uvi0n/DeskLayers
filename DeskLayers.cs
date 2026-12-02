@@ -33,6 +33,7 @@ public class Profile {
 }
 
 public partial class Desk : Window {
+    const string BrandName="Slot";
     static string folder {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),IsDesignPreview?"DeskLayers-Redesign-Preview":"DeskLayers");}}
     static string file {get{return Path.Combine(folder,"profile.json");}}
     static readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -124,12 +125,12 @@ public partial class Desk : Window {
     void OpenDeskLink(string url){
         if(IsDesignSelfTest)return;
         try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
-        catch(Exception){MessageBox.Show(this,L("Не удалось открыть браузер.","Could not open the browser."),"DeskLayers");}
+        catch(Exception){MessageBox.Show(this,L("Не удалось открыть браузер.","Could not open the browser."),BrandName);}
     }
     Window editor;
     void Settings(){
         if(editor!=null){Activate();return;}
-        var w=new Window{Title=L("Настройки DeskLayers","DeskLayers Settings")};editor=w;w.Closed+=(s,e)=>editor=null;
+        var w=new Window{Title=L("Настройки Slot","Slot Settings")};editor=w;w.Closed+=(s,e)=>editor=null;
         var appearance=new StackPanel();var motion=new StackPanel();var desktop=new StackPanel();var weatherPanel=new StackPanel();var advanced=new StackPanel();
         appearance.Children.Add(StudioTitle(L("Оформление приложения","App appearance"),21));
         var intro=Label(L("Виджеты наследуют эту тему, если у них не выбрано своё оформление.","Widgets inherit this theme unless you set their appearance individually."),13,StudioMuted);intro.TextWrapping=TextWrapping.Wrap;appearance.Children.Add(intro);
@@ -149,9 +150,9 @@ public partial class Desk : Window {
         }};
         language.SelectionChanged+=(s,e)=>markLanguage();markLanguage();
         var languageInfo=GuideText("",12,StudioMuted);languageInfo.Margin=new Thickness(0,0,0,12);appearance.Children.Add(languageInfo);
-        Action languageHint=()=>{languageInfo.Text=(language.SelectedIndex==1)!=englishUi?L("Сохраните настройки и перезапустите DeskLayers, чтобы сменить язык.","Save and restart DeskLayers to change the language."):"";languageInfo.Visibility=ShowIf(languageInfo.Text.Length>0);};
+        Action languageHint=()=>{languageInfo.Text=(language.SelectedIndex==1)!=englishUi?L("Сохраните настройки и перезапустите Slot, чтобы сменить язык.","Save and restart Slot to change the language."):"";languageInfo.Visibility=ShowIf(languageInfo.Text.Length>0);};
         language.SelectionChanged+=(s,e)=>languageHint();languageHint();
-        var restart=StudioButton(L("Перезапустить DeskLayers","Restart DeskLayers"),RestartForLanguage);
+        var restart=StudioButton(L("Перезапустить Slot","Restart Slot"),RestartForLanguage);
         restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);restart.HorizontalAlignment=HorizontalAlignment.Left;appearance.Children.Add(restart);
         var themes=new ComboBox{ItemsSource=appPalettes.Select(v=>v.Id).ToArray(),SelectedItem=Palette(p.Theme).Id,Visibility=Visibility.Collapsed};appearance.Children.Add(themes);
         var samplesRow=new WrapPanel{Margin=new Thickness(0,8,0,14)};appearance.Children.Add(samplesRow);
@@ -181,8 +182,8 @@ public partial class Desk : Window {
         weatherPanel.Children.Add(StudioTitle(L("Город · Open-Meteo","City · Open-Meteo"),21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
         advanced.Children.Add(StudioTitle(L("Запуск и обновления","Startup and updates"),21));
         advanced.Children.Add(StudioButton(L("Быстрый старт","Quick Start"),()=>{w.Close();ShowWelcome(false);}));
-        advanced.Children.Add(StudioButton(L("Репозиторий DeskLayers на GitHub","DeskLayers repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
-        advanced.Children.Add(StudioButton(L("Скачать DeskLayers.exe вручную","Download DeskLayers.exe manually"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
+        advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
+        advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
@@ -197,7 +198,7 @@ public partial class Desk : Window {
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
                 p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
-                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите DeskLayers.","Saved. Restart DeskLayers."):L("Сохранено","Saved");
+                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите Slot.","Saved. Restart Slot."):L("Сохранено","Saved");
             }catch(Exception){message.Text=L("Не удалось сохранить настройки.","Could not save your settings.");}
         },true);
         StudioSettings(w,appearance,motion,desktop,weatherPanel,advanced,apply,message);
