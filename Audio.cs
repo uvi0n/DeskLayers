@@ -35,9 +35,24 @@ static class PlayerAudio {
             return (VolumeFunction)Marshal.GetDelegateForFunctionPointer(address,typeof(VolumeFunction));
         }
     }
+    internal static string DesktopAudioAlias(string source){
+        if(String.IsNullOrEmpty(source))return null;
+        // The Store media transport can report the package AUMID while its actual stream
+        // belongs to the desktop Spotify.exe process. Never guess an alias for other apps.
+        const string spotifyPackage="SpotifyAB.SpotifyMusic_zpdnekdrzrea0";
+        if(source.Equals(spotifyPackage,StringComparison.OrdinalIgnoreCase)||
+           source.StartsWith(spotifyPackage+"!",StringComparison.OrdinalIgnoreCase))
+            return "Spotify.exe";
+        return null;
+    }
     public static int? Adjust(string source,float delta){
         if(String.IsNullOrEmpty(source))return null;
-        int level=native.Value(source,(uint)source.Length,delta);
+        var playerVolume=native.Value;
+        int level=playerVolume(source,(uint)source.Length,delta);
+        if(level>=0)return level;
+        string alias=DesktopAudioAlias(source);
+        if(alias==null)return null;
+        level=playerVolume(alias,(uint)alias.Length,delta);
         return level<0?(int?)null:level;
     }
 }

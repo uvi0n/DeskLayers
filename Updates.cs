@@ -10,11 +10,11 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("0.10.9.0")]
-[assembly: AssemblyFileVersion("0.10.9.0")]
+[assembly: AssemblyVersion("0.10.10.0")]
+[assembly: AssemblyFileVersion("0.10.10.0")]
 
 public partial class Desk {
-    const string repository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";
+    const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
     class ReleaseInfo { public string version {get;set;} public string sha256 {get;set;} }
     readonly DispatcherTimer updateTimer=new DispatcherTimer {Interval=TimeSpan.FromHours(12)};
     bool checking,startedUpdates;

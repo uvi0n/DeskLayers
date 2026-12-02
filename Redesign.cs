@@ -399,16 +399,29 @@ public partial class Desk {
         var background=new Border{Name="PinnedWidgetPreview",Height=170,CornerRadius=new CornerRadius(12),ClipToBounds=true,Background=StudioNeutral,Margin=new Thickness(0,3,0,14),Child=new Viewbox{StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(14),Child=preview}};
         pinned.Children.Add(background);foreach(var label in box.Children.OfType<TextBlock>())label.Foreground=StudioMuted;
         box.Margin=new Thickness(0,0,0,8);
-        var effects=box.Children.OfType<StackPanel>().FirstOrDefault(panel=>Equals(panel.Tag,"music-effects"));
-        if(effects!=null){
-            box.Children.Remove(effects);var tabs=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,10)};
-            var tabBody=new ContentControl{Content=box};Button look=null,light=null;
-            Action selectLook=()=>{tabBody.Content=box;look.Background=StudioSelected;light.Background=StudioPanel;};
-            Action selectLight=()=>{tabBody.Content=effects;light.Background=StudioSelected;look.Background=StudioPanel;};
-            look=StudioButton(L("Оформление","Appearance"),selectLook);light=StudioButton(L("Подсветка","Lighting"),selectLight);
-            tabs.Children.Add(look);tabs.Children.Add(light);pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);selectLook();
+        var scroll=new ScrollViewer{Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var panels=box.Children.OfType<StackPanel>().Where(panel=>new[]{"widget-typography","music-controls","music-lyrics","music-effects"}.Contains(panel.Tag as string)).ToDictionary(panel=>(string)panel.Tag);
+        if(panels.Count>0){
+            foreach(var panel in panels.Values)box.Children.Remove(panel);
+            var tabs=new WrapPanel{Margin=new Thickness(0,0,0,10)};
+            var tabBody=new ContentControl();var sections=new[]{
+                new{Caption=L("Оформление","Appearance"),Panel=box},
+                new{Caption=L("Текст","Text"),Panel=panels["widget-typography"]},
+                new{Caption=L("Кнопки","Controls"),Panel=panels["music-controls"]},
+                new{Caption=L("Лирика","Lyrics"),Panel=panels["music-lyrics"]},
+                new{Caption=L("Подсветка","Lighting"),Panel=panels["music-effects"]}
+            };
+            Action<StackPanel> select=panel=>{
+                tabBody.Content=panel;scroll.ScrollToTop();
+                foreach(Button choice in tabs.Children)choice.Background=ReferenceEquals(choice.Tag,panel)?StudioSelected:StudioPanel;
+            };
+            foreach(var tab in sections){
+                var panel=tab.Panel;var choice=StudioButton(tab.Caption,()=>select(panel));
+                choice.Tag=panel;choice.Padding=new Thickness(10,5,10,5);tabs.Children.Add(choice);
+            }
+            pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);select(box);
         }else scrollBody.Children.Add(box);
-        sheet.Children.Add(new ScrollViewer{Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        sheet.Children.Add(scroll);
         var shade=new Grid{Background=ColorBrush("#6D10151C")};var surface=StudioCard(sheet,0);surface.HorizontalAlignment=HorizontalAlignment.Right;surface.Margin=new Thickness(8,10,10,10);
         Action resize=()=>{surface.Width=Math.Max(320,Math.Min(620,stage.ActualWidth*.50));background.Height=Math.Max(82,Math.Min(182,stage.ActualHeight*.24));};
         SizeChangedEventHandler change=(s,e)=>resize();stage.SizeChanged+=change;resize();shade.Children.Add(surface);MountStudioModal(shade,token,surface,26);

@@ -8,10 +8,11 @@ using System.Windows.Media;
 
 public sealed class WidgetLook {
     public string Font="";
+    public string LyricsStyle="fade",TransportStyle="spotify";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
+        return new WidgetLook{Font=Font??"",LyricsStyle=LyricsStyle,TransportStyle=TransportStyle??"spotify",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>())};
     }
 }
 public partial class Desk {
@@ -48,35 +49,75 @@ public partial class Desk {
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
         if(id=="weather")items.AddRange(new[]{new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
         if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
-        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"transport",L("Кнопки плеера","Playback buttons")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Текст трека","Lyrics")}});
+        if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Кнопки плеера","Playback buttons")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
     }
-    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw){
+    static readonly Lazy<string[]> installedWidgetFonts=new Lazy<string[]>(()=>new[]{"Segoe UI","Segoe UI Variable","Bahnschrift","Arial","Cascadia Mono","Consolas","Georgia","Verdana"}
+        .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray());
+    static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
+        "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
+    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,bool expanded=false){
         if(draft.Look==null)draft.Look=new WidgetLook();
         var body=new StackPanel();
         string defaultFontLabel=L(DefaultFont,"Default");
-        var names=new[]{defaultFontLabel,"Segoe UI","Segoe UI Variable","Bahnschrift","Arial","Calibri","Cambria","Cascadia Mono","Consolas","Georgia","Verdana","Times New Roman"};
-        var installed=Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase);
-        var all=names.Concat(installed).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
-        body.Children.Add(Label(L("Шрифт · установленный в Windows","Font · installed in Windows"),13,StudioMuted));
-        var fonts=new ComboBox{ItemsSource=all,SelectedItem=(String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont)?defaultFontLabel:draft.Look.Font,Margin=new Thickness(0,4,0,9),IsTextSearchEnabled=true};body.Children.Add(fonts);
-        fonts.SelectionChanged+=(s,e)=>{var f=fonts.SelectedItem as string;draft.Look.Font=f==defaultFontLabel?"":f??"";redraw();};
+        string selected=String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont?defaultFontLabel:draft.Look.Font;
+        var all=new[]{defaultFontLabel}.Concat(installedWidgetFonts.Value).Concat(new[]{selected}).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        body.Children.Add(StudioTitle(L("Шрифт виджета","Widget font"),15));
+        var searchFont=new TextBox{Name="WidgetFontSearch",Margin=new Thickness(0,6,0,3),ToolTip=L("Начните вводить название","Type part of a font name")};
+        var searchHint=Label(L("Поиск по установленным шрифтам","Search installed fonts"),12,StudioMuted);
+        searchHint.Margin=new Thickness(0,4,0,0);body.Children.Add(searchHint);body.Children.Add(searchFont);
+        var fonts=new ComboBox{Name="WidgetFontChoice",ItemsSource=all,SelectedItem=selected,ItemTemplate=fontChoice,Margin=new Thickness(0,3,0,7),IsTextSearchEnabled=true,MaxDropDownHeight=240};
+        System.Windows.Automation.AutomationProperties.SetName(fonts,L("Выбрать шрифт","Choose a font"));body.Children.Add(fonts);
+        var fontSample=Label(L("Аа Бб Вв · Aa Bb Cc · 12:45","Aa Bb Cc · Аа Бб Вв · 12:45"),21,StudioText);
+        var sampleFrame=StudioCard(fontSample,9);sampleFrame.Margin=new Thickness(0,0,0,12);body.Children.Add(sampleFrame);
+        var noMatch=Label(L("Шрифт не найден.","No matching fonts."),12,StudioMuted);noMatch.Visibility=Visibility.Collapsed;body.Children.Insert(body.Children.Count-1,noMatch);
+        Action showSample=()=>fontSample.FontFamily=WidgetFont(draft,WidgetTheme(draft)=="Pixel Arcade"?"Consolas":"Segoe UI");showSample();
+        bool filtering=false;
+        fonts.SelectionChanged+=(sender,eventArgs)=>{
+            if(filtering||!(fonts.SelectedItem is string))return;selected=(string)fonts.SelectedItem;
+            draft.Look.Font=selected==defaultFontLabel?"":selected;showSample();redraw();
+        };
+        searchFont.TextChanged+=(sender,eventArgs)=>{
+            string q=searchFont.Text.Trim();var hits=all.Where(name=>name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0).ToArray();
+            filtering=true;fonts.ItemsSource=hits;fonts.SelectedItem=selected;filtering=false;
+            noMatch.Visibility=ShowIf(hits.Length==0);
+        };
+        searchFont.KeyDown+=(sender,eventArgs)=>{
+            if(eventArgs.Key!=System.Windows.Input.Key.Down && eventArgs.Key!=System.Windows.Input.Key.Enter)return;
+            if(fonts.Items.Count==0)return;
+            if(eventArgs.Key==System.Windows.Input.Key.Enter&&fonts.Items.Count==1)fonts.SelectedIndex=0;
+            else{fonts.Focus();fonts.IsDropDownOpen=true;}
+            eventArgs.Handled=true;
+        };
+        body.Children.Add(StudioTitle(L("Цвета элементов","Element colors"),15));
         var descriptors=VisualColors(id);
-        var role=new ComboBox{ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,4,0,6)};
-        body.Children.Add(Label(L("Цвет элемента","Element color"),13,StudioMuted));body.Children.Add(role);
-        var chip=new TextBox{Margin=new Thickness(0,0,0,5),ToolTip=L("#RRGGBB; пусто — цвет темы","#RRGGBB; blank uses the theme color"),Text=WidgetColor(draft,"text")??""};body.Children.Add(chip);
+        var role=new ComboBox{Name="WidgetColorRole",ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,6,0,6)};
+        System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));body.Children.Add(role);
+        var colorField=new DockPanel{Margin=new Thickness(0,0,0,5)};body.Children.Add(colorField);
+        var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
+        DockPanel.SetDock(swatch,Dock.Left);colorField.Children.Add(swatch);
+        var chip=new TextBox{Name="WidgetColorHex",ToolTip=L("#RRGGBB; пусто - цвет темы","#RRGGBB; blank uses the theme color"),Text=WidgetColor(draft,"text")??""};colorField.Children.Add(chip);
+        var colorStatus=Label("",12,StudioMuted);body.Children.Add(colorStatus);
         bool changing=false;
-        chip.TextChanged+=(s,e)=>{
+        Action paintSwatch=()=>{
+            var value=chip.Text.Trim();bool valid=ValidAccent(value);string k=descriptors[Math.Max(0,role.SelectedIndex)][0];
+            swatch.Background=valid?ColorBrush(value):k=="border"?StudioEdge:k=="text"?ThemeWidgetInk(draft):ThemeWidgetAccent(draft);
+            colorStatus.Text=valid?L("Свой цвет","Custom color"):value.Length==0?L("Цвет темы","Theme color"):L("Введите цвет в формате #RRGGBB","Use the #RRGGBB format");
+        };
+        chip.TextChanged+=(sender,eventArgs)=>{
+            paintSwatch();
             if(changing||role.SelectedIndex<0)return;string k=descriptors[role.SelectedIndex][0],hex=chip.Text.Trim();
             if(hex.Length==0){draft.Look.Colors.Remove(k);redraw();}
             else if(ValidAccent(hex)){draft.Look.Colors[k]=hex.ToUpperInvariant();redraw();}
         };
-        role.SelectionChanged+=(s,e)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;};
-        var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,2,0,7)};body.Children.Add(picker);
-        picker.Expanded+=(s,e)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
+        role.SelectionChanged+=(sender,eventArgs)=>{if(role.SelectedIndex<0)return;changing=true;chip.Text=WidgetColor(draft,descriptors[role.SelectedIndex][0])??"";changing=false;paintSwatch();};
+        paintSwatch();
+        var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,7)};body.Children.Add(picker);
+        picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
         body.Children.Add(StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>chip.Clear()));
-        box.Children.Add(new Expander{Header=L("Шрифт и цвета","Font and colors"),Content=body,Foreground=StudioMuted,Margin=new Thickness(0,8,0,4)});
+        if(expanded)box.Children.Add(body);
+        else box.Children.Add(new Expander{Header=L("Шрифт и цвета","Font and colors"),Content=body,Foreground=StudioMuted,Margin=new Thickness(0,8,0,4)});
         var elements=new StackPanel();
         foreach(var part in VisualParts(id)){
             string code=part[0];var visible=Option(elements,part[1],WidgetPart(draft,code));
@@ -133,8 +174,9 @@ public partial class Desk {
         if(id=="music"){
             title.Foreground=WidgetBrush(pos,"title",ink);artist.Foreground=WidgetBrush(pos,"artist",accent);
             var timelineInk=WidgetBrush(pos,"timeline",accent);elapsed.Foreground=endTime.Foreground=track.Foreground=timelineInk;
+            playerName.Foreground=WidgetBrush(pos,"player-name",accent);
             symbolInk=WidgetBrush(pos,"transport",ink);TransportIcons();if(volumeSlider!=null){volumeSlider.Foreground=symbolInk;var shape=volumeToggle.Content as System.Windows.Shapes.Path;if(shape!=null)shape.Stroke=symbolInk;}
-            if(currentLyric!=null)currentLyric.Foreground=WidgetBrush(pos,"lyrics",ink);
+            if(studioLyricsPanel!=null)studioLyricsPanel.SetLook(pos,ink,accent);
         }
     }
 }
