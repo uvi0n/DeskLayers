@@ -105,14 +105,7 @@ public partial class Desk {
         Action refresh=()=>{foreach(Button b in row.Children)b.Opacity=Equals(b.Tag,combo.SelectedItem)?1:.7;};
         foreach(string variant in combo.Items){string name=variant;var b=ActionButton(name,()=>{combo.SelectedItem=name;refresh();});b.Tag=name;b.Background=new LinearGradientBrush(ThemeColor(name),Colors.MidnightBlue,30);row.Children.Add(b);}refresh();
     }
-    void AddWheel(Panel panel,TextBox hex){
-        var line=new WrapPanel();panel.Children.Add(line);line.Resources[typeof(Button)]=new Style(typeof(Button)){Setters={new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center)}};var wheel=new Image{Width=88,Height=88,Cursor=Cursors.Cross};var pixels=new byte[88*88*4];
-        for(int y=0;y<88;y++)for(int x=0;x<88;x++){var c=WheelColor(x-44,y-44);int i=(y*88+x)*4;pixels[i]=c.B;pixels[i+1]=c.G;pixels[i+2]=c.R;pixels[i+3]=c.A;}
-        wheel.Source=BitmapSource.Create(88,88,96,96,PixelFormats.Bgra32,null,pixels,352);line.Children.Add(wheel);
-        wheel.MouseLeftButtonDown+=(s,e)=>{var q=e.GetPosition(wheel);var c=WheelColor(q.X-44,q.Y-44);if(c.A>0)hex.Text=c.ToString().Substring(3).Insert(0,"#");};
-        line.Children.Add(ActionButton("Пипетка",delegate{var pick=new Window{WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=new SolidColorBrush(Color.FromArgb(1,0,0,0)),Topmost=true,Left=SystemParameters.VirtualScreenLeft,Top=SystemParameters.VirtualScreenTop,Width=SystemParameters.VirtualScreenWidth,Height=SystemParameters.VirtualScreenHeight,Cursor=Cursors.Cross,ShowInTaskbar=false};pick.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)pick.Close();};pick.MouseLeftButtonDown+=(s,e)=>{var pt=System.Windows.Forms.Cursor.Position;pick.Close();using(var bmp=new System.Drawing.Bitmap(1,1))using(var g=System.Drawing.Graphics.FromImage(bmp)){g.CopyFromScreen(pt,System.Drawing.Point.Empty,bmp.Size);var c=bmp.GetPixel(0,0);hex.Text=String.Format("#{0:X2}{1:X2}{2:X2}",c.R,c.G,c.B);}};pick.Show();}));
-        line.Children.Add(ActionButton("По умолчанию",()=>hex.Text=""));
-    }
+    void AddWheel(Panel panel,TextBox hex){StudioColorPicker(panel,hex);}
     static Color WheelColor(double x,double y){double r=Math.Sqrt(x*x+y*y)/44;if(r>1)return Colors.Transparent;double h=(Math.Atan2(y,x)/Math.PI*3+6)%6;Func<double,byte> ch=n=>(byte)(255*(1-r*Math.Max(0,Math.Min(1,Math.Min((n+h)%6,4-(n+h)%6)))));return Color.FromRgb(ch(5),ch(3),ch(1));}
     StackPanel MonthPanel;string monthKey="";int monthOffset;
     void RenderMonth(){var today=DateTime.Today;var month=new DateTime(today.Year,today.Month,1).AddMonths(monthOffset);string key=today.ToString("d")+monthOffset+p.MonthGrid+p.Monday+p.Weekends;if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(!p.MonthGrid)return;

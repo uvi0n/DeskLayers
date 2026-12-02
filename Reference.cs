@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,7 +26,7 @@ public partial class Desk {
         if(id=="music")return MusicExample();
         bool large=id=="music"||id=="media";double height=large?232:191;
         var c=new Canvas{Width=616,Height=height,ClipToBounds=true,Background=new LinearGradientBrush(Color.FromRgb(32,34,38),Color.FromRgb(26,28,31),45)};
-        if(IsMedia(id)){PlaceArt(c,new Image{Source=Sample("Mountain"),Width=616,Height=height,Stretch=Stretch.UniformToFill},0,0);PlaceArt(c,new Border{Width=42,Height=42,CornerRadius=new CornerRadius(21),Background=ColorBrush("#CF15181C"),Child=new TextBlock{Text="+",FontSize=30,Foreground=white,HorizontalAlignment=HorizontalAlignment.Center}},560,height-54);}
+        if(IsMedia(id)){PlaceArt(c,new Border{Width=616,Height=height,Child=EmptyMedia(height)},0,0);PlaceArt(c,new Border{Width=42,Height=42,CornerRadius=new CornerRadius(21),Background=ColorBrush("#CF15181C"),Child=new TextBlock{Text="+",FontSize=30,Foreground=white,HorizontalAlignment=HorizontalAlignment.Center}},560,height-54);}
         else if(IsNote(id)){PlaceArt(c,new Image{Source=Sample("Memo"),Width=492,Height=141,Stretch=Stretch.Uniform,RenderTransform=new RotateTransform(-1)},67,46);}
         else if(id=="clock"){var t=Caption(DateTime.Now.ToString("HH:mm"),117,white,true);t.Width=616;t.TextAlignment=TextAlignment.Center;PlaceArt(c,t,0,27);}
         else{var preview=Preview(id,130);preview.Width=616;PlaceArt(c,preview,0,46);}
