@@ -1,14 +1,14 @@
 using System;
 using System.Globalization;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
 public sealed class MarketOptions {
-    public string Source="USD";
+    public string Source="USD",PinnedSource="";
     public decimal Amount=1m;
     public string[] Targets={"EUR","RUB","BYN","UAH","KZT","TRY","BTC","ETH","TON"};
     public bool ShowUpdated=true;
@@ -22,15 +22,21 @@ public sealed class MarketOptions {
 public partial class Desk {
     static readonly decimal MarketMaxAmount=1000000000000m;
     System.Windows.Controls.Primitives.UniformGrid liveMarketRows;
-    TextBox liveMarketAmount;
-    ComboBox liveMarketSource;
+    readonly Dictionary<string,MarketCell> liveMarketCells=new Dictionary<string,MarketCell>(StringComparer.Ordinal);
     TextBlock liveMarketStatus,liveMarketHeader;
-    Button liveMarketRefresh;
     MarketOptions marketApplied;
+    string marketEditingCode;
     bool changingMarketFields;
+    sealed class MarketCell {
+        public Border Surface;
+        public TextBox Amount;
+    }
 
     static readonly string[] marketCodes=MarketBook.Fiat.Concat(MarketBook.Crypto).Distinct().ToArray();
     static string[] MarketCodes(){return marketCodes;}
+    static string[] MarketCellCodes(MarketOptions options){
+        return new[]{"USD"}.Concat(MarketTargets(options)).Concat(new[]{ValidMarketCode(options.PinnedSource,"USD"),ValidMarketCode(options.Source,"USD")}).Distinct().ToArray();
+    }
     static string ValidMarketCode(string code,string fallback){
         return MarketCodes().Contains(code??"")?code:fallback;
     }
@@ -43,7 +49,7 @@ public partial class Desk {
         return !String.IsNullOrWhiteSpace(text)&&decimal.TryParse(text.Trim().Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out amount)&&
             amount>=0&&amount<=MarketMaxAmount;
     }
-    static string FormatMarketAmount(decimal value){return value.ToString("0.################",UiCulture);}
+    static string FormatMarketAmount(decimal value){return value.ToString("0.############################",UiCulture);}
     static string FormatMarketRate(decimal value,string code){
         if(value==0m)return "0";
         var abs=Math.Abs(value);
@@ -52,6 +58,11 @@ public partial class Desk {
         if(abs<.001m)return value.ToString("0.############",UiCulture);
         if(crypto||abs<1m)return value.ToString("#,0.########",UiCulture);
         return value.ToString("#,0.00##",UiCulture);
+    }
+    static string FormatMarketCell(decimal value,string code){
+        if(value>0&&value<.000001m)return value.ToString("0.############################",UiCulture);
+        var display=FormatMarketRate(value,code);string group=UiCulture.NumberFormat.NumberGroupSeparator;
+        return String.IsNullOrEmpty(group)?display:display.Replace(group,"");
     }
 
     static ComboBox NewMarketSource(string source){
@@ -65,64 +76,264 @@ public partial class Desk {
         return field;
     }
     void BuildMarketsWidget(StackPanel host,Placement pos){
-        var options=MarketSettings(pos);
-        marketApplied=null;
-        var head=new DockPanel{Margin=new Thickness(0,0,0,6)};
+        marketApplied=null;marketEditingCode=null;
+        var head=new DockPanel{Margin=new Thickness(0,0,0,8)};
         var refresh=StudioButton("↻",()=>RequestMarketRefresh(true));
         refresh.Width=26;refresh.Height=24;refresh.MinHeight=22;refresh.Padding=new Thickness(0);refresh.Margin=new Thickness(3,0,0,0);
         refresh.ToolTip=L("Обновить котировки","Refresh rates");
         System.Windows.Automation.AutomationProperties.SetName(refresh,refresh.ToolTip.ToString());
-        DockPanel.SetDock(refresh,Dock.Right);head.Children.Add(refresh);liveMarketRefresh=refresh;
-        var title=StudioTitle(L("Курсы валют","Exchange rates"),16);
-        title.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));liveMarketHeader=title;head.Children.Add(title);host.Children.Add(head);
-        var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
-        liveMarketSource=NewMarketSource(ValidMarketCode(options.Source,"USD"));liveMarketSource.Name="MarketLiveSource";
-        liveMarketSource.Margin=new Thickness(6,0,0,0);DockPanel.SetDock(liveMarketSource,Dock.Right);row.Children.Add(liveMarketSource);
-        liveMarketAmount=NewMarketAmount(options.Amount);liveMarketAmount.Name="MarketLiveAmount";row.Children.Add(liveMarketAmount);host.Children.Add(row);
+        DockPanel.SetDock(refresh,Dock.Right);head.Children.Add(refresh);
+        liveMarketHeader=StudioTitle(L("Курсы валют","Exchange rates"),16);head.Children.Add(liveMarketHeader);host.Children.Add(head);
         liveMarketRows=new System.Windows.Controls.Primitives.UniformGrid{Name="MarketLiveRows",Columns=2};
-        var scroll=new ScrollViewer{Content=liveMarketRows,MaxHeight=275,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var scroll=new ScrollViewer{Content=liveMarketRows,MaxHeight=288,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         host.Children.Add(scroll);
         liveMarketStatus=Label("",10,ThemeWidgetAccent(pos));liveMarketStatus.Name="MarketLiveStatus";liveMarketStatus.TextWrapping=TextWrapping.Wrap;
         liveMarketStatus.Margin=new Thickness(1,4,1,0);host.Children.Add(liveMarketStatus);
-        liveMarketAmount.TextChanged+=(s,e)=>{if(!changingMarketFields)PaintMarketsWidget(pos);};
-        Action commit=()=>{
-            if(changingMarketFields)return;
-            decimal amount;
-            var model=MarketSettings(pos);
-            if(!TryMarketAmount(liveMarketAmount.Text,out amount)){liveMarketAmount.Text=FormatMarketAmount(model.Amount);return;}
-            if(model.Amount==amount)return;model.Amount=amount;Save();
-        };
-        liveMarketAmount.LostKeyboardFocus+=(s,e)=>commit();
-        liveMarketAmount.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){commit();e.Handled=true;}};
-        liveMarketSource.SelectionChanged+=(s,e)=>{
-            if(changingMarketFields||liveMarketSource.SelectedItem==null)return;
-            string source=(string)liveMarketSource.SelectedItem;
-            var model=MarketSettings(pos);
-            if(source!=model.Source){model.Source=source;Save();RequestMarketRefresh();}
-            PaintMarketsWidget(pos);
-        };
         PaintMarketsWidget(pos);
+    }
+    static readonly Dictionary<string,DrawingImage> marketBadges=new Dictionary<string,DrawingImage>();
+    static Rect SymbolRect(double x,double y,double w,double h){return new Rect(x,y,w,h);}
+    static void SymbolFill(DrawingContext dc,string color,double x,double y,double w,double h){
+        dc.DrawRectangle(ColorBrush(color),null,SymbolRect(x,y,w,h));
+    }
+    static void SymbolPolygon(DrawingContext dc,string color,params double[] xy){
+        var g=new StreamGeometry();
+        using(var path=g.Open()){
+            path.BeginFigure(new Point(xy[0],xy[1]),true,true);
+            for(int i=2;i<xy.Length;i+=2)path.LineTo(new Point(xy[i],xy[i+1]),true,false);
+        }
+        dc.DrawGeometry(ColorBrush(color),null,g);
+    }
+    static void SymbolStar(DrawingContext dc,string color,double x,double y,double outer,double inner){
+        var vertices=new double[20];
+        for(int i=0;i<10;i++){
+            double a=(i*.2-.5)*Math.PI,d=(i%2==0?outer:inner);
+            vertices[2*i]=x+Math.Cos(a)*d;vertices[2*i+1]=y+Math.Sin(a)*d;
+        }
+        SymbolPolygon(dc,color,vertices);
+    }
+    static void SymbolLetters(DrawingContext dc,string text,string color,double fontSize){
+        var f=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI Symbol"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal),
+            fontSize,ColorBrush(color));
+        dc.DrawText(f,new Point((24-f.Width)/2,(16-f.Height)/2-.3));
+    }
+    static void SymbolHorizontal(DrawingContext dc,params string[] colors){
+        double size=16.0/colors.Length;
+        for(int i=0;i<colors.Length;i++)SymbolFill(dc,colors[i],0,i*size,24,size);
+    }
+    static void SymbolVertical(DrawingContext dc,params string[] colors){
+        double size=24.0/colors.Length;
+        for(int i=0;i<colors.Length;i++)SymbolFill(dc,colors[i],i*size,0,size,16);
+    }
+    static void SymbolCross(DrawingContext dc,string background,string cross,string outline=null){
+        SymbolFill(dc,background,0,0,24,16);
+        if(outline!=null){SymbolFill(dc,outline,6,0,5,16);SymbolFill(dc,outline,0,5.5,24,5);}
+        SymbolFill(dc,cross,7,0,3,16);SymbolFill(dc,cross,0,6.5,24,3);
+    }
+    static void SymbolUnionJack(DrawingContext dc){
+        SymbolFill(dc,"#1D2B69",0,0,24,16);
+        SymbolPolygon(dc,"#FFFFFF",0,0,3,0,24,13,24,16,21,16,0,3);
+        SymbolPolygon(dc,"#FFFFFF",21,0,24,0,24,3,3,16,0,16,0,13);
+        SymbolPolygon(dc,"#BD3546",0,0,1,0,24,15,24,16,23,16,0,1);
+        SymbolPolygon(dc,"#BD3546",23,0,24,0,24,1,1,16,0,16,0,15);
+        SymbolFill(dc,"#FFFFFF",9.5,0,5,16);SymbolFill(dc,"#FFFFFF",0,5.5,24,5);
+        SymbolFill(dc,"#BD3546",10.5,0,3,16);SymbolFill(dc,"#BD3546",0,6.5,24,3);
+    }
+    static void PaintMarketBadge(DrawingContext dc,string code){
+        const string white="#FFFFFF",red="#C53748",blue="#2358AA",green="#27844F",yellow="#F9CE4D";
+        switch(code){
+            case "USD":
+                SymbolFill(dc,white,0,0,24,16);
+                for(int i=0;i<7;i++)SymbolFill(dc,red,0,i*32.0/13,24,16.0/13);
+                SymbolFill(dc,"#24366B",0,0,10.2,8.65);
+                for(int j=0;j<5;j++)for(int i=0;i<5;i++)dc.DrawEllipse(Brushes.White,null,new Point(1.1+i*1.86+(j%2)*.35,1+j*1.62),.32,.32);
+                break;
+            case "EUR":
+                SymbolFill(dc,"#1847A2",0,0,24,16);
+                for(int i=0;i<12;i++){double angle=i*Math.PI/6;SymbolStar(dc,yellow,12+Math.Cos(angle)*4.6,8+Math.Sin(angle)*4.6,.87,.36);}
+                break;
+            case "RUB":SymbolHorizontal(dc,white,"#3749A5","#CD3348");break;
+            case "BYN":
+                SymbolFill(dc,"#C83143",0,0,24,16);SymbolFill(dc,"#27884F",0,10.5,24,5.5);SymbolFill(dc,white,0,0,3.4,16);
+                for(int i=0;i<5;i++){double y=i*3.5;SymbolPolygon(dc,red,0,y+1.25,1.65,y,3.3,y+1.25,1.65,y+2.5);}
+                break;
+            case "UAH":SymbolHorizontal(dc,"#1F69B9",yellow);break;
+            case "KZT":
+                SymbolFill(dc,"#20A8BA",0,0,24,16);
+                for(int i=0;i<5;i++)SymbolStar(dc,yellow,2.6,2+i*3.1,1.15,.46);
+                dc.DrawEllipse(ColorBrush(yellow),null,new Point(13,6.5),3.05,3.05);
+                for(int i=0;i<10;i++){double a=i*Math.PI/5;dc.DrawEllipse(ColorBrush(yellow),null,new Point(13+Math.Cos(a)*3.9,6.5+Math.Sin(a)*3.9),.43,.43);}
+                SymbolPolygon(dc,yellow,6,10.4,10.5,12,13,11.5,15.5,12,20,10.4,17,13.3,13,14.2,9,13.3);
+                break;
+            case "TRY":
+                SymbolFill(dc,"#C62F3F",0,0,24,16);
+                dc.DrawEllipse(Brushes.White,null,new Point(9.8,8),4.9,4.9);
+                dc.DrawEllipse(ColorBrush("#C62F3F"),null,new Point(11.1,7.9),3.7,3.7);
+                SymbolStar(dc,white,16.1,8,2.3,.9);break;
+            case "GBP":SymbolUnionJack(dc);break;
+            case "CHF":
+                SymbolFill(dc,red,0,0,24,16);SymbolFill(dc,white,10.3,3,3.4,10);SymbolFill(dc,white,7,6.3,10,3.4);break;
+            case "JPY":
+                SymbolFill(dc,white,0,0,24,16);dc.DrawEllipse(ColorBrush(red),null,new Point(12,8),4.3,4.3);break;
+            case "CNY":
+                SymbolFill(dc,red,0,0,24,16);SymbolStar(dc,yellow,5.6,4.7,3.25,1.2);
+                for(int i=0;i<4;i++)SymbolStar(dc,yellow,9.3+(i%2),2+i*1.8,.82,.36);break;
+            case "CAD":
+                SymbolVertical(dc,red,white,red);SymbolPolygon(dc,red,12,3,12.8,6,14.3,5.75,13.5,7.85,15.1,7.55,14.4,10,12.4,10.6,12.35,13,11.65,13,11.6,10.6,9.6,10,8.9,7.55,10.5,7.85,9.7,5.75,11.2,6);break;
+            case "AUD":
+                SymbolFill(dc,"#24366B",0,0,24,16);
+                dc.PushTransform(new ScaleTransform(.49,.48));SymbolUnionJack(dc);dc.Pop();
+                SymbolStar(dc,white,6,11.5,1.5,.55);SymbolStar(dc,white,19.5,5,1.2,.45);SymbolStar(dc,white,18,9,1.2,.45);SymbolStar(dc,white,21,10,1.1,.45);SymbolStar(dc,white,19.5,13,1.1,.45);break;
+            case "PLN":SymbolHorizontal(dc,white,"#CE3B55");break;
+            case "GEL":
+                SymbolFill(dc,white,0,0,24,16);SymbolFill(dc,red,10.75,0,2.5,16);SymbolFill(dc,red,0,6.75,24,2.5);
+                foreach(double x in new[]{6.0,18.0})foreach(double y in new[]{3.5,12.5}){SymbolFill(dc,red,x-1.6,y-.45,3.2,.9);SymbolFill(dc,red,x-.45,y-1.6,.9,3.2);}
+                break;
+            case "AMD":SymbolHorizontal(dc,red,blue,"#E99E4A");break;
+            case "UZS":
+                SymbolHorizontal(dc,"#339DCC",white,"#45A55F");SymbolFill(dc,red,0,4.9,24,.55);SymbolFill(dc,red,0,10.45,24,.55);
+                dc.DrawEllipse(Brushes.White,null,new Point(4,2.45),1.4,1.4);dc.DrawEllipse(ColorBrush("#339DCC"),null,new Point(4.7,2.4),1.2,1.2);break;
+            case "AED":SymbolHorizontal(dc,green,white,"#25272C");SymbolFill(dc,red,0,0,6,16);break;
+            case "INR":SymbolHorizontal(dc,"#E69455",white,green);dc.DrawEllipse(null,new Pen(ColorBrush(blue),.65),new Point(12,8),2,2);SymbolFill(dc,blue,11.65,6,0.7,4);SymbolFill(dc,blue,10,7.65,4,.7);break;
+            case "BRL":SymbolFill(dc,green,0,0,24,16);SymbolPolygon(dc,yellow,2.3,8,12,1.6,21.7,8,12,14.4);dc.DrawEllipse(ColorBrush(blue),null,new Point(12,8),3.4,3.4);SymbolPolygon(dc,white,8.8,7.2,15.2,8.55,15.1,9.35,8.7,8);break;
+            case "KRW":SymbolFill(dc,white,0,0,24,16);dc.DrawEllipse(ColorBrush(red),null,new Point(12,8),3.5,3.5);dc.PushClip(new RectangleGeometry(SymbolRect(8.5,8,7,3.5)));dc.DrawEllipse(ColorBrush(blue),null,new Point(12,8),3.5,3.5);dc.Pop();
+                foreach(double x in new[]{4.0,17.0})foreach(double y in new[]{3.3,10.6})for(int i=0;i<3;i++)SymbolFill(dc,"#232832",x,y+i*.85,2.9,.45);break;
+            case "SEK":SymbolCross(dc,"#2B6DB0",yellow);break;
+            case "NOK":SymbolCross(dc,"#B62D46","#24417A",white);break;
+            case "SGD":
+                SymbolHorizontal(dc,red,white);dc.DrawEllipse(Brushes.White,null,new Point(5.1,4),2.6,2.6);dc.DrawEllipse(ColorBrush(red),null,new Point(6.15,3.9),2.15,2.15);
+                for(int i=0;i<5;i++){double a=i*Math.PI*2/5;SymbolStar(dc,white,8.5+Math.Cos(a)*1.72,4+Math.Sin(a)*1.72,.63,.26);}break;
+            case "HKD":
+                SymbolFill(dc,red,0,0,24,16);for(int i=0;i<5;i++){double a=i*Math.PI*2/5;dc.DrawEllipse(Brushes.White,null,new Point(12+Math.Cos(a)*2.1,8+Math.Sin(a)*2.1),1.37,1.1);}break;
+            case "BTC":
+                dc.DrawEllipse(ColorBrush("#F49727"),null,new Point(12,8),8,8);SymbolLetters(dc,"B",white,10);
+                SymbolFill(dc,white,10.3,2.7,.72,10.6);SymbolFill(dc,white,12.4,2.7,.72,10.6);break;
+            case "ETH":
+                dc.DrawEllipse(ColorBrush("#5965A9"),null,new Point(12,8),8,8);
+                SymbolPolygon(dc,"#FFFFFF",12,2.1,8.3,8.1,12,9.9,15.7,8.1);
+                SymbolPolygon(dc,"#BEC7FA",12,2.1,12,9.9,15.7,8.1);
+                SymbolPolygon(dc,"#D8DDFC",8.3,9.15,12,10.9,15.7,9.15,12,13.7);break;
+            case "TON":
+                dc.DrawEllipse(ColorBrush("#189BDC"),null,new Point(12,8),8,8);
+                var pen=new Pen(Brushes.White,1.15){LineJoin=PenLineJoin.Round};
+                dc.DrawGeometry(null,pen,Geometry.Parse("M 7.1,4.6 L 16.9,4.6 L 12,13 Z M 12,5 L 12,12.7"));break;
+            default:
+                dc.DrawRoundedRectangle(ColorBrush(MarketBook.Crypto.Contains(code)?"#3C4773":"#32495B"),null,SymbolRect(0,0,24,16),4,4);
+                SymbolLetters(dc,code,white,7.2);break;
+        }
+    }
+    static DrawingImage MarketBadgeDrawing(string code){
+        DrawingImage image;
+        if(marketBadges.TryGetValue(code,out image))return image;
+        var drawing=new DrawingGroup();
+        using(var dc=drawing.Open()){
+            dc.DrawRectangle(Brushes.Transparent,null,SymbolRect(0,0,24,16));
+            dc.PushClip(new RectangleGeometry(SymbolRect(0,0,24,16),3,3));PaintMarketBadge(dc,code);dc.Pop();
+        }
+        image=new DrawingImage(drawing);image.Freeze();marketBadges[code]=image;
+        return image;
+    }
+    static Image NewMarketBadge(string code){
+        var image=new Image{Source=MarketBadgeDrawing(code),Width=24,Height=16,Stretch=Stretch.Fill,Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+        image.ToolTip=code;
+        System.Windows.Automation.AutomationProperties.SetName(image,code);return image;
+    }
+
+    MarketCell NewMarketCell(string code,Placement pos,bool editable,Action<string> edited,Action<string,bool> committed){
+        var badge=NewMarketBadge(code);
+        var label=Label(code,9,WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos)));
+        label.Name="MarketCurrencyCode";label.HorizontalAlignment=HorizontalAlignment.Center;label.Margin=new Thickness(0,0,0,0);label.FontWeight=FontWeights.SemiBold;
+        var symbol=new StackPanel{Width=29,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+        badge.Margin=new Thickness(0);symbol.Children.Add(badge);symbol.Children.Add(label);
+        var line=new DockPanel{LastChildFill=true};
+        DockPanel.SetDock(symbol,Dock.Right);line.Children.Add(symbol);
+        var amount=NewMarketAmount(0m);amount.Name="MarketCellAmount";amount.Tag=code;amount.IsReadOnly=!editable;
+        amount.Background=Brushes.Transparent;amount.Foreground=WidgetBrush(pos,"market-value",ThemeWidgetInk(pos));
+        amount.BorderThickness=new Thickness(0);amount.FontSize=13;amount.FontWeight=FontWeights.SemiBold;
+        amount.Padding=new Thickness(0,0,2,0);amount.Margin=new Thickness(0);
+        amount.MinHeight=30;amount.MaxLength=32;amount.Focusable=editable;
+        System.Windows.Automation.AutomationProperties.SetName(amount,L("Сумма в ","Amount in ")+code);
+        System.Windows.Automation.AutomationProperties.SetHelpText(amount,L("Измени сумму, чтобы пересчитать остальные валюты.","Edit an amount to convert all other currencies."));
+        line.Children.Add(amount);
+        var surface=new Border{Tag=code,Child=line,Margin=new Thickness(2,0,2,5),Padding=new Thickness(6,1,3,1),
+            BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Background=ColorBrush("#33141C25")};
+        if(editable){
+            amount.GotKeyboardFocus+=(sender,args)=>{surface.BorderBrush=WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos));amount.SelectAll();};
+            amount.LostKeyboardFocus+=(sender,args)=>committed(code,false);
+            amount.TextChanged+=(sender,args)=>edited(code);
+            amount.PreviewKeyDown+=(sender,args)=>{
+                if(args.Key==Key.Enter){committed(code,false);args.Handled=true;}
+                else if(args.Key==Key.Escape){committed(code,true);args.Handled=true;}
+            };
+        }
+        return new MarketCell{Surface=surface,Amount=amount};
+    }
+    void CommitMarketCell(Placement pos,string code,bool cancel){
+        if(changingMarketFields)return;
+        var options=MarketSettings(pos);decimal amount;
+        if(marketEditingCode!=code){PaintMarketsWidget(pos);return;}
+        marketEditingCode=null;
+        if(!cancel&&liveMarketCells.ContainsKey(code)&&TryMarketAmount(liveMarketCells[code].Amount.Text,out amount)){
+            bool changed=options.Source!=code||options.Amount!=amount;
+            if(options.Source!="USD"&&!MarketTargets(options).Contains(options.Source)&&String.IsNullOrEmpty(options.PinnedSource))options.PinnedSource=ValidMarketCode(options.Source,"USD");
+            options.Source=code;options.Amount=amount;
+            if(changed&&!IsDesignSelfTest)Save();
+        }
+        PaintMarketsWidget(pos);
+    }
+    void RebuildMarketsGrid(Placement pos,MarketOptions options){
+        marketApplied=options;marketEditingCode=null;changingMarketFields=true;
+        liveMarketRows.Columns=options.Columns==1?1:2;liveMarketRows.Children.Clear();liveMarketCells.Clear();
+        foreach(string code in MarketCellCodes(options)){
+            var cell=NewMarketCell(code,pos,true,changed=>{
+                if(changingMarketFields)return;
+                marketEditingCode=changed;
+                PaintMarketsWidget(pos);
+                RequestMarketRefresh();
+            },(changed,cancel)=>CommitMarketCell(pos,changed,cancel));
+            liveMarketCells[code]=cell;liveMarketRows.Children.Add(cell.Surface);
+        }
+        changingMarketFields=false;
+    }
+    void UpdateMarketCell(MarketCell cell,Placement pos,string code,string source,decimal? amount,bool keepInput){
+        cell.Surface.BorderBrush=keepInput||cell.Amount.IsKeyboardFocusWithin||code==source?WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos)):StudioEdge;
+        cell.Amount.Foreground=WidgetBrush(pos,"market-value",ThemeWidgetInk(pos));
+        var contents=(DockPanel)cell.Surface.Child;
+        var label=(TextBlock)((StackPanel)contents.Children[0]).Children[1];
+        label.Foreground=WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos));
+        if(keepInput)return;
+        decimal? converted=null;
+        if(amount.HasValue){
+            if(code==source)converted=amount.Value;
+            else {decimal value;if(marketBook.TryConvert(amount.Value,source,code,out value))converted=value;}
+        }
+        string display=converted.HasValue?(code==source?FormatMarketAmount(converted.Value):FormatMarketCell(converted.Value,code)):"—";
+        if(cell.Amount.Text!=display)cell.Amount.Text=display;
+        cell.Amount.ToolTip=converted.HasValue?FormatMarketAmount(converted.Value)+" "+code:
+            L("Нет курса. Можно ввести сумму вручную.","No rate. You can enter an amount directly.");
     }
     void PaintMarketsWidget(Placement pos){
         if(liveMarketRows==null)return;
         var options=MarketSettings(pos);
-        if(!ReferenceEquals(marketApplied,options)){
-            marketApplied=options;changingMarketFields=true;
-            liveMarketAmount.Text=FormatMarketAmount(options.Amount);
-            liveMarketSource.SelectedItem=ValidMarketCode(options.Source,"USD");
-            changingMarketFields=false;
-        }
-        decimal amount;
-        var hasAmount=TryMarketAmount(liveMarketAmount.Text,out amount);
-        PaintMarketRows(liveMarketRows,pos,options,hasAmount?(decimal?)amount:null,(string)liveMarketSource.SelectedItem??"USD");
-        liveMarketHeader.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));
-        liveMarketStatus.Foreground=WidgetBrush(pos,"market-status",ThemeWidgetAccent(pos));
-        liveMarketStatus.ToolTip=L("Валюты: Банк России. Криптовалюты: Kraken. Значения справочные.","Fiat: Bank of Russia. Crypto: Kraken. Indicative rates.");
-        liveMarketStatus.Text=hasAmount?MarketQuoteStatus(options,(string)liveMarketSource.SelectedItem??"USD"):L("Введите сумму от 0 до 1 трлн.","Enter a value between 0 and 1 trillion.");
-        liveMarketStatus.Visibility=ShowIf(!String.IsNullOrEmpty(liveMarketStatus.Text));
+        if(!ReferenceEquals(marketApplied,options)||!MarketCellCodes(options).SequenceEqual(liveMarketRows.Children.OfType<Border>().Select(x=>(string)x.Tag)))
+            RebuildMarketsGrid(pos,options);
+        var source=marketEditingCode??ValidMarketCode(options.Source,"USD");
+        decimal parsed;
+        decimal? amount=marketEditingCode==null?(decimal?)options.Amount:
+            TryMarketAmount(liveMarketCells[source].Amount.Text,out parsed)?(decimal?)parsed:null;
+        changingMarketFields=true;
+        try{
+            foreach(var cell in liveMarketCells)UpdateMarketCell(cell.Value,pos,cell.Key,source,amount,marketEditingCode==cell.Key);
+            liveMarketHeader.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));
+            liveMarketStatus.Foreground=WidgetBrush(pos,"market-status",ThemeWidgetAccent(pos));
+            liveMarketStatus.ToolTip=L("Валюты: Банк России. Криптовалюты: Kraken. Значения справочные.","Fiat: Bank of Russia. Crypto: Kraken. Indicative rates.");
+            liveMarketStatus.Text=amount.HasValue?MarketQuoteStatus(options,source):L("Введите сумму от 0 до 1 трлн.","Enter a value between 0 and 1 trillion.");
+            liveMarketStatus.Visibility=ShowIf(!String.IsNullOrEmpty(liveMarketStatus.Text));
+        }finally{changingMarketFields=false;}
     }
     string MarketQuoteStatus(MarketOptions options,string source){
-        var targets=MarketTargets(options).Where(x=>x!=source).ToArray();
+        var targets=MarketCellCodes(options).Where(x=>x!=source).ToArray();
         bool needsCrypto=MarketBook.Crypto.Contains(source)||targets.Any(x=>MarketBook.Crypto.Contains(x));
         bool needsFiat=(MarketBook.Fiat.Contains(source)||targets.Any(x=>MarketBook.Fiat.Contains(x)))&&targets.Length>0;
         var notes=new System.Collections.Generic.List<string>();
@@ -136,35 +347,17 @@ public partial class Desk {
         }
         return String.Join(" · ",notes);
     }
-    void PaintMarketRows(System.Windows.Controls.Primitives.UniformGrid rows,Placement pos,MarketOptions options,decimal? amount,string source){
-        rows.Columns=options.Columns==1?1:2;
-        rows.Children.Clear();
-        var nameInk=WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos));
-        var valueInk=WidgetBrush(pos,"market-value",ThemeWidgetInk(pos));
-        foreach(string code in MarketTargets(options).Where(c=>c!=source)){
-            decimal result=0m;
-            bool present=amount.HasValue&&marketBook.TryConvert(amount.Value,source,code,out result);
-            var line=new DockPanel{LastChildFill=true,Margin=new Thickness(0,1,0,1)};
-            var name=Label(code,11,nameInk);name.FontWeight=FontWeights.SemiBold;name.Width=31;
-            DockPanel.SetDock(name,Dock.Left);line.Children.Add(name);
-            var value=Label(present?FormatMarketRate(result,code):"—",13,valueInk);value.TextAlignment=TextAlignment.Right;
-            value.FontWeight=FontWeights.SemiBold;
-            value.ToolTip=present?value.Text+" "+code:L("Для этой пары нет курса","No rate for this pair");
-            if(present)value.MinWidth=26;
-            double gap=rows.Columns==2?4:0;
-            line.Children.Add(value);rows.Children.Add(new Border{Child=line,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,0,1),Margin=new Thickness(gap,0,gap,0)});
-        }
-        if(rows.Children.Count==0)rows.Children.Add(Label(L("Добавьте валюты в настройках","Choose target currencies in Settings"),11,nameInk));
-    }
     FrameworkElement MarketsWidgetPreview(Placement draft){
         var options=MarketSettings(draft);
         string source=ValidMarketCode(options.Source,"USD");
-        var body=new StackPanel{Width=220};
+        var body=new StackPanel{Width=255};
         var header=StudioTitle(L("Курсы валют","Exchange rates"),16);
         header.Foreground=WidgetBrush(draft,"heading",ThemeWidgetInk(draft));body.Children.Add(header);
-        body.Children.Add(Label(FormatMarketAmount(options.Amount)+"  "+source,12,ThemeWidgetInk(draft)));
-        var rows=new System.Windows.Controls.Primitives.UniformGrid{Name="MarketPreviewRows",MaxHeight=170,ClipToBounds=true};body.Children.Add(rows);
-        PaintMarketRows(rows,draft,options,options.Amount,source);
+        var rows=new System.Windows.Controls.Primitives.UniformGrid{Name="MarketPreviewRows",Columns=options.Columns==1?1:2,MaxHeight=240,ClipToBounds=true};
+        body.Children.Add(rows);
+        foreach(string code in MarketCellCodes(options)){
+            var cell=NewMarketCell(code,draft,false,null,null);UpdateMarketCell(cell,draft,code,source,options.Amount,false);rows.Children.Add(cell.Surface);
+        }
         string status=MarketQuoteStatus(options,source);
         if(!String.IsNullOrEmpty(status)){
             var note=Label(status,10,WidgetBrush(draft,"market-status",ThemeWidgetAccent(draft)));
@@ -173,21 +366,40 @@ public partial class Desk {
         return body;
     }
     void CheckMarketWidget(){
-        var fixture=new Placement();
-        var options=MarketSettings(fixture);
-        decimal amount;
+        var fixture=new Placement();var options=MarketSettings(fixture);decimal amount;
         CheckStudio(TryMarketAmount("1,025",out amount)&&amount==1.025m&&!TryMarketAmount("-5",out amount),"Currency input accepts decimal comma without accepting negative amounts");
         CheckStudio(FormatMarketRate(.000012m,"BTC").Replace(',','.')=="0.000012","Tiny crypto values remain distinguishable from zero");
         var result=MarketsWidgetPreview(fixture);
         var grid=StudioTestChildren(result).OfType<System.Windows.Controls.Primitives.UniformGrid>().Single(x=>x.Name=="MarketPreviewRows");
-        CheckStudio(grid.Columns==2&&grid.Children.Count==9,"Converter starts at one USD and all nine requested targets in two columns");
-        var panel=new StackPanel();
-        AddMarketOptions(panel,fixture,()=>{});
+        var badges=StudioTestChildren(grid).OfType<Image>().ToArray();
+        CheckStudio(grid.Columns==2&&grid.Children.Count==10&&badges.Length==10&&badges.All(i=>i.Source is DrawingImage)&&
+            badges.Select(x=>x.Source).Distinct().Count()==10,"Two columns render all ten recognizable offline badges starting with USD");
+        var panel=new StackPanel();AddMarketOptions(panel,fixture,()=>{});
         StudioTestChildren(panel).OfType<ComboBox>().Single(x=>x.Name=="MarketSettingsColumns").SelectedIndex=0;
         StudioTestChildren(panel).OfType<ComboBox>().Single(x=>x.Name=="MarketSettingsSource").SelectedItem="BTC";
         StudioTestChildren(panel).OfType<TextBox>().Single(x=>x.Name=="MarketSettingsAmount").Text="12.50";
         var copy=json.Deserialize<MarketOptions>(json.Serialize(options.Copy()));
         CheckStudio(copy.Columns==1&&copy.Source=="BTC"&&copy.Amount==12.5m&&copy.Targets.Contains("BYN"),"Custom converter settings persist");
+        var live=p.Layout["markets"];var oldOptions=live.Markets;
+        live.Markets=new MarketOptions();
+        try{
+            marketBook.LoadSelfTestQuotes();
+            PaintMarketsWidget(live);
+            string order=String.Join(",",liveMarketRows.Children.OfType<Border>().Select(c=>(string)c.Tag));
+            var eur=liveMarketCells["EUR"].Amount;var usd=liveMarketCells["USD"].Amount;
+            eur.Text="3.125";eur.CaretIndex=2;PaintMarketsWidget(live);
+            CheckStudio(ReferenceEquals(eur,liveMarketCells["EUR"].Amount)&&eur.CaretIndex==2&&eur.Text=="3.125",
+                "Recalculation keeps the edited input instance, exact text and caret");
+            decimal usdAmount;
+            CheckStudio(TryMarketAmount(usd.Text,out usdAmount)&&Math.Abs(usdAmount-3.90625m)<=.00005m&&liveMarketCells["BYN"].Amount.Text=="—"&&live.Markets.Source=="USD",
+                "Editing EUR updates USD immediately and an unavailable currency does not become zero");
+            CommitMarketCell(live,"EUR",false);
+            CheckStudio(live.Markets.Source=="EUR"&&live.Markets.Amount==3.125m&&order==String.Join(",",liveMarketRows.Children.OfType<Border>().Select(c=>(string)c.Tag)),
+                "Committing another base retains its precise amount and keeps the row order");
+            live.Markets=live.Markets.Copy();PaintMarketsWidget(live);
+            CheckStudio(liveMarketCells["EUR"].Amount.Text.Replace(',','.')=="3.125"&&order==String.Join(",",liveMarketRows.Children.OfType<Border>().Select(c=>(string)c.Tag)),
+                "Reopening restores the new base without moving currency cards");
+        }finally{live.Markets=oldOptions;PaintMarketsWidget(live);}
     }
     void AddMarketOptions(StackPanel box,Placement draft,Action redraw){
         var options=MarketSettings(draft);
@@ -195,7 +407,11 @@ public partial class Desk {
         box.Children.Add(StudioTitle(L("Конвертация","Conversion"),15));
         box.Children.Add(Label(L("Исходная валюта","From currency"),12,StudioMuted));
         var source=NewMarketSource(ValidMarketCode(options.Source,"USD"));source.Name="MarketSettingsSource";box.Children.Add(source);
-        source.SelectionChanged+=(s,e)=>{if(source.SelectedItem!=null){options.Source=(string)source.SelectedItem;redraw();}};
+        source.SelectionChanged+=(s,e)=>{
+            var code=source.SelectedItem as string;
+            if(code==null)return;
+            options.Source=code;options.PinnedSource=code=="USD"||MarketTargets(options).Contains(code)?"":code;redraw();
+        };
         box.Children.Add(Label(L("Сумма","Amount"),12,StudioMuted));
         var amount=NewMarketAmount(options.Amount);amount.Name="MarketSettingsAmount";box.Children.Add(amount);
         amount.TextChanged+=(s,e)=>{decimal value;if(TryMarketAmount(amount.Text,out value)){options.Amount=value;redraw();}};
@@ -204,13 +420,14 @@ public partial class Desk {
         columns.Items.Add(L("Один столбец","One column"));columns.Items.Add(L("Два столбца","Two columns"));columns.SelectedIndex=options.Columns==1?0:1;box.Children.Add(columns);
         columns.SelectionChanged+=(s,e)=>{if(columns.SelectedIndex>=0){options.Columns=columns.SelectedIndex+1;redraw();}};
         box.Children.Add(StudioTitle(L("Показывать курсы","Show rates for"),14));
-        var hint=Label(L("Выберите валюты и криптовалюты. Исходная валюта не дублируется в списке.","Pick fiat currencies and cryptocurrencies. The source is not repeated."),11,StudioMuted);
+        var hint=Label(L("Выберите валюты и криптовалюты. USD всегда слева вверху; базой может быть любая ячейка.","Pick fiat currencies and cryptocurrencies. USD stays first; any field can be the base."),11,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;box.Children.Add(hint);
         foreach(var group in new[]{MarketBook.Fiat,MarketBook.Crypto}){
             bool crypto=ReferenceEquals(group,MarketBook.Crypto);
             box.Children.Add(Label(crypto?L("Криптовалюты","Cryptocurrencies"):L("Валюты","Fiat currencies"),11,StudioMuted));
             var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Margin=new Thickness(0,0,0,5)};box.Children.Add(grid);
             foreach(string code in group){
+                if(code=="USD")continue;
                 string captured=code;
                 var check=new CheckBox{Content=code,IsChecked=options.Targets.Contains(code),Foreground=StudioText,Margin=new Thickness(0,2,5,2)};
                 check.Tag=code;grid.Children.Add(check);

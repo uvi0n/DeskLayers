@@ -10,8 +10,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("0.10.28.0")]
-[assembly: AssemblyFileVersion("0.10.28.0")]
+[assembly: AssemblyVersion("0.10.29.0")]
+[assembly: AssemblyFileVersion("0.10.29.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
