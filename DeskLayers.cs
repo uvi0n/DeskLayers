@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public Placement Draft(){return (Placement)MemberwiseClone();} public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public Placement Draft(){return (Placement)MemberwiseClone();} public bool StudioMusicArt=true,StudioMusicGlow=true; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
@@ -24,7 +24,8 @@ public class Profile {
     public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=true, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
     public bool Clock = true, Weather = true;
     public string Forecast = "";
-    public bool StudioMotion=true; public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
+    public bool StudioMotion=true, StudioUseWallpaper=false;
+    public Dictionary<string,Dictionary<string,StudioCoordinate>> LayoutPresets = new Dictionary<string,Dictionary<string,StudioCoordinate>>(); public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
     public DateTime Updated;
 }
 
@@ -91,7 +92,7 @@ public partial class Desk : Window {
             }
         } catch(Exception) { }
     }
-    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible; }
+    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery(); }
     void UpdateClock() {
         var now=DateTime.Now;
         if(clock!=null) { clock.Text=now.ToString("HH:mm"); calendar.Text=now.ToString("dd MMMM",new CultureInfo("ru-RU")); date.Text=now.ToString("dddd, d MMMM",new CultureInfo("ru-RU")); }
@@ -99,7 +100,7 @@ public partial class Desk : Window {
     }
     DateTime retry;
     void Tick() {
-        minute.Stop(); UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (DateTime.UtcNow-p.Updated).TotalMinutes>=30) FetchWeather();
+        minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (DateTime.UtcNow-p.Updated).TotalMinutes>=30) FetchWeather();
         minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {

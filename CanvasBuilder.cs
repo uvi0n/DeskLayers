@@ -53,6 +53,21 @@ public partial class Desk {
         else foreach(Border cell in canvas.Children)((TextBlock)cell.Child).Text=LayerValue((StudioBlock)cell.Tag);
         return true;
     }
+    static List<StudioBlock> StudioTemplate(int kind){
+        var b=new List<StudioBlock>();
+        if(kind==0){
+            b.Add(new StudioBlock{Content="Текст:СЕГОДНЯ",X=23,Y=19,Width=170,Height=27,Size=14,Ink="#9CE7C1"});
+            b.Add(new StudioBlock{Content="Время",X=22,Y=52,Width=318,Height=92,Size=67});
+            b.Add(new StudioBlock{Content="Дата",X=24,Y=159,Width=290,Height=44,Size=25});
+            b.Add(new StudioBlock{Content="Погода",X=24,Y=218,Width=200,Height=42,Size=23,Ink="#B8D7E8"});
+        }else{
+            b.Add(new StudioBlock{Content="Текст:СЕЙЧАС ИГРАЕТ",X=23,Y=25,Width=260,Height=32,Size=15,Ink="#9CE7C1"});
+            b.Add(new StudioBlock{Content="Трек",X=23,Y=93,Width=374,Height=62,Size=32});
+            b.Add(new StudioBlock{Content="Линия",X=23,Y=157,Width=340,Height=37,Size=25,Ink="#B8D7E8"});
+            b.Add(new StudioBlock{Content="Время",X=24,Y=209,Width=210,Height=53,Size=33});
+        }
+        return b;
+    }
     void StudioBuilder(string id){
         var view=new DockPanel{Margin=new Thickness(18,0,12,12)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);view.Children.Add(header);
@@ -93,7 +108,11 @@ public partial class Desk {
             if(key.StartsWith("block-")){p.Titles[key]=d.Name;tiles[key].Title=d.Name;CardsRefresh(key,d.Name);}
             RefreshBlocks();Save();ShowStudioLibrary();
         },true));
-        leftPanel.Children.Add(StudioTitle("Блоки",16));
+        var templateBox=new StackPanel{Margin=new Thickness(0,0,0,10)};
+        templateBox.Children.Add(StudioTitle("Начать с шаблона",14));
+        templateBox.Children.Add(StudioButton("Время и погода",()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(0);selected=1;refresh();},true));
+        templateBox.Children.Add(StudioButton("Музыка и часы",()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(1);selected=1;refresh();}));
+        leftPanel.Children.Add(templateBox);leftPanel.Children.Add(StudioTitle("Блоки",16));
         foreach(string value in BuilderKinds){
             string kind=value;Action<Point?> add=where=>{if(blocks.Count>=32)return;checkpoint();var b=new StudioBlock{Content=kind=="Текст"?"Текст:Новый текст":kind,X=where.HasValue?where.Value.X:30+(blocks.Count/4)*75,Y=where.HasValue?where.Value.Y:22+(blocks.Count%4)*64,Width=kind=="Время"?180:145,Height=kind=="Время"?66:39,Size=kind=="Время"?43:20};NormalizeBlock(b);blocks.Add(b);selected=blocks.Count-1;refresh();};
             var button=StudioButton("＋ "+kind,()=>add(null));leftPanel.Children.Add(button);
@@ -103,9 +122,11 @@ public partial class Desk {
         }
         var snapOption=Option(leftPanel,"Привязка к сетке",true);snapOption.Checked+=(s,e)=>snap=true;snapOption.Unchecked+=(s,e)=>snap=false;
         leftPanel.Children.Add(StudioTitle("Слои",16));leftPanel.Children.Add(layerList);
-        layers=()=>{layerList.Children.Clear();for(int i=blocks.Count-1;i>=0;i--){int choice=i;var b=StudioButton(LayerTitle(blocks[i]),()=>{selected=choice;refresh();},choice==selected);layerList.Children.Add(b);}};
+        layers=()=>{templateBox.Visibility=ShowIf(blocks.Count==0);layerList.Children.Clear();for(int i=blocks.Count-1;i>=0;i--){int choice=i;var b=StudioButton(LayerTitle(blocks[i]),()=>{selected=choice;refresh();},choice==selected);layerList.Children.Add(b);}};
         Action<int> moveLayer=direction=>{if(selected<0||selected+direction<0||selected+direction>=blocks.Count)return;checkpoint();var item=blocks[selected];blocks.RemoveAt(selected);selected+=direction;blocks.Insert(selected,item);refresh();};
         Action delete=()=>{if(selected<0)return;checkpoint();blocks.RemoveAt(selected);selected=-1;refresh();};
+        Action duplicate=()=>{if(selected<0||blocks.Count>=32)return;checkpoint();var copy=blocks[selected].Copy();copy.X+=16;copy.Y+=16;NormalizeBlock(copy);blocks.Insert(selected+1,copy);selected++;refresh();};
+        Action center=()=>{if(selected<0)return;checkpoint();var b=blocks[selected];b.X=(420-b.Width)/2;b.Y=(280-b.Height)/2;NormalizeBlock(b);refresh();};
         paint=()=>{
             canvas.Children.Clear();canvas.Children.Add(new Border{Background=ColorBrush("#80101620"),Width=420,Height=280,IsHitTestVisible=false});
             if(blocks.Count==0){var empty=Label("Перетащите блок сюда",17,Brushes.White);Canvas.SetLeft(empty,116);Canvas.SetTop(empty,122);canvas.Children.Add(empty);}
@@ -135,9 +156,14 @@ public partial class Desk {
             properties.Children.Add(Label("Цвет · #RRGGBB",12,StudioMuted));var color=new TextBox{Text=b.Ink};properties.Children.Add(color);
             color.PreviewKeyDown+=(s,e)=>{if(e.Key!=Key.Enter)return;checkpoint();b.Ink=color.Text.Trim();NormalizeBlock(b);refresh();e.Handled=true;};
             if(BlockKind(b.Content)=="Текст"){properties.Children.Add(Label("Текст",12,StudioMuted));var literal=new TextBox{Text=LayerTitle(b)};properties.Children.Add(literal);literal.PreviewKeyDown+=(s,e)=>{if(e.Key!=Key.Enter)return;checkpoint();b.Content="Текст:"+literal.Text;NormalizeBlock(b);refresh();e.Handled=true;};}
-            properties.Children.Add(StudioButton("Выше в слоях",()=>moveLayer(1)));properties.Children.Add(StudioButton("Ниже в слоях",()=>moveLayer(-1)));properties.Children.Add(StudioButton("Удалить блок",delete));
+            properties.Children.Add(StudioButton("Выше в слоях",()=>moveLayer(1)));properties.Children.Add(StudioButton("Ниже в слоях",()=>moveLayer(-1)));properties.Children.Add(StudioButton("Дублировать слой",duplicate));properties.Children.Add(StudioButton("В центр холста",center));properties.Children.Add(StudioButton("Удалить блок",delete));
         };
-        view.PreviewKeyDown+=(s,e)=>{if(e.OriginalSource is TextBox)return;if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Z){prev();e.Handled=true;}if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Y){next();e.Handled=true;}};
+        view.PreviewKeyDown+=(s,e)=>{if(e.OriginalSource is TextBox)return;if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Z){prev();e.Handled=true;}if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Y){next();e.Handled=true;}
+            if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.D){duplicate();e.Handled=true;}
+            if(selected<0 || (Keyboard.Modifiers&ModifierKeys.Control)!=0)return;
+            int n=(Keyboard.Modifiers&ModifierKeys.Shift)!=0?8:1;int x=e.Key==Key.Left?-n:e.Key==Key.Right?n:0,y=e.Key==Key.Up?-n:e.Key==Key.Down?n:0;
+            if(x!=0||y!=0){checkpoint();var block=blocks[selected];block.X+=x;block.Y+=y;NormalizeBlock(block);refresh();e.Handled=true;}
+        };
         SetStudioSection("Конструктор",view);refresh();
     }
     void CardsRefresh(string key,string name){Border card;if(!covers.TryGetValue(key,out card))return;int i=cards.Children.IndexOf(card);cards.Children.Remove(card);Card(key,name,"⊞");var newer=covers[key];cards.Children.Remove(newer);cards.Children.Insert(i,newer);newer.Width=card.Width;newer.Height=card.Height;}

@@ -9,7 +9,7 @@ public partial class Desk {
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
         string theme=draft.Theme??p.Theme;
         bool light=theme=="Paper" || theme=="Sorbet" || theme==Lemon || theme==Mint || theme==Rose;
-        var ink=light?ColorBrush("#30272B"):theme=="Pixel Arcade"?ColorBrush("#BAF49C"):Brushes.White;
+        var ink=draft.Material=="Под обои"?Brushes.White:light?ColorBrush("#30272B"):theme=="Pixel Arcade"?ColorBrush("#BAF49C"):Brushes.White;
         string top="#252F39",bottom="#161E27";
         switch(theme){case "Paper":top="#F3E6CF";bottom="#EEEADF";break;case "Sorbet":top="#FFD8BA";bottom="#F1B9CB";break;case "Orchid":top="#513551";bottom="#2F263E";break;case "Vinyl":top="#252327";bottom="#101012";break;case "Glacier":top="#184760";bottom="#23314E";break;case Lemon:top=bottom="#FFE994";break;case Mint:top=bottom="#B5E6C7";break;case Rose:top=bottom="#F5C4CF";break;}
         var body=new StackPanel{Width=IsMedia(id)?300:255};
@@ -32,6 +32,6 @@ public partial class Desk {
         else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(Label(t.Text,t.FontSize,ink));
         double scale=draft.Scale>0?draft.Scale:p.Scale;
         var frame=new Border{Child=body,Padding=new Thickness(16),CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=theme=="Pixel Arcade"?PixelPaper():(Brush)new LinearGradientBrush(ColorBrush(top).Color,ColorBrush(bottom).Color,25),LayoutTransform=new ScaleTransform(scale,scale)};
-        frame.ToolTip=draft.Locked?"Положение закреплено":"Положение свободно";StudioMaterial(frame,draft);return frame;
+        frame.ToolTip=draft.Locked?"Положение закреплено":"Положение свободно";StudioMaterial(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art??Sample("Dynasty"));return frame;
     }
 }
