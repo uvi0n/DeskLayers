@@ -32,7 +32,8 @@ public partial class Desk {
     string studioTrackAlbum="",lyricsKey=null,loadedOnlineLyricsKey=null,lyricVariantsKey=null;
     LyricsRecord[] lyricVariants=new LyricsRecord[0];
     int displayLyricsIndex=-2;
-    bool displayLyricIntro;
+    bool displayLyricIntro,displayLyricEnd,holdLyricFootprint;
+    TextBlock lyricTeaser;
     LyricView studioLyricsPanel;
     Grid lyricViewport;
     DockPanel lyricRegion;
@@ -294,6 +295,10 @@ public partial class Desk {
         plainLyricText=Label("",13,Brushes.White);plainLyricText.TextWrapping=TextWrapping.Wrap;plainLyricText.TextTrimming=TextTrimming.None;
         plainLyricPane=new ScrollViewer{Content=plainLyricText,Margin=new Thickness(0,7,0,0),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Visibility=Visibility.Collapsed};
         lyricViewport.Children.Add(plainLyricPane);
+        lyricTeaser=Label("",13,Brushes.White);lyricTeaser.Name="PendingLyricLine";lyricTeaser.Opacity=.5;
+        lyricTeaser.VerticalAlignment=VerticalAlignment.Bottom;lyricTeaser.Margin=new Thickness(0,0,0,4);
+        lyricTeaser.TextWrapping=TextWrapping.Wrap;lyricTeaser.TextTrimming=TextTrimming.None;lyricTeaser.Visibility=Visibility.Collapsed;
+        lyricViewport.Children.Add(lyricTeaser);
         lyricSizer=new System.Windows.Controls.Primitives.Thumb{Name="SongLyricsResizeGrip",Width=42,Height=11,HorizontalAlignment=HorizontalAlignment.Center,
             Cursor=System.Windows.Input.Cursors.SizeNS,ToolTip=L("Потяни, чтобы изменить высоту только текста песни","Drag to resize only the lyrics")};
         lyricSizer.Template=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Thumb'><Grid Background='Transparent'><Border Name='grip' Width='26' Height='3' CornerRadius='2' Background='#8CA7B7' Opacity='.45' HorizontalAlignment='Center' VerticalAlignment='Center'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='grip' Property='Opacity' Value='.9'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
@@ -319,16 +324,18 @@ public partial class Desk {
     void ApplyLyricArea(Placement pos){
         if(lyricViewport==null)return;
         double size=LyricTextSize(pos),height=LyricRegionHeight(pos);
-        lyricViewport.Height=height>0?Math.Max(36,height):Double.NaN;
-        plainLyricPane.MaxHeight=height>0?Double.PositiveInfinity:Math.Max(70,size*1.52*VisibleLyricLines(pos)+10);
-        syncedLyricScroll.MaxHeight=height>0?Double.PositiveInfinity:285;
-        plainLyricText.FontSize=size;
+        lyricViewport.Height=height>0?Math.Max(36,height):Math.Max(33,size*1.43*VisibleLyricLines(pos)+13);
+        plainLyricPane.MaxHeight=syncedLyricScroll.MaxHeight=Double.PositiveInfinity;
+        plainLyricText.FontSize=lyricTeaser.FontSize=size;
+        lyricTeaser.Foreground=WidgetBrush(pos,"lyrics-next",ThemeWidgetAccent(pos));
         lyricSizer.Visibility=ShowIf(!pos.Locked);
     }
     void UpdateLyricRegion(){
         if(lyricRegion!=null){
             syncedLyricScroll.Visibility=studioLyricsPanel.Visibility;
-            lyricRegion.Visibility=ShowIf(studioLyricsPanel.Visibility==Visibility.Visible||plainLyricPane.Visibility==Visibility.Visible);
+            bool showing=studioLyricsPanel.Visibility==Visibility.Visible||plainLyricPane.Visibility==Visibility.Visible||lyricTeaser.Visibility==Visibility.Visible;
+            if(showing)holdLyricFootprint=true;
+            lyricRegion.Visibility=showing?Visibility.Visible:holdLyricFootprint?Visibility.Hidden:Visibility.Collapsed;
         }
     }
     FrameworkElement LyricPreview(Placement draft,Brush ink,Brush accent){
@@ -380,43 +387,63 @@ public partial class Desk {
         for(int i=Math.Max(0,index+1);i<rows.Length;i++)if(!String.IsNullOrWhiteSpace(rows[i].Text))return i;
         return -1;
     }
+    static double LastLyricStop(TimedLine[] rows,int last,double totalSeconds){
+        double start=rows[last].Seconds;
+        for(int i=last+1;i<rows.Length;i++){
+            // Caption files and some LRC tracks give an explicit empty end cue.
+            if(rows[i].Seconds>start&&String.IsNullOrWhiteSpace(rows[i].Text))
+                return totalSeconds>start?Math.Min(totalSeconds,rows[i].Seconds):rows[i].Seconds;
+        }
+        double hold=Bound(2.1+rows[last].Text.Length*.09,3,9);
+        return totalSeconds>start?Math.Min(totalSeconds,start+hold):start+hold;
+    }
+    void HideLyricBodies(){
+        studioLyricsPanel.Visibility=plainLyricPane.Visibility=lyricTeaser.Visibility=Visibility.Collapsed;
+        UpdateLyricRegion();
+    }
     void PaintLoadedLyrics(bool clockAvailable,double seconds){
         bool intro=false;
         int index=clockAvailable?VisibleLyricIndex(trackLyrics,seconds,out intro):-1;
-        if(!clockAvailable&&displayLyricsIndex>=0&&displayLyricsIndex<trackLyrics.Length&&
-            NextLyricIndex(trackLyrics,displayLyricsIndex)<0){
-            // A player can drop its clock right after the last sung cue. Keep that cue until the track changes.
-            index=displayLyricsIndex;
-        }
+        if(!clockAvailable&&displayLyricEnd){HideLyricBodies();return;}
         if(index<0){
-            studioLyricsPanel.Visibility=Visibility.Collapsed;displayLyricsIndex=-2;displayLyricIntro=false;
+            studioLyricsPanel.Visibility=lyricTeaser.Visibility=Visibility.Collapsed;displayLyricsIndex=-2;displayLyricIntro=false;
             var readable=currentReadableLyrics??"";
             if(plainLyricText.Text!=readable){plainLyricText.Text=readable;plainLyricPane.ScrollToTop();}
             plainLyricPane.Visibility=ShowIf(readable.Length>0);UpdateLyricRegion();return;
         }
-        plainLyricPane.Visibility=Visibility.Collapsed;
+        int nextIndex=NextLyricIndex(trackLyrics,index);
+        if(nextIndex<0&&seconds>=LastLyricStop(trackLyrics,index,duration.TotalSeconds)){
+            displayLyricEnd=true;displayLyricsIndex=-2;displayLyricIntro=false;HideLyricBodies();return;
+        }
+        displayLyricEnd=false;
+        if(seconds<trackLyrics[index].Seconds){
+            lyricTeaser.Text=trackLyrics[index].Text;lyricTeaser.Visibility=Visibility.Visible;
+            studioLyricsPanel.Visibility=plainLyricPane.Visibility=Visibility.Collapsed;
+            displayLyricsIndex=-2;displayLyricIntro=false;UpdateLyricRegion();return;
+        }
+        lyricTeaser.Visibility=plainLyricPane.Visibility=Visibility.Collapsed;
         if(index!=displayLyricsIndex||intro!=displayLyricIntro){
             bool sequential=displayLyricsIndex>=0&&NextLyricIndex(trackLyrics,displayLyricsIndex)==index&&!intro;
             displayLyricsIndex=index;displayLyricIntro=intro;syncedLyricScroll.ScrollToTop();
             string lyric=trackLyrics[index].Text;
             studioLyricsPanel.Visibility=Visibility.Visible;
             var next=intro?new string[0]:FollowingLyrics(trackLyrics,index,VisibleLyricLines(p.Layout["music"]));
-            int nextIndex=NextLyricIndex(trackLyrics,index);
             double intervalMs=nextIndex<0?Double.PositiveInfinity:Math.Max(0,trackLyrics[nextIndex].Seconds-seconds)*1000;
-            studioLyricsPanel.SetLines(lyric,next,playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!intro,sequential,intervalMs);
-            UpdateLyricRegion();
+            studioLyricsPanel.SetLines(lyric,next,playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation,sequential,intervalMs);
         }
-        studioLyricsPanel.SetProgress(clockAvailable?LyricProgress(trackLyrics,index,seconds,duration.TotalSeconds):1);
+        studioLyricsPanel.SetProgress(LyricProgress(trackLyrics,index,seconds,duration.TotalSeconds));
+        UpdateLyricRegion();
     }
     void RenderStudioLyrics(double seconds){
         if(studioLyricsPanel==null)return;
         var placement=p.Layout["music"];string key=CurrentLyricsTrack();
         if(!placement.StudioLyrics||studioFocus||String.IsNullOrEmpty(key)){
-            studioLyricsPanel.Visibility=plainLyricPane.Visibility=Visibility.Collapsed;UpdateLyricRegion();displayLyricsIndex=-2;displayLyricIntro=false;return;
+            if(!placement.StudioLyrics||session==null||studioFocus)holdLyricFootprint=false;
+            HideLyricBodies();displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;return;
         }
         string onlineKey=CurrentOnlineLyricsKey();
         if(lyricsKey!=key||loadedOnlineLyricsKey!=onlineKey){
-            lyricsKey=key;loadedOnlineLyricsKey=onlineKey;displayLyricsIndex=-2;displayLyricIntro=false;
+            lyricsKey=key;loadedOnlineLyricsKey=onlineKey;displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;
             trackLyrics=new TimedLine[0];currentPlainLyrics=null;string path;
             if(p.StudioLyricsFiles.TryGetValue(key,out path))try{trackLyrics=LocalLyrics(path,out currentPlainLyrics);}catch(Exception){}
             TimedLine[] online;
@@ -478,14 +505,25 @@ public partial class Desk {
         var activeRow=studioLyricsPanel.Children.OfType<Grid>().Single().Children.OfType<TextBlock>().First();
         var nextLines=studioLyricsPanel.Children.OfType<StackPanel>().Single();
         PaintLoadedLyrics(true,0);
-        CheckStudio(activeRow.Text=="First fixture"&&nextLines.Children.OfType<TextBlock>().All(line=>line.Visibility==Visibility.Collapsed)&&
-            plainLyricPane.Visibility==Visibility.Collapsed,"Only the first line appears during intro");
+        var steadyHeight=lyricViewport.Height;
+        lyricRegion.Measure(new Size(235,300));double steadyMeasuredHeight=lyricRegion.DesiredSize.Height;
+        CheckStudio(lyricTeaser.Text=="First fixture"&&lyricTeaser.Visibility==Visibility.Visible&&lyricTeaser.Opacity==.5&&
+            lyricTeaser.VerticalAlignment==VerticalAlignment.Bottom&&studioLyricsPanel.Visibility==Visibility.Collapsed&&
+            plainLyricPane.Visibility==Visibility.Collapsed,"First lyric is a dim hint at the bottom before its timestamp");
         PaintLoadedLyrics(true,2.1);
         CheckStudio(activeRow.Text=="First fixture"&&nextLines.Children.OfType<TextBlock>().All(line=>line.Visibility==Visibility.Collapsed),"The opening cue remains alone even after its timestamp");
         PaintLoadedLyrics(true,4.1);CheckStudio(activeRow.Text=="Second fixture"&&nextLines.Children.OfType<TextBlock>().Any(line=>line.Visibility==Visibility.Visible),"On advance the next sung line takes the first position and later cues appear");
+        PaintLoadedLyrics(true,6.1);
+        CheckStudio(activeRow.Text=="Last fixture"&&studioLyricsPanel.Visibility==Visibility.Visible,"Last sung line is displayed");
         PaintLoadedLyrics(true,8.5);PaintLoadedLyrics(false,0);
-        CheckStudio(activeRow.Text=="Last fixture"&&nextLines.Children.OfType<TextBlock>().All(line=>line.Visibility==Visibility.Collapsed)&&
-            plainLyricPane.Visibility==Visibility.Collapsed,"The last lyric remains past the trailing blank cue and missing final clock");
+        lyricRegion.Measure(new Size(235,300));
+        CheckStudio(studioLyricsPanel.Visibility==Visibility.Collapsed&&plainLyricPane.Visibility==Visibility.Collapsed&&
+            lyricTeaser.Visibility==Visibility.Collapsed&&lyricRegion.Visibility==Visibility.Hidden&&lyricViewport.Height==steadyHeight&&Math.Abs(lyricRegion.DesiredSize.Height-steadyMeasuredHeight)<.1,
+            "Lyrics disappear at the end without opening the whole text or moving the player");
+        PaintLoadedLyrics(true,0);
+        CheckStudio(lyricTeaser.Visibility==Visibility.Visible,"Seeking to the beginning restores the cue preview");
+        var untimedEnd=ReadTimedLyrics("[00:02]Ending fixture");
+        CheckStudio(LastLyricStop(untimedEnd,0,4)==4&&LastLyricStop(untimedEnd,0,90)<12,"Last line without explicit end does not stay through the whole instrumental outro");
         var motion=new LyricView();motion.SetLook(draft,Brushes.White,Brushes.Gray);motion.SetLines("Last sung line",new[]{"New line"},false);
         motion.Measure(new Size(230,110));motion.Arrange(new Rect(0,0,230,110));motion.UpdateLayout();
         var animatedRow=motion.Children.OfType<Grid>().Single();motion.SetLines("New line",new[]{"Further line"},true,true,900);

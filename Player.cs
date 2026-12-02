@@ -138,34 +138,57 @@ public partial class Desk {
             if(!ok) UpdatePlayer();
         }catch(Exception){UpdatePlayer();}
     }
-    void PlaybackChanged(GlobalSystemMediaTransportControlsSession s,PlaybackInfoChangedEventArgs e){Dispatcher.BeginInvoke(new Action(UpdatePlayer));}
-    void TimelineChanged(GlobalSystemMediaTransportControlsSession s,TimelinePropertiesChangedEventArgs e){Dispatcher.BeginInvoke(new Action(UpdatePlayer));}
+    void QueueMediaUpdate(GlobalSystemMediaTransportControlsSession source){
+        Dispatcher.BeginInvoke(new Action(()=>{if(!readingTrack&&ReferenceEquals(source,session))UpdatePlayer();}));
+    }
+    void PlaybackChanged(GlobalSystemMediaTransportControlsSession s,PlaybackInfoChangedEventArgs e){QueueMediaUpdate(s);}
+    void TimelineChanged(GlobalSystemMediaTransportControlsSession s,TimelinePropertiesChangedEventArgs e){QueueMediaUpdate(s);}
     static Visibility ShowIf(bool on){return on?Visibility.Visible:Visibility.Collapsed;}
     void UpdatePlayer(){
-        progress.Stop();var pos=p.Layout["music"];
+        var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
-        previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;
-        canSeek=false;endTime.Text="";if(dragSource==null)track.Value=0;duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);playing=false;playerName.Text="";elapsed.Text="";
-        UpdateVolumePolling(session!=null&&!studioFocus&&pos.Visible&&pos.Volume);
-        if(session==null){PaintVolume(null);RefreshMusicScenery();RenderStudioLyrics(0);return;}
+        // Reserve room for elapsed/duration so proportional digits cannot move the bar on every tick.
+        timeline.ColumnDefinitions[0].MinWidth=pos.Time?32:0;timeline.ColumnDefinitions[2].MinWidth=pos.Time?32:0;endTime.TextAlignment=TextAlignment.Right;
+        var sourceSession=session;
+        UpdateVolumePolling(sourceSession!=null&&!studioFocus&&pos.Visible&&pos.Volume);
+        if(sourceSession==null){
+            previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
+            progress.Stop();duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);
+            playerName.Text="";PaintTime();PaintVolume(null);RefreshMusicScenery();return;
+        }
         try{
-            var info=session.GetPlaybackInfo();var c=info.Controls;playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            TransportIcons();canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
+            var info=sourceSession.GetPlaybackInfo();var c=info.Controls;var t=sourceSession.GetTimelineProperties();
+            string source=sourceSession.SourceAppUserModelId;
+            string label=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
+            playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
             previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;
-            string source=session.SourceAppUserModelId;playerName.Text=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
-            if(String.IsNullOrEmpty(playerName.Text))playerName.Text=source;
-            var t=session.GetTimelineProperties();position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
-            PaintTime();progress.Interval=TimeSpan.FromMilliseconds(!pos.StudioLyrics?1000:LyricStyle(pos)=="karaoke"?90:160);
-            if(playing && (pos.Time || pos.TrackBar || pos.StudioLyrics) && pos.Visible && !studioFocus)progress.Start();
-        }catch(Exception){}
+            label=String.IsNullOrEmpty(label)?source:label;if(playerName.Text!=label)playerName.Text=label;
+            position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
+            TransportIcons();
+        }catch(Exception){ }
+        PaintTime();
+        var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics?1000:LyricStyle(pos)=="karaoke"?90:160);
+        if(progress.Interval!=refresh)progress.Interval=refresh;
+        bool needsProgress=playing&&(pos.Time||pos.TrackBar||pos.StudioLyrics)&&pos.Visible&&!studioFocus;
+        if(needsProgress&&!progress.IsEnabled)progress.Start();
+        else if(!needsProgress&&progress.IsEnabled)progress.Stop();
         ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
     }
     void PaintTime(){
         double seconds=CurrentMediaSeconds();
-        RenderStudioLyrics(seconds);if(duration.TotalSeconds<=0){elapsed.Text="";return;}
+        if(!readingTrack)RenderStudioLyrics(seconds);
+        if(duration.TotalSeconds<=0){
+            if(elapsed.Text!=""||endTime.Text!=""){elapsed.Text="";endTime.Text="";}
+            if(dragSource==null&&track.Value!=0)track.Value=0;
+            return;
+        }
         var cursor=TimeSpan.FromSeconds(Math.Max(0,Math.Min(duration.TotalSeconds,seconds)));
-        string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";elapsed.Text=cursor.ToString(format);endTime.Text=duration.ToString(format);if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
+        string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";
+        string current=cursor.ToString(format),total=duration.ToString(format);
+        if(elapsed.Text!=current)elapsed.Text=current;if(endTime.Text!=total)endTime.Text=total;
+        if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
     }
 }
 

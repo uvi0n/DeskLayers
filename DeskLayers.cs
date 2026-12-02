@@ -55,6 +55,9 @@ public partial class Desk : Window {
 
     public Brush Accent;
     int revision, locationRequest;
+    const int ArtworkHandoffMs=160;
+    bool readingTrack;
+    GlobalSystemMediaTransportControlsSession presentedMedia;
     bool fetching;
     string status="",performer="";
     BitmapSource art;
@@ -109,29 +112,122 @@ public partial class Desk : Window {
             var active=manager.GetSessions().Where(IsLiveMedia).Take(2).ToArray();
             if(active.Length==1)preferred=active[0];
         }
-        if(ReferenceEquals(session,preferred)&&session!=null){UpdatePlayer();return;}
+        if(ReferenceEquals(session,preferred)){if(session!=null&&!readingTrack)UpdatePlayer();return;}
         if(session!=null) { session.PlaybackInfoChanged-=PlaybackChanged; session.TimelinePropertiesChanged-=TimelineChanged; session.MediaPropertiesChanged-=Metadata; }
         session=preferred;
         if(session!=null) { session.PlaybackInfoChanged+=PlaybackChanged; session.TimelinePropertiesChanged+=TimelineChanged; session.MediaPropertiesChanged+=Metadata; }
-        RefreshTrack(); UpdatePlayer();
+        RefreshTrack();
     }
-    void Metadata(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { Dispatcher.BeginInvoke(new Action(RefreshTrack)); }
-    async void RefreshTrack() {
-        int id=++revision; var s=session;studioTrackHasMetadata=false;studioTrackAlbum=lyricTrackTitle=lyricTrackArtist="";
-        status=L("Ожидаю плеер","Waiting for a player"); performer=L("Включите музыку на компьютере","Play something on your PC"); art=null; ShowTrack();
-        if(s==null) return;
-        try { var m=await s.TryGetMediaPropertiesAsync(); if(id!=revision) return;
-            studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=ResolveLyricNames(m.Title,m.Artist,m.AlbumArtist,out lyricTrackTitle,out lyricTrackArtist);
-            status=String.IsNullOrWhiteSpace(m.Title)?L("Без названия","Untitled"):studioTrackHasMetadata?lyricTrackTitle:m.Title;
-            performer=studioTrackHasMetadata?lyricTrackArtist:m.Artist;UpdatePlayer(); ShowTrack();
-            if(m.Thumbnail==null) return;
-            using(var stream=await m.Thumbnail.OpenReadAsync()) using(var input=stream.AsStreamForRead()) {
-                var bmp=new BitmapImage(); bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.DecodePixelWidth=128; bmp.StreamSource=input; bmp.EndInit(); bmp.Freeze();
-                if(id==revision) { art=bmp; ShowTrack(); }
+    void Metadata(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) {
+        Dispatcher.BeginInvoke(new Action(()=>{if(ReferenceEquals(s,session))RefreshTrack();}));
+    }
+    static bool SameTrackCaption(string oldTitle,string oldArtist,string oldAlbum,string title,string artist,string album){
+        return String.Equals(oldTitle,title,StringComparison.OrdinalIgnoreCase)&&String.Equals(oldArtist,artist,StringComparison.OrdinalIgnoreCase)&&
+            String.Equals(oldAlbum??"",album??"",StringComparison.OrdinalIgnoreCase);
+    }
+    async Task<BitmapSource> ReadMusicArtwork(Windows.Storage.Streams.IRandomAccessStreamReference thumbnail,int request){
+        if(thumbnail==null)return null;
+        try{
+            using(var stream=await thumbnail.OpenReadAsync()) using(var input=stream.AsStreamForRead()){
+                if(request!=revision||quitting)return null;
+                var bmp=new BitmapImage();bmp.BeginInit();bmp.CacheOption=BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth=160;bmp.StreamSource=input;bmp.EndInit();bmp.Freeze();
+                return bmp;
             }
-        } catch(Exception) { }
+        }catch(Exception){return null;}
     }
-    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery();RenderStudioLyrics(CurrentMediaSeconds());CheckAutoLyrics(); }
+    async void RefreshTrack(){
+        int request=++revision;var source=session;readingTrack=true;
+        try{
+            if(source==null){
+                // Certain players remove and re-add their Windows media session mid-transition.
+                if(presentedMedia!=null)await Task.Delay(ArtworkHandoffMs);
+                if(request!=revision||quitting)return;
+                presentedMedia=null;studioTrackHasMetadata=false;
+                studioTrackAlbum=lyricTrackTitle=lyricTrackArtist="";
+                status=L("Ожидаю плеер","Waiting for a player");
+                performer=L("Включите музыку на компьютере","Play something on your PC");art=null;
+                readingTrack=false;ShowTrack(true);return;
+            }
+            var data=await source.TryGetMediaPropertiesAsync();
+            if(request!=revision||quitting)return;
+            if((data==null||String.IsNullOrWhiteSpace(data.Title))&&presentedMedia!=null){
+                // Some media sessions publish one empty metadata record between consecutive tracks.
+                await Task.Delay(80);
+                if(request!=revision||quitting)return;
+                data=await source.TryGetMediaPropertiesAsync();
+                if(request!=revision||quitting)return;
+            }
+            if(data==null)throw new InvalidOperationException("No media properties");
+            string resolvedTitle,resolvedArtist;
+            bool names=ResolveLyricNames(data.Title,data.Artist,data.AlbumArtist,out resolvedTitle,out resolvedArtist);
+            string nextTitle=String.IsNullOrWhiteSpace(data.Title)?L("Без названия","Untitled"):names?resolvedTitle:data.Title;
+            string nextArtist=(names?resolvedArtist:data.Artist)??"";
+            bool unchanged=ReferenceEquals(presentedMedia,source)&&SameTrackCaption(status,performer,studioTrackAlbum,nextTitle,nextArtist,data.AlbumTitle);
+            var incoming=unchanged&&art!=null?Task.FromResult<BitmapSource>(null):ReadMusicArtwork(data.Thumbnail,request);
+            // Give fast thumbnails one frame with the labels. Slow thumbnails update only the image later.
+            if(!unchanged&&!incoming.IsCompleted)await Task.WhenAny(incoming,Task.Delay(ArtworkHandoffMs));
+            if(request!=revision||quitting)return;
+            var ready=incoming.IsCompleted?await incoming:null;
+            if(request!=revision||quitting)return;
+            status=nextTitle;performer=nextArtist;studioTrackAlbum=data.AlbumTitle;
+            lyricTrackTitle=resolvedTitle;lyricTrackArtist=resolvedArtist;studioTrackHasMetadata=names;presentedMedia=source;
+            if(ready!=null||!unchanged)art=ready;
+            readingTrack=false;ShowTrack(true);
+            if(ready==null){
+                var late=await incoming;
+                if(late!=null&&request==revision&&!quitting){art=late;PaintMusicArtwork();RefreshMusicScenery();}
+            }
+        }catch(Exception){
+            if(request==revision&&!quitting){
+                readingTrack=false;
+                if(!ReferenceEquals(source,presentedMedia)){
+                    presentedMedia=source;studioTrackHasMetadata=false;
+                    studioTrackAlbum=lyricTrackTitle=lyricTrackArtist="";
+                    status=L("Данные трека недоступны","Track details unavailable");performer="";art=null;
+                }
+                ShowTrack(true);
+            }
+        }finally{if(request==revision)readingTrack=false;}
+    }
+    static readonly Lazy<ImageSource> neutralMusicCover=new Lazy<ImageSource>(()=>{
+        var group=new DrawingGroup();
+        using(var dc=group.Open()){
+            dc.DrawRectangle(ColorBrush("#273541"),null,new Rect(0,0,64,64));
+            dc.DrawGeometry(ColorBrush("#9BAAB5"),null,Geometry.Parse("M28,23 L45,19 45,39 C45,45 35,48 32,42 C30,38 37,35 41,36 L41,25 32,27 32,44 C32,50 22,52 19,47 C17,43 23,40 28,41 Z"));
+        }
+        group.Freeze();var picture=new DrawingImage(group);picture.Freeze();return picture;
+    });
+    void PaintMusicArtwork(){
+        var pixels=(ImageSource)art??neutralMusicCover.Value;
+        if(!ReferenceEquals(cover.Source,pixels))cover.Source=pixels;
+        cover.Visibility=ShowIf(p.Layout["music"].Art);
+    }
+    void ShowTrack(bool updatePlayback=false){
+        if(title.Text!=status)title.Text=status;
+        if(artist.Text!=performer)artist.Text=performer;
+        PaintMusicArtwork();
+        if(updatePlayback){UpdatePlayer();return;}
+        RefreshMusicScenery();
+        if(!readingTrack){RenderStudioLyrics(CurrentMediaSeconds());CheckAutoLyrics();}
+    }
+
+    void CheckBufferedTrackHandoff(){
+        var pos=p.Layout["music"];var originalArt=art;var originalLook=pos.Look.Copy();var visible=pos.Art;
+        try{
+            pos.Art=true;pos.Look.PlayerLayout="cover";ApplyMusicLayout(pos);
+            art=null;PaintMusicArtwork();var fallback=cover.Source;
+            double width=cover.Width,height=cover.Height;
+            CheckStudio(cover.Visibility==Visibility.Visible&&fallback!=null&&width>100,"Track without art keeps album-art footprint");
+            art=BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{32,64,96,255},4);PaintMusicArtwork();
+            CheckStudio(ReferenceEquals(cover.Source,art)&&cover.Width==width&&cover.Height==height,"Incoming artwork doesn't resize the widget");
+            art=null;PaintMusicArtwork();
+            CheckStudio(ReferenceEquals(cover.Source,fallback)&&cover.Width==width,"Missing artwork returns to same-size placeholder");
+            pos.Art=false;PaintMusicArtwork();CheckStudio(cover.Visibility==Visibility.Collapsed,"Artist can still disable cover art");
+            CheckStudio(SameTrackCaption("Track","Artist","Album","track","artist","album")&&
+                !SameTrackCaption("Track","Artist","Album","Track","Artist","Single"),"Handoff only reuses artwork for the same recording caption");
+        }finally{art=originalArt;pos.Look=originalLook;pos.Art=visible;ApplyMusicLayout(pos);PaintMusicArtwork();}
+    }
     void UpdateClock() {
         var now=DateTime.Now;
         if(clock!=null&&clockDay!=null&&date!=null&&calendar!=null){
