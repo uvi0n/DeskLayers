@@ -217,7 +217,14 @@ public partial class Desk {
             CheckStudio(((SolidColorBrush)swatch.Background).Color.A==0,"Transparent has alpha zero even with saved color");
             var good=new LyricsRecord{trackName=" Sound & Light ",artistName="A B",duration=62,syncedLyrics="[00:02]Example"};
             CheckStudio(ExactLyricsHit(good,"sound & light","A B",61)&&!ExactLyricsHit(good,"sound & light","A B",66)&&!ExactLyricsHit(good,"sound & light","C D",62),"Auto-LRC strict matching");
-            CheckStudio(!new Placement().StudioAutoLyrics,"Automatic lookup requires opt-in");
+            CheckStudio(new Placement().StudioLyrics&&!new Placement().StudioAutoLyrics,"Lyrics enabled by default; online lookup remains opt-in");
+            var lyricPrefs=new Placement{StudioLyrics=true,StudioAutoLyrics=true,Visible=false};
+            CheckStudio(!ShouldLookupLyrics(lyricPrefs,false,false)&&ShouldLookupLyrics(lyricPrefs,true,false),"Open lyrics settings can search for hidden widget with consent");
+            lyricPrefs.Visible=true;CheckStudio(ShouldLookupLyrics(lyricPrefs,false,false)&&!ShouldLookupLyrics(lyricPrefs,false,true),"Auto lookup follows desktop visibility and focus");
+            var albumHit=new LyricsRecord{trackName="Track",artistName="Band",albumName="Album",duration=180,syncedLyrics="[00:02]Example"};
+            var ambiguous=new LyricsRecord{trackName="Track",artistName="Band",albumName="Album",duration=220,syncedLyrics="[00:03]Example"};
+            CheckStudio(BestLyricsHit(new[]{albumHit},"Track","Band","Album",0)==albumHit&&BestLyricsHit(new[]{albumHit},"Track","Band","Other",0)==null&&
+                BestLyricsHit(new[]{albumHit,ambiguous},"Track","Band","Album",0)==null,"Incomplete Windows metadata requires unambiguous exact album");
             log.Add("PASS widget font, per-element colors and clock resize");
             log.Add("PASS gallery and search");
             d.p.Layout["weather"].Visible=false;d.EditWidget("weather");measure();
@@ -247,6 +254,14 @@ public partial class Desk {
             if(music.Visible)StudioTestClick(musicDrawer,"Сохранить");else StudioTestClick(musicDrawer,"Добавить на рабочий стол");
             CheckStudio(TransportStyle(music)=="square"&&TransportStyle(json.Deserialize<Placement>(json.Serialize(music)))=="square","Transport style survives save and serialization");
             CheckStudio(ReferenceEquals(d.toggle.Template,transportSkins[1])&&StudioTestChildren(musicDrawer).OfType<Button>().Count(b=>ReferenceEquals(b.Template,transportSkins[1]))>=3,"Widget and preview share the selected button template");
+            var volumePlacement=StudioTestChildren(musicDrawer).OfType<ComboBox>().Single(b=>b.Name=="VolumeAlignmentSelector");
+            CheckStudio(Equals(volumePlacement.SelectedValue,"right"),"Volume defaults to right");
+            volumePlacement.SelectedValue="left";measure();
+            var previewVolume=StudioTestChildren(StudioTestChildren(musicDrawer).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview"))
+                .OfType<DockPanel>().Single(dp=>dp.Children.OfType<Slider>().Any());
+            CheckStudio(previewVolume.HorizontalAlignment==HorizontalAlignment.Left&&d.volumeRow.HorizontalAlignment==HorizontalAlignment.Right,"Volume preview changes without moving saved widget");
+            volumePlacement.SelectedValue="center";StudioTestClick(musicDrawer,"Сохранить");
+            CheckStudio(d.volumeRow.HorizontalAlignment==HorizontalAlignment.Center&&VolumeAlignmentKey(json.Deserialize<Placement>(json.Serialize(music)))=="center","Volume placement is saved and restored");
             measure();capture("16-transport");
             StudioTestClick(musicDrawer,"Текст");measure();capture("17-typography");
             StudioTestClick(musicDrawer,"Лирика");
@@ -299,7 +314,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.10","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.11","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

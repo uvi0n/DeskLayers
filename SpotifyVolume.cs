@@ -20,6 +20,7 @@ public partial class Desk {
         "<DataTrigger Binding='{Binding IsDragging, RelativeSource={RelativeSource AncestorType=Thumb}}' Value='True'><Setter Property='Opacity' Value='1'/></DataTrigger>"+
         "</Style.Triggers></Style></Ellipse.Style></Ellipse></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid>"+
         "<ControlTemplate.Triggers><Trigger Property='IsEnabled' Value='False'><Setter TargetName='rail' Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+    DockPanel volumeRow;
     Slider volumeSlider;
     Button volumeToggle;
     System.Windows.Shapes.Path volumeSpeaker;
@@ -53,8 +54,43 @@ public partial class Desk {
         System.Windows.Automation.AutomationProperties.SetName(slider,L("Громкость приложения, %","App volume, %"));
         return slider;
     }
-    static FrameworkElement SpotifyVolumePreview(Brush ink){
-        var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};
+    static string VolumeAlignmentKey(Placement pos){
+        var value=pos==null||pos.Look==null?null:pos.Look.VolumeAlignment;
+        return value=="left"||value=="center"?value:"right";
+    }
+    static HorizontalAlignment VolumeRowPlacement(Placement pos){
+        switch(VolumeAlignmentKey(pos)){
+            case "left":return HorizontalAlignment.Left;
+            case "center":return HorizontalAlignment.Center;
+            default:return HorizontalAlignment.Right;
+        }
+    }
+    static void AddVolumeAlignmentOptions(StackPanel box,Placement draft,Action redraw){
+        var caption=Label(L("Положение громкости","Volume position"),13,StudioMuted);
+        caption.Margin=new Thickness(0,7,0,3);box.Children.Add(caption);
+        var chooser=new ComboBox{Name="VolumeAlignmentSelector",SelectedValuePath="Tag",Margin=new Thickness(0,0,0,5)};
+        System.Windows.Automation.AutomationProperties.SetName(chooser,caption.Text);
+        chooser.Items.Add(new ComboBoxItem{Tag="left",Content=L("Слева","Left")});
+        chooser.Items.Add(new ComboBoxItem{Tag="center",Content=L("По центру","Center")});
+        chooser.Items.Add(new ComboBoxItem{Tag="right",Content=L("Справа","Right")});
+        chooser.SelectedValue=VolumeAlignmentKey(draft);
+        chooser.SelectionChanged+=(sender,args)=>{
+            var selected=chooser.SelectedItem as ComboBoxItem;
+            if(selected==null)return;
+            draft.Look.VolumeAlignment=(string)selected.Tag;redraw();
+        };
+        box.Children.Add(chooser);
+    }
+    static DockPanel CreateVolumeRow(Placement pos){
+        return new DockPanel{HorizontalAlignment=VolumeRowPlacement(pos),Margin=new Thickness(2,2,2,0)};
+    }
+    void ApplyVolumeAppearance(Placement pos,Brush ink){
+        if(volumeRow!=null)volumeRow.HorizontalAlignment=VolumeRowPlacement(pos);
+        if(volumeSlider!=null)volumeSlider.Foreground=ink;
+        if(volumeSpeaker!=null)volumeSpeaker.Stroke=ink;
+    }
+    static FrameworkElement SpotifyVolumePreview(Brush ink,Placement pos=null){
+        var row=CreateVolumeRow(pos);
         var glyph=new System.Windows.Shapes.Path{Data=SpeakerOnGeometry,Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
             Width=14,Height=14,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(glyph,Dock.Left);row.Children.Add(glyph);
@@ -64,7 +100,7 @@ public partial class Desk {
     void UpdateVolumePolling(bool enabled){if(IsDesignSelfTest)return;if(enabled){if(!volumePoll.IsEnabled)volumePoll.Start();}else volumePoll.Stop();}
     void BuildSpotifyVolume(StackPanel parent){
         volume=new StackPanel{ToolTip=L("Громкость текущего приложения","Current player's volume")};parent.Children.Add(volume);
-        var row=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,2,2,0)};volume.Children.Add(row);
+        var row=volumeRow=CreateVolumeRow(p.Layout["music"]);volume.Children.Add(row);
         volumeToggle=Flat("",L("Вернуть звук","Unmute"),MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
         volumeSpeaker=new System.Windows.Shapes.Path{Data=SpeakerOffGeometry,Stroke=Brushes.White,StrokeThickness=1.7,
             StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform,Width=15,Height=15};

@@ -87,6 +87,7 @@ public partial class Desk {
             StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
             var detail=new StackPanel{Tag="music-controls"};
             AddTransportOptions(detail,draft,()=>redraw());
+            AddVolumeAlignmentOptions(detail,draft,()=>redraw());
             detail.Children.Add(StudioTitle(L("Элементы плеера","Player elements"),15));
             for(int i=0;i<flags.Length;i++)options.Add(Option(detail,captions[i],flags[i]));
             box.Children.Add(detail);
