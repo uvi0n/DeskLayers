@@ -78,6 +78,7 @@ public partial class Desk {
         var calendarOptions=id=="calendar"?elements:new StackPanel();
         if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
+        if(id=="markets")AddMarketOptions(elements,draft,()=>redraw());
         if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
@@ -117,10 +118,16 @@ public partial class Desk {
                 InvalidateLyrics();
             }
             if(id=="music")draft.Look.MusicHeaderScale=MusicHeaderScale(pos);
+            if(id=="markets")pos.Markets=(draft.Markets??new MarketOptions()).Copy();
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);Save();var saved=w.Tag as Action;if(saved!=null)saved();
         }));Inspector(w,id,preview);
+        if(id=="markets"){
+            redrawMarketInspector=redraw;
+            w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};
+            RequestMarketRefresh();
+        }
     }
     void BuildPlayer(StackPanel stack){
         playerName=Metric(stack,11); BuildTimeline(stack);

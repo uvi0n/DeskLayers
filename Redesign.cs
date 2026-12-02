@@ -215,6 +215,12 @@ public partial class Desk {
     }
     FrameworkElement StudioGalleryArt(string id){
         if(id=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
+        if(id=="markets"){
+            var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            box.Children.Add(StudioTitle("USD  ⇄  EUR",22));
+            var rates=Label("RUB   ·   BTC   ·   ETH",11,StudioMuted);rates.TextAlignment=TextAlignment.Center;box.Children.Add(rates);
+            return new Border{Child=box,CornerRadius=new CornerRadius(10),Background=StudioRail,Padding=new Thickness(10,4,10,4)};
+        }
         if(IsMedia(id))return Preview(id,94);
         if(englishUi&&IsNote(id)){
             var note=new StackPanel{Margin=new Thickness(10,4,10,5)};

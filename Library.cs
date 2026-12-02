@@ -11,9 +11,9 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 public partial class Desk {
-    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote"};
-    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком"};
-    static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐"};
+    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote","markets"};
+    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком","Курсы валют"};
+    static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐","⇄"};
     readonly Dictionary<string,Window> tiles=new Dictionary<string,Window>();
     readonly Dictionary<string,Button> switches=new Dictionary<string,Button>();
     TextBlock calendar;
@@ -122,6 +122,7 @@ public partial class Desk {
             weatherUpdated=Label("",11,white);weatherUpdated.Margin=new Thickness(0,0,9,0);meta.Children.Add(weatherUpdated);
             weatherZone=Label("",11,white);meta.Children.Add(weatherZone);
         }
+        else if(id=="markets")BuildMarketsWidget(stack,pos);
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
@@ -131,7 +132,7 @@ public partial class Desk {
         bool note=IsNote(id);
         stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:id=="music"?VerticalAlignment.Top:VerticalAlignment.Center;
         if(note){stack.Width=double.NaN;stack.MinWidth=190;}
-        w.MinWidth=id=="calendar"?275:id=="music"?218:note?225:160;w.MinHeight=note?130:48;
+        w.MinWidth=id=="calendar"?275:id=="music"?218:id=="markets"?240:note?225:160;w.MinHeight=note?130:id=="markets"?135:48;
         if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}
         else{var initial=StudioStartingSize(id);w.Width=initial.Width;
             if(IsMedia(id)||id=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
@@ -164,6 +165,7 @@ public partial class Desk {
         StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
         ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);
         var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
+        if(entry.Key=="markets")PaintMarketsWidget(pos);
         if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
     }
     void UpdateExtras(){

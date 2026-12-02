@@ -16,10 +16,17 @@ public class StudioBlock {
     public bool Bold=false;
     public string Align="left";
     public double Opacity=1,Radius=10;
+    public decimal MarketAmount=1m;
+    public string MarketFrom="USD",MarketTo="EUR";
     public StudioBlock Copy(){return (StudioBlock)MemberwiseClone();}
 }
 public partial class Desk {
     const string BuilderDragFormat="Slot.Block";
+    Action paintOpenBuilderMarkets;
+    bool builderMarketNeedsRates;
+    bool OpenBuilderNeedsMarketRates(){return studioSection=="Конструктор"&&builderMarketNeedsRates;}
+    void PaintOpenMarketBuilder(){if(studioSection=="Конструктор"&&paintOpenBuilderMarkets!=null)paintOpenBuilderMarkets();}
+    static bool IsMarketBuilderBlock(string kind){return kind=="Курс валюты"||kind=="Курс криптовалюты";}
     static readonly ControlTemplate BuilderCardSkin=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(
         "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='surface' Background='{TemplateBinding Background}' CornerRadius='7' BorderBrush='#50677A' BorderThickness='1' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#314755'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='surface' Property='Background' Value='#244454'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='surface' Property='BorderBrush' Value='#A3F0DB'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     static DataTemplate BuilderCardTemplate(BuilderBlockKind spec){
@@ -58,7 +65,9 @@ public partial class Desk {
         new BuilderBlockKind("Обложка","Обложка","Cover art","▧","#F0BA95",3),
         new BuilderBlockKind("Линия","Линия","Line","━","#C6A7ED",4),
         new BuilderBlockKind("Прямоугольник","Прямоугольник","Rectangle","■","#C6A7ED",4),
-        new BuilderBlockKind("Круг","Круг","Ellipse","●","#C6A7ED",4)
+        new BuilderBlockKind("Круг","Круг","Ellipse","●","#C6A7ED",4),
+        new BuilderBlockKind("Курс валюты","Курс валюты","Currency rate","€","#9CE7C1",5),
+        new BuilderBlockKind("Курс криптовалюты","Курс криптовалюты","Crypto rate","₿","#E5BF8C",5)
     };
     static string BlockKindCaption(string kind){
         var spec=BuilderKinds.FirstOrDefault(x=>x.Key==kind);return spec==null?kind:spec.Caption;
@@ -68,6 +77,11 @@ public partial class Desk {
     static bool BuilderShape(string kind){return kind=="Линия"||kind=="Прямоугольник"||kind=="Круг";}
     string LayerValue(StudioBlock b){
         var now=DateTime.Now;
+        if(IsMarketBuilderBlock(b.Content)){
+            string source=ValidMarketCode(b.MarketFrom,"USD"),target=ValidMarketCode(b.MarketTo,b.Content=="Курс криптовалюты"?"BTC":"EUR");
+            decimal value;
+            return FormatMarketAmount(b.MarketAmount)+" "+source+" → "+(marketBook.TryConvert(b.MarketAmount,source,target,out value)?FormatMarketRate(value,target):"—")+" "+target;
+        }
         switch(b.Content){
             case "Время":return now.ToString("HH:mm");
             case "Дата":return now.ToString("d MMMM",UiCulture);
@@ -87,6 +101,10 @@ public partial class Desk {
         if(kind=="Линия"){block.Width=170;block.Height=24;block.Size=4;}
         if(kind=="Прямоугольник"){block.Width=114;block.Height=64;block.Ink="#527A92";}
         if(kind=="Круг"){block.Width=64;block.Height=64;block.Ink="#527A92";}
+        if(IsMarketBuilderBlock(kind)){
+            block.Width=248;block.Height=44;block.Size=19;
+            block.MarketTo=kind=="Курс криптовалюты"?"BTC":"EUR";
+        }
         NormalizeBlock(block);return block;
     }
     static string BuilderDropKind(IDataObject data){
@@ -103,6 +121,13 @@ public partial class Desk {
         b.X=Double.IsNaN(b.X)?0:Bound(b.X,0,420-b.Width);b.Y=Double.IsNaN(b.Y)?0:Bound(b.Y,0,280-b.Height);b.Size=Double.IsNaN(b.Size)?22:Bound(b.Size,b.Content=="Линия"?1:9,90);
         b.Opacity=Double.IsNaN(b.Opacity)?1:Bound(b.Opacity,.05,1);b.Radius=Double.IsNaN(b.Radius)?10:Bound(b.Radius,0,60);
         if(b.Align!="left"&&b.Align!="center"&&b.Align!="right")b.Align="left";
+        if(b.MarketAmount<0||b.MarketAmount>MarketMaxAmount)b.MarketAmount=1;
+        if(IsMarketBuilderBlock(b.Content)){
+            b.MarketFrom=ValidMarketCode(b.MarketFrom,"USD");
+            bool crypto=b.Content=="Курс криптовалюты";
+            if(!(crypto?MarketBook.Crypto:MarketBook.Fiat).Contains(b.MarketTo??""))
+                b.MarketTo=crypto?"BTC":"EUR";
+        }
     }
     static List<StudioBlock> ConvertBlocks(IEnumerable<string> rows){
         var list=new List<StudioBlock>();int i=0;
@@ -188,6 +213,14 @@ public partial class Desk {
         view.SizeChanged+=(sender,args)=>{double width=args.NewSize.Width;left.Width=Bound(width*.234,145,222);right.Width=Bound(width*.242,155,232);};
         var canvas=new Canvas{Name="BuilderCanvas",Width=420,Height=280,ClipToBounds=true,Background=StudioNeutral,AllowDrop=true,Focusable=true};
         var canvasBorder=StudioCard(canvas,0);canvasBorder.ClipToBounds=true;
+        builderMarketNeedsRates=false;
+        paintOpenBuilderMarkets=()=>{
+            foreach(var cell in canvas.Children.OfType<Grid>()){
+                var b=cell.Tag as StudioBlock;
+                var label=cell.Children.Count==0?null:cell.Children[0] as TextBlock;
+                if(b!=null&&label!=null&&IsMarketBuilderBlock(b.Content)){var value=LayerValue(b);if(label.Text!=value)label.Text=value;}
+            }
+        };
         var dot=new DrawingGroup();using(var dc=dot.Open()){dc.DrawRectangle(ColorBrush("#131921"),null,new Rect(0,0,14,14));dc.DrawEllipse(ColorBrush("#546574"),null,new Point(7,7),.7,.7);}
         var mesh=new DrawingBrush(dot){Viewport=new Rect(0,0,14,14),TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute};
         view.Children.Add(new Border{Background=mesh,CornerRadius=new CornerRadius(14),Margin=new Thickness(10,0,0,0),Child=new Viewbox{Stretch=Stretch.Uniform,Margin=new Thickness(18),Child=canvasBorder}});
@@ -201,7 +234,12 @@ public partial class Desk {
         Action checkpoint=()=>{undo.Push(snapshot());redo.Clear();};
         bool snap=true;
         var info=Label("",12,StudioMuted);Action paint=null;Action prop=null;Action layers=null;
-        Action refresh=()=>{layers();paint();prop();};
+        Action refresh=()=>{
+            bool shouldFetch=blocks.Any(b=>IsMarketBuilderBlock(b.Content));
+            bool justEnabled=!builderMarketNeedsRates&&shouldFetch;builderMarketNeedsRates=shouldFetch;
+            layers();paint();prop();
+            if(justEnabled)RequestMarketRefresh();
+        };
         Action<Stack<StudioBlock[]>,Stack<StudioBlock[]>> unwind=(from,to)=>{if(from.Count==0)return;to.Push(snapshot());blocks=from.Pop().ToList();selected=-1;refresh();};
         Action prev=()=>unwind(undo,redo);Action next=()=>unwind(redo,undo);
         var back=StudioButton("↶",prev);back.ToolTip=L("Отменить (Ctrl+Z)","Undo (Ctrl+Z)");tools.Children.Add(back);
@@ -234,7 +272,7 @@ public partial class Desk {
             if(snap)point=new Point(Math.Round(point.X/8)*8,Math.Round(point.Y/8)*8);
             var b=NewBuilderBlock(kind,point);blocks.Add(b);selected=blocks.Count-1;refresh();
         };
-        string[] russianGroups={"Основное","Часы и дата","Погода","Музыка","Фигуры"},englishGroups={"Basics","Time & date","Weather","Music","Shapes"};
+        string[] russianGroups={"Основное","Часы и дата","Погода","Музыка","Фигуры","Валюты и крипто"},englishGroups={"Basics","Time & date","Weather","Music","Shapes","Currencies & crypto"};
         string[] groups=russianGroups.Select((g,i)=>L(g,englishGroups[i])).ToArray();
         var cardsByKind=new Dictionary<string,Button>();var rowsByGroup=new StackPanel[groups.Length];
         for(int i=0;i<groups.Length;i++){
@@ -340,10 +378,13 @@ public partial class Desk {
                 hint.Margin=new Thickness(0,8,0,0);hint.TextWrapping=TextWrapping.Wrap;properties.Children.Add(hint);return;
             }
             var b=blocks[selected];var kind=BlockKind(b.Content);
-            bool cover=kind=="Обложка",shape=BuilderShape(kind),line=kind=="Линия";
+            bool cover=kind=="Обложка",shape=BuilderShape(kind),line=kind=="Линия",market=IsMarketBuilderBlock(kind);
             var selectedTitle=StudioTitle(BlockKindCaption(kind),16);selectedTitle.TextTrimming=TextTrimming.CharacterEllipsis;
             selectedTitle.Margin=new Thickness(0,10,0,6);properties.Children.Add(selectedTitle);
             Action redraw=()=>{paint();layers();};
+            if(market){
+                AddBuilderMarketOptions(properties,b,checkpoint,redraw);
+            }
             if(kind=="Текст"){
                 properties.Children.Add(Label(L("Содержимое","Content"),11,StudioMuted));
                 var literal=new TextBox{Name="BuilderTextContent",Text=LayerTitle(b),MaxLength=294,TextWrapping=TextWrapping.Wrap,MinHeight=38};
@@ -420,13 +461,31 @@ public partial class Desk {
         };
         SetStudioSection("Конструктор",view);refresh();
     }
+    void AddBuilderMarketOptions(Panel box,StudioBlock block,Action checkpoint,Action redraw){
+        var source=NewMarketSource(block.MarketFrom);source.Name="MarketBuilderSource";
+        box.Children.Add(Label(L("Из валюты","From currency"),11,StudioMuted));box.Children.Add(source);
+        var target=NewMarketSource(block.MarketTo);target.ItemsSource=block.Content=="Курс криптовалюты"?MarketBook.Crypto:MarketBook.Fiat;
+        target.SelectedItem=block.MarketTo;target.Name="MarketBuilderTarget";
+        System.Windows.Automation.AutomationProperties.SetName(target,L("В валюту","To currency"));
+        box.Children.Add(Label(L("В валюту","To currency"),11,StudioMuted));box.Children.Add(target);
+        source.SelectionChanged+=(sender,args)=>{string choice=source.SelectedItem as string;if(choice==null||choice==block.MarketFrom)return;checkpoint();block.MarketFrom=choice;redraw();};
+        target.SelectionChanged+=(sender,args)=>{string choice=target.SelectedItem as string;if(choice==null||choice==block.MarketTo)return;checkpoint();block.MarketTo=choice;redraw();};
+        var amount=NewMarketAmount(block.MarketAmount);amount.Name="MarketBuilderAmount";
+        box.Children.Add(Label(L("Сумма","Amount"),11,StudioMuted));box.Children.Add(amount);
+        Action apply=()=>{
+            decimal value;if(TryMarketAmount(amount.Text,out value)&&value!=block.MarketAmount){checkpoint();block.MarketAmount=value;redraw();}
+            amount.Text=FormatMarketAmount(block.MarketAmount);
+        };
+        amount.LostKeyboardFocus+=(sender,args)=>apply();
+        amount.PreviewKeyDown+=(sender,args)=>{if(args.Key==Key.Enter){apply();args.Handled=true;}};
+    }
     void CheckBuilderBlockLibrary(){
         Builder(null);
         var library=StudioTestChildren(studioContent).OfType<DockPanel>().Single(x=>x.Name=="BuilderBlockLibrary");
         var searchBox=StudioTestChildren(library).OfType<TextBox>().Single(x=>x.Name=="BuilderBlockSearch");
         var canvas=StudioTestChildren(studioContent).OfType<Canvas>().Single(x=>x.Name=="BuilderCanvas");
         var cards=StudioTestChildren(library).OfType<Button>().Where(b=>b.Tag is string).ToArray();
-        CheckStudio(cards.Length==BuilderKinds.Length&&cards.Length==12&&cards.All(x=>x.ContentTemplate!=null),"All constructor blocks have previews");
+        CheckStudio(cards.Length==BuilderKinds.Length&&cards.Length==14&&cards.All(x=>x.ContentTemplate!=null),"All constructor blocks have previews");
         searchBox.Text="cover";
         var coverButton=cards.Single(b=>(string)b.Tag=="Обложка");
         CheckStudio(coverButton.Visibility==Visibility.Visible&&cards.Count(b=>b.Visibility==Visibility.Visible)==1,"Bilingual builder search");
@@ -445,6 +504,12 @@ public partial class Desk {
         CheckStudio(saved.Align=="center"&&saved.Opacity==1,"New styling is saved");
         var legacy=json.Deserialize<StudioBlock>("{\"Content\":\"Трек\"}");
         CheckStudio(legacy.Align=="left"&&legacy.Opacity==1,"Legacy layouts keep default styling");
+        cards.Single(b=>(string)b.Tag=="Курс криптовалюты").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var pair=StudioTestChildren(studioContent).OfType<ComboBox>().Single(x=>x.Name=="MarketBuilderTarget");
+        pair.SelectedItem="ETH";
+        var marketBlock=(StudioBlock)canvas.Children.OfType<Grid>().Last().Tag;
+        CheckStudio(marketBlock.MarketFrom=="USD"&&marketBlock.MarketTo=="ETH"&&LayerValue(marketBlock).EndsWith(" ETH"),
+            "Market blocks can choose a real pair and retain the currency code even offline");
         ShowStudioLibrary();
     }
     void CardsRefresh(string key,string name){Border card;if(!covers.TryGetValue(key,out card))return;int i=cards.Children.IndexOf(card);cards.Children.Remove(card);Card(key,name,"⊞");var newer=covers[key];cards.Children.Remove(newer);cards.Children.Insert(i,newer);newer.Width=card.Width;newer.Height=card.Height;}

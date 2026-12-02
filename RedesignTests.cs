@@ -101,7 +101,7 @@ public partial class Desk {
             CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
             CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
-            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==8,"Initial gallery");
+            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==9,"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
             CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
             CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
@@ -270,7 +270,7 @@ public partial class Desk {
             StudioTestClick(noteHost,"Ластик");CheckStudio(inkCanvas.EditingMode==InkCanvasEditingMode.EraseByStroke,"Eraser mode");
             StudioTestClick(noteHost,"Текст");CheckStudio(!rich.IsReadOnly&&!inkCanvas.IsHitTestVisible,"Back to text mode");
             CheckStudio(d.ResizeMode==ResizeMode.CanResize,"No visible shell resize grip");
-            log.Add("PASS all 8 widget preview materials and fonts, responsive media, compact volume, and legacy sketch formatting");
+            log.Add("PASS all widget preview materials and fonts, responsive media, compact volume, and legacy sketch formatting");
             var parsed=json.Deserialize<Placement>(json.Serialize(untouched));CheckStudio(!WidgetPart(parsed,"weekday")&&parsed.Look.Font=="Consolas","Widget styling round-trip");
             CheckStudio(Math.Abs(VolumeDelta(40,70)-.3)<.001&&VolumeDelta(50,150)==.5&&d.volumeSlider.Maximum==100,"Spotify volume control and delta");
             CheckStudio(VolumeWriteDelta(0,0)==-1&&VolumeWriteDelta(100,100)==1,"Exact mute and maximum despite native rounding");
@@ -462,11 +462,14 @@ public partial class Desk {
             var record=json.Deserialize<Profile>(json.Serialize(d.p));CheckStudio(record.StudioBlocks[widget][0].Content=="Время"&&record.LayoutPresets["Фокус"]["weather"].X==250,"Profile roundtrip");
             log.Add("PASS builder, undo/redo, layout serialization");
             d.CheckBuilderBlockLibrary();
+            MarketBook.SelfTest();
+            d.CheckMarketWidget();
+            log.Add("PASS market currency normalization, cross-conversion, missing quotes and widget settings");
             log.Add("PASS visual block library, search, drop, layer customization and persistence");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.26","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.27","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

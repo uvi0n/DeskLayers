@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string UiLanguage = "ru";
@@ -238,8 +238,46 @@ public partial class Desk : Window {
         UpdateWeatherFields();
     }
     DateTime retry;
+    readonly MarketBook marketBook=new MarketBook();
+    DateTime nextMarketRefresh;
+    bool marketRefreshRunning;
+    System.Windows.Threading.DispatcherTimer marketRefreshTimer;
+    Action redrawMarketInspector;
+    bool HasMarketsOnDesktop(){
+        Placement pos;
+        if(p.Layout.TryGetValue("markets",out pos)&&pos.Visible)return true;
+        return p.StudioBlocks.Any(kv=>kv.Value!=null&&p.Layout.TryGetValue(kv.Key,out pos)&&pos.Visible&&
+            kv.Value.Any(b=>b!=null&&(b.Content=="Курс валюты"||b.Content=="Курс криптовалюты")));
+    }
+    void RefreshMarketViews(){
+        if(quitting)return;
+        Placement pos;if(p.Layout.TryGetValue("markets",out pos))PaintMarketsWidget(pos);
+        if(HasMarketsOnDesktop())RefreshBlocks();
+        PaintOpenMarketBuilder();
+        if(redrawMarketInspector!=null)redrawMarketInspector();
+    }
+    async void RequestMarketRefresh(bool force=false){
+        if(IsDesignSelfTest||quitting)return;
+        if(marketRefreshTimer==null){
+            marketRefreshTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(60)};
+            marketRefreshTimer.Tick+=(sender,args)=>{
+                if(quitting||!((!studioFocus&&HasMarketsOnDesktop())||(IsVisible&&(redrawMarketInspector!=null||OpenBuilderNeedsMarketRates())))){
+                    marketRefreshTimer.Stop();return;
+                }
+                RequestMarketRefresh();
+            };
+        }
+        if(!marketRefreshTimer.IsEnabled)marketRefreshTimer.Start();
+        var now=DateTime.UtcNow;
+        if(marketRefreshRunning||(now<nextMarketRefresh&&(!force||now<nextMarketRefresh.AddSeconds(-50))))return;
+        marketRefreshRunning=true;nextMarketRefresh=now.AddSeconds(60);
+        try{await marketBook.RefreshAsync();}
+        catch(Exception ex){System.Diagnostics.Trace.TraceWarning("Market rates: "+ex.Message);}
+        finally{marketRefreshRunning=false;RefreshMarketViews();}
+    }
     void Tick() {
         minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
+        if(HasMarketsOnDesktop())RequestMarketRefresh();
         minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
