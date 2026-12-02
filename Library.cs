@@ -69,8 +69,19 @@ public partial class Desk {
         if(id=="music") {
             var row=new DockPanel();stack.Children.Add(row);cover=new Image {Width=60,Height=60,Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,12,0)};row.Children.Add(cover);
             var info=new StackPanel {VerticalAlignment=VerticalAlignment.Center};row.Children.Add(info);title=Metric(info,20);artist=Metric(info,13);BuildPlayer(stack);BuildMusicScenery(shell,stack,w);ShowTrack();
-        } else if(id=="clock"){clock=Metric(stack,42);date=Metric(stack,14);}
-        else if(id=="weather"){weather=Metric(stack,16);}
+        } else if(id=="clock"){
+            clock=Metric(stack,42);clock.FontWeight=FontWeights.SemiBold;
+            var secondary=new WrapPanel();stack.Children.Add(secondary);
+            clockDay=Label("",13,white);clockDay.Margin=new Thickness(0,0,9,0);secondary.Children.Add(clockDay);
+            date=Label("",13,white);secondary.Children.Add(date);
+            w.SizeChanged+=(sender,args)=>ClockLooks(w,pos);
+        }
+        else if(id=="weather"){
+            weatherCity=Metric(stack,13);weather=Metric(stack,27);weather.FontWeight=FontWeights.SemiBold;
+            var meta=new WrapPanel();stack.Children.Add(meta);
+            weatherUpdated=Label("",11,white);weatherUpdated.Margin=new Thickness(0,0,9,0);meta.Children.Add(weatherUpdated);
+            weatherZone=Label("",11,white);meta.Children.Add(weatherZone);
+        }
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
@@ -101,12 +112,13 @@ public partial class Desk {
         if(sorbet)backgrounds=new[]{"#FFD8BA","#F1B9CB"};if(theme=="Vinyl")backgrounds=new[]{"#252327","#101012"};if(theme=="Glacier")backgrounds=new[]{"#184760","#23314E"};
         var ink=pos.Material=="Под обои"?white:pixel?ColorBrush("#BAF49C"):paper || sorbet?ColorBrush("#30272B"):white;
         var b=(Border)entry.Value.Content;b.Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(backgrounds[0]),(Color)ColorConverter.ConvertFromString(backgrounds[1]),25);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
-        entry.Value.FontFamily=new FontFamily(pixel?"Consolas":"Segoe UI");entry.Value.UseLayoutRounding=pixel;
+        entry.Value.FontFamily=WidgetFont(pos,pixel?"Consolas":"Segoe UI");ink=WidgetBrush(pos,"text",ink);entry.Value.UseLayoutRounding=pixel;
         if(!p.StudioBlocks.ContainsKey(entry.Key))foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme,ink);
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:paper||sorbet?ColorBrush("#E7DDCE"):ColorBrush("#222931");
-        StudioMaterial(b,pos,entry.Value);if(entry.Key=="music")ResetMusicBase(b.Background);var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper || sorbet?"#535447":pixel?"#ACEA89":plum?"#E5B4DC":"#A0DCDD");if(entry.Key=="music"){symbolInk=ink;TransportIcons();track.Foreground=ink;artist.Foreground=playerName.Foreground=elapsed.Foreground=endTime.Foreground=accent;} if(entry.Key=="clock")date.Foreground=accent; } UpdatePlayer();
+        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music")ResetMusicBase(b.Background);var accent=ColorBrush(p.Accent.Length==7?p.Accent:paper || sorbet?"#535447":pixel?"#ACEA89":plum?"#E5B4DC":"#A0DCDD");accent=(SolidColorBrush)WidgetBrush(pos,"accent",accent);if(entry.Key=="music")playerName.Foreground=accent;
+        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent); } UpdateClock();RenderMonth();UpdatePlayer();
     }
     void UpdateExtras(){
         RenderMonth();RefreshBlocks();

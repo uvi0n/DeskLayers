@@ -84,7 +84,7 @@ public partial class Desk {
             }
             musicCombined=FullCardGlow(musicBase,glow);
         }
-        var result=shown&&(pos.StudioMusicArt||pos.StudioMusicGlow)?musicCombined:musicBase;
+        var result=shown&&!FullyClearBackground(pos)&&(pos.StudioMusicArt||pos.StudioMusicGlow)?musicCombined:musicBase;
         if(!Object.ReferenceEquals(musicLight.Background,result))musicLight.Background=result??StudioNeutral;
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
@@ -100,7 +100,7 @@ public partial class Desk {
         strength.ValueChanged+=(s,e)=>flags();
     }
     static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
-        if(!draft.StudioMusicArt&&!draft.StudioMusicGlow)return;
+        if(FullyClearBackground(draft)||!draft.StudioMusicArt&&!draft.StudioMusicGlow)return;
         var tint=draft.StudioMusicArt?VisualTone(image,new Rect(0,0,1,1),Color.FromRgb(71,143,130)):Color.FromRgb(71,143,130);
         var glow=new RadialGradientBrush(Color.FromArgb(155,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.18,.15),RadiusX=1,RadiusY=1.25,Opacity=.30+.70*Bound(draft.StudioMusicLight,.15,1)};
         frame.Background=FullCardGlow(frame.Background,glow);

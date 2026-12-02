@@ -322,7 +322,7 @@ public partial class Desk {
         PreviewKeyDown+=escape;stage.Children.Add(shade);home.IsEnabled=false;AnimateStudio(panel,shift);
         token.Closed+=(s,e)=>{PreviewKeyDown-=escape;stage.Children.Remove(shade);home.IsEnabled=true;};
     }
-    static string[] MaterialValues={"Тема","Прозрачный","Стекло","Под обои","Пиксель"};
+    static string[] MaterialValues={"Тема","Сплошной цвет","Прозрачный","Стекло","Под обои","Пиксель"};
     static Brush WallpaperTint(){
         try{
             string path;using(var key=Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"))path=key==null?null:key.GetValue("WallPaper") as string;
@@ -335,7 +335,8 @@ public partial class Desk {
     static void StudioMaterial(Border frame,Placement draft,Window tile=null){
         string material=draft.Material??"Тема";
         if(material=="Тема")return;
-        if(material=="Прозрачный"){frame.Background=ColorBrush("#01000000");frame.BorderThickness=new Thickness(0);}
+        if(FullyClearBackground(draft)){frame.Background=Brushes.Transparent;frame.BorderThickness=new Thickness(0);}
+        else if(material=="Сплошной цвет"){var fill=(SolidColorBrush)WidgetBrush(draft,"background",ColorBrush("#222931"));fill=fill.Clone();fill.Opacity=Bound(draft.MaterialOpacity,0,1);frame.Background=fill;frame.BorderThickness=new Thickness(0);}
         else if(material=="Пиксель"){frame.Background=PixelPaper();frame.BorderBrush=ColorBrush("#8FAC81");frame.BorderThickness=new Thickness(2);}
         else{
             Brush b=material=="Под обои"?WallpaperAdaptive(draft,tile):FrostedWallpaper(draft,tile);
