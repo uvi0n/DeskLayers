@@ -26,7 +26,7 @@ public class Profile {
     public string Forecast = "";
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
     public List<string> RecentAccents=new List<string>();
-    public bool StudioMotion=true, StudioNeutralLayout=false;
+    public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
     public Dictionary<string,Dictionary<string,StudioCoordinate>> LayoutPresets = new Dictionary<string,Dictionary<string,StudioCoordinate>>(); public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
     public DateTime Updated;
 }
@@ -60,8 +60,12 @@ public partial class Desk : Window {
     }
     static Profile Read() {
         if(IsDesignSelfTest)return new Profile{AutoUpdate=false};
-        foreach(string path in new[]{file,file+".bak"})try{var loaded=json.Deserialize<Profile>(File.ReadAllText(path));if(loaded!=null)return loaded;}catch(IOException){}catch(ArgumentException){}catch(InvalidOperationException){}
-        return new Profile();
+        return ReadProfile(file);
+    }
+    static Profile ReadProfile(string profilePath){
+        bool hasProfile=File.Exists(profilePath)||File.Exists(profilePath+".bak");
+        foreach(string path in new[]{profilePath,profilePath+".bak"})try{var loaded=json.Deserialize<Profile>(File.ReadAllText(path));if(loaded!=null)return loaded;}catch(IOException){}catch(ArgumentException){}catch(InvalidOperationException){}
+        return new Profile{StudioWelcomePending=!hasProfile};
     }
     void Save() {
         if(IsDesignSelfTest)return;
@@ -155,6 +159,7 @@ public partial class Desk : Window {
         var sw=Option(desktop,"Скрывать виджеты в Alt+Tab",p.HideSwitcher);var desk=Option(desktop,"Оставлять виджеты при Win+D",p.StayDesktop);
         weatherPanel.Children.Add(StudioTitle("Город · Open-Meteo",21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
         advanced.Children.Add(StudioTitle("Запуск и обновления",21));
+        advanced.Children.Add(StudioButton("Быстрый старт",()=>{w.Close();ShowWelcome(false);}));
         advanced.Children.Add(StudioButton("Репозиторий DeskLayers на GitHub",()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers")));
         advanced.Children.Add(StudioButton("Скачать DeskLayers.exe вручную",()=>OpenDeskLink("https://github.com/uvi0n/DeskLayers/raw/refs/heads/main/DeskLayers.exe")));
         var startup=Option(advanced,"Запускать при входе в Windows",StartupEnabled());var updates=Option(advanced,"Автоматически устанавливать обновления",p.AutoUpdate);
