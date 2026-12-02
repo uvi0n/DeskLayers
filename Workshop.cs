@@ -63,18 +63,36 @@ public partial class Desk {
     [DllImport("user32")]static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
     ForegroundEvent desktopEvent; IntPtr desktopHook;
     static bool IsDesktop(IntPtr hwnd){var name=new System.Text.StringBuilder(80);GetClassName(hwnd,name,80);return name.ToString()=="Progman" || name.ToString()=="WorkerW";}
+    readonly DispatcherTimer desktopSettle=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(180)};
+    void SyncDesktop(){
+        var foreground=GetForegroundWindow();
+        bool desktop=p.StayDesktop && (IsDesktop(foreground) || tiles.Values.Any(w=>w.Topmost && new WindowInteropHelper(w).Handle==foreground));
+        foreach(var tile in tiles){
+            var w=tile.Value;
+            if(!desktop || !p.Layout[tile.Key].Visible){if(w.Topmost)w.Topmost=false;continue;}
+            if(!w.IsVisible)continue;
+            if(w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
+            w.Topmost=true;
+        }
+    }
+    void ScheduleDesktop(){
+        SyncDesktop();
+        desktopSettle.Stop();desktopSettle.Start();
+    }
     void StartDesktopWatcher(){
+        desktopSettle.Tick+=(s,e)=>{desktopSettle.Stop();SyncDesktop();};
         desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){
-            if(!p.StayDesktop || !IsDesktop(hwnd))return;
-            Dispatcher.BeginInvoke(new Action(delegate{if(!p.StayDesktop || !IsDesktop(GetForegroundWindow()))return;
-                foreach(var tile in tiles){if(!p.Layout[tile.Key].Visible)continue;var w=tile.Value;if(w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
-                    SetWindowPos(new WindowInteropHelper(w).Handle,IntPtr.Zero,0,0,0,0,0x53);}
-            }));
+            if(!p.StayDesktop || quitting)return;
+            Dispatcher.BeginInvoke(new Action(ScheduleDesktop));
         };
         desktopHook=SetWinEventHook(3,3,IntPtr.Zero,desktopEvent,0,0,0);
-        Application.Current.Exit+=(s,e)=>{if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);};
+        Application.Current.Exit+=(s,e)=>{desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);};
     }
-    void WireTile(Window w){w.SourceInitialized+=(s,e)=>SwitchStyle(w);w.StateChanged+=(s,e)=>{if(p.StayDesktop && w.WindowState==WindowState.Minimized)Dispatcher.BeginInvoke(new Action(()=>{if(w.IsVisible)w.WindowState=WindowState.Normal;}));};}
+    void WireTile(Window w){
+        w.SourceInitialized+=(s,e)=>SwitchStyle(w);
+        w.StateChanged+=(s,e)=>{if(p.StayDesktop && w.WindowState==WindowState.Minimized)Dispatcher.BeginInvoke(new Action(ScheduleDesktop));};
+        w.IsVisibleChanged+=(s,e)=>{if(p.StayDesktop && !quitting)Dispatcher.BeginInvoke(new Action(SyncDesktop));};
+    }
     static Color ThemeColor(string theme){switch(theme){case "Paper":return Colors.BurlyWood;case "Orchid":return Colors.DarkOrchid;case "Pixel Arcade":return Colors.SeaGreen;case "Sorbet":return Colors.LightCoral;case "Vinyl":return Colors.DimGray;case "Glacier":return Colors.SteelBlue;case Lemon:return Colors.Goldenrod;case Mint:return Colors.MediumSeaGreen;case Rose:return Colors.PaleVioletRed;default:return Colors.DarkSlateBlue;}}
     void Overlay(Window token){
         var body=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel();

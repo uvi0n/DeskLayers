@@ -21,7 +21,7 @@ public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
-    public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=false, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
+    public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=true, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
     public bool Clock = true, Weather = true;
     public string Forecast = "";
     public DateTime Updated;
@@ -117,7 +117,7 @@ public partial class Desk : Window {
         var startup=new CheckBox { Content="Запускать виджеты при входе в Windows (рекомендуется)", IsChecked=StartupEnabled(), Margin=new Thickness(0,10,0,8) }; box.Children.Add(startup);
         var updates=Option(box,"Автоматически устанавливать обновления (рекомендуется)",p.AutoUpdate);
         box.Children.Add(Label("Город · данные Open-Meteo",13,Brushes.Black)); var city=new TextBox { Text=p.City }; box.Children.Add(city); var selectedCity=CitySearch(w,box,city);
-        var sw=Option(box,"Скрывать виджеты в Alt+Tab",p.HideSwitcher);var desk=Option(box,"Возвращать виджеты после Win+D",p.StayDesktop);
+        var sw=Option(box,"Скрывать виджеты в Alt+Tab",p.HideSwitcher);var desk=Option(box,"Оставлять виджеты на рабочем столе при Win+D",p.StayDesktop);
         AddWheel(box,accent); ThemeCards(box,themes);var message=Label("",13,Brushes.DarkRed); box.Children.Add(message);
         var apply=ActionButton("Сохранить",delegate {}); box.Children.Add(apply);
         apply.Click+=async delegate {
@@ -129,7 +129,7 @@ public partial class Desk : Window {
             else if(name.Length>0 && name!=p.City){message.Text="Выберите город из списка подсказок.";return;}
             if(editor!=w) return;
             if(name!=p.City || lat!=p.Latitude || lon!=p.Longitude) { locationRequest++; p.Updated=DateTime.MinValue; p.Forecast=""; retry=DateTime.MinValue; }
-            if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone=""; p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;foreach(var tile in tiles.Values)SwitchStyle(tile);p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex;p.ThemeAccents[p.Theme]=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
+            if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone=""; p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);p.City=name; p.Latitude=lat; p.Longitude=lon; p.Theme=(string)themes.SelectedItem; p.Scale=scale.Value; SetStartup(startup.IsChecked==true); p.Accent=hex;p.ThemeAccents[p.Theme]=hex; p.AutoUpdate=updates.IsChecked==true; ConfigureUpdates();
             ApplyTheme(); Save(); Tick(); w.Close();
             } catch(Exception) { message.Text="Не удалось сохранить. Проверьте город и доступ."; } finally { apply.IsEnabled=true; }
         }; Overlay(w);
