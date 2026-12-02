@@ -232,7 +232,10 @@ public partial class Desk {
             CheckStudio(Math.Abs(VolumeDelta(40,70)-.3)<.001&&VolumeDelta(50,150)==.5&&d.volumeSlider.Maximum==100,"Spotify volume control and delta");
             CheckStudio(VolumeWriteDelta(0,0)==-1&&VolumeWriteDelta(100,100)==1,"Exact mute and maximum despite native rounding");
             CheckStudio(SameVolumeSource("Spotify.exe","spotify.exe")&&!SameVolumeSource("Spotify.exe","chrome.exe")&&!SameVolumeSource(null,null),"Volume writes stay with the same media source");
-            CheckStudio(PlayerAudio.DesktopAudioAlias("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify")=="Spotify.exe"&&PlayerAudio.DesktopAudioAlias("Edge") == null,"Store edition alias is limited to Spotify");
+            CheckStudio(PlayerAudio.DesktopAudioAlias("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify")=="Spotify.exe"&&
+                PlayerAudio.DesktopAudioAlias("ru.yandex.desktop.music")=="Яндекс Музыка.exe"&&
+                PlayerAudio.DesktopAudioAlias("Edge")==null&&PlayerAudio.DesktopAudioAlias("ru.yandex.desktop.music.preview")==null,
+                "Volume aliases match verified desktop players, not browsers or similarly named apps");
             var volumeThumb=new Thumb();d.volumeSlider.ApplyTemplate();
             CheckStudio(InteractiveResizeTarget(d.volumeSlider)&&InteractiveResizeTarget(d.volumeToggle),"Volume controls bypass window resizing");
             d.volumeSlider.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent,Source=volumeThumb});
@@ -379,7 +382,7 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.18","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.19","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
