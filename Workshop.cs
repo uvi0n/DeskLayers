@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -23,23 +23,28 @@ public partial class Desk {
     bool IsBuilder(string id){return id=="custom" || id.StartsWith("block-");}
     void Shell(){
         WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.CanResizeWithGrip;
-        System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome {CaptionHeight=0,GlassFrameThickness=new Thickness(0),ResizeBorderThickness=new Thickness(5)});
-        Content=stage;stage.Children.Add(home);home.Margin=new Thickness(0);
-        var rail=Rail(false,null);DockPanel.SetDock(rail,Dock.Left);home.Children.Add(rail);
-        var content=new DockPanel{Margin=new Thickness(25,0,9,10)};home.Children.Add(content);
-        section=Label("Библиотека",27,white);var header=Heading(section,true);DockPanel.SetDock(header,Dock.Top);content.Children.Add(header);
-        search=new TextBox{Visibility=Visibility.Collapsed,Padding=new Thickness(6),ToolTip="Поиск виджетов"};DockPanel.SetDock(search,Dock.Top);content.Children.Add(search);search.TextChanged+=(s,e)=>Filter();
-        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};content.Children.Add(scroll);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
-        StartDesktopWatcher();Styles();var handle=new WindowInteropHelper(this).EnsureHandle();HwndSource.FromHwnd(handle).AddHook(HotMessage);RegisterHotKey(handle,71,0x4003,0x4E);
+        System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome{CaptionHeight=0,GlassFrameThickness=new Thickness(0),ResizeBorderThickness=new Thickness(5)});
+        Content=stage;stage.Children.Add(home);home.Background=StudioBase;
+        var rail=StudioNavigation();DockPanel.SetDock(rail,Dock.Left);home.Children.Add(rail);
+        var main=new DockPanel{Margin=new Thickness(0,0,0,2)};home.Children.Add(main);
+        var header=Heading(Label("",14,white),false);header.Height=37;DockPanel.SetDock(header,Dock.Top);main.Children.Add(header);
+        main.Children.Add(studioContent);studioContent.HorizontalContentAlignment=HorizontalAlignment.Stretch;studioContent.VerticalContentAlignment=VerticalAlignment.Stretch;
+        galleryContent=StudioLibrary();SetStudioSection("Библиотека",galleryContent,false);
+        Styles();if(IsDesignSelfTest)return;StartDesktopWatcher();var handle=new WindowInteropHelper(this).EnsureHandle();HwndSource.FromHwnd(handle).AddHook(HotMessage);
+        if(!IsDesignPreview)RegisterHotKey(handle,71,0x4003,0x4E);
         Application.Current.SessionEnding+=(s,e)=>{foreach(var note in notes.Values)note.Flush();Save();};
     }
-    void Card(string id,string name,string glyph){
-        var button=ActionButton("",()=>EditWidget(id));button.Content=CardArt(id,name,glyph);button.Template=GalleryTemplate;button.Padding=new Thickness(0);button.Background=ColorBrush("#1E2024");button.Margin=new Thickness(0);
-        System.Windows.Automation.AutomationProperties.SetName(button,name);var card=new Border{Child=button,Width=340,Margin=new Thickness(0,0,12,10),Tag=id};cards.Children.Add(card);covers[id]=card;
+    void Card(string id,string name,string glyph){AddStudioCard(id,name);}
+    void Filter(){
+        foreach(var e in covers){string id=e.Key;
+            bool extra=p.Titles.ContainsKey(id);
+            e.Value.Visibility=ShowIf(DisplayName(id).IndexOf(search.Text,StringComparison.CurrentCultureIgnoreCase)>=0 &&
+                (filter=="Все" || filter=="Системные" && !extra || filter=="Мои" && extra));
+        }
     }
-    void Filter(){section.Text=filter=="Все"?"Библиотека":filter;foreach(var e in covers){string id=e.Key;e.Value.Visibility=ShowIf(DisplayName(id).IndexOf(search.Text,StringComparison.CurrentCultureIgnoreCase)>=0 && (filter=="Все" || filter=="На столе" && p.Layout[id].Visible || filter=="Заметки" && IsNote(id) || filter=="Медиа" && new[]{"music","gif","image"}.Contains(id) || filter=="Мои" && (IsBuilder(id)||p.Titles.ContainsKey(id))));}}
+
     void RestoreExtras(){foreach(var id in p.Titles.Keys.Where(k=>k.StartsWith("note-")||k.StartsWith("block-")||k.StartsWith("media-")).ToArray()){CreateTile(id,p.Layout[id]);Card(id,DisplayName(id),IsNote(id)?"✎":"⊞");}}
-    string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();tiles[id].Show();Save();Filter();return id;}
+    string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest)tiles[id].Show();Save();Filter();return id;}
     void NewNote(){string id=CreateExtra(true,"Заметка "+(1+p.Titles.Keys.Count(IsNote)));tiles[id].Activate();}
     [DllImport("user32")]static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint vk);
     IntPtr HotMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){if(msg==0x312 && wp.ToInt32()==71){NewNote();handled=true;}return IntPtr.Zero;}
@@ -118,23 +123,11 @@ public partial class Desk {
     void BuildSpecial(string id,StackPanel stack){
         if(IsBuilder(id)){blockPanels[id]=stack;return;}
     }
-    void RefreshBlocks(){foreach(var e in blockPanels){string[] rows;if(!p.Blocks.TryGetValue(e.Key,out rows))rows=new[]{"Текст:Мой виджет","Время"};var now=DateTime.Now;
+    void RefreshBlocks(){foreach(var e in blockPanels){if(PaintStudioWidget(e.Key,e.Value))continue;string[] rows;if(!p.Blocks.TryGetValue(e.Key,out rows))rows=new[]{"Текст:Мой виджет","Время"};var now=DateTime.Now;
         if(e.Value.Children.Count!=rows.Length){e.Value.Children.Clear();foreach(var row in rows)e.Value.Children.Add(Label("",18,pale));}
         for(int i=0;i<rows.Length;i++){string row=rows[i];((TextBlock)e.Value.Children[i]).Text=row=="Время"?now.ToString("HH:mm"):row=="Дата"?now.ToString("D"):row=="Погода"?p.City+" "+p.Forecast:row=="Трек"?status:row=="Линия"?"────────":row.StartsWith("Текст:")?row.Substring(6):row;}}}
-    public class WidgetFile {public string Name;public string[] Blocks;}
-    void Builder(string id){
-        var w=new Window{Title="Конструктор виджета"};var box=new StackPanel{Margin=new Thickness(10)};w.Content=box;
-        var name=new TextBox{Text=id==null?"Мой виджет":DisplayName(id)};box.Children.Add(name);var list=new ListBox{Height=135};box.Children.Add(list);
-        string[] old;if(id!=null && p.Blocks.TryGetValue(id,out old))foreach(var v in old)list.Items.Add(v);
-        var literal=new TextBox{Text="Мой текст"};box.Children.Add(literal);var buttons=new WrapPanel();box.Children.Add(buttons);
-        foreach(var type in new[]{"Текст","Время","Дата","Трек","Погода","Линия"}){string kind=type;buttons.Children.Add(ActionButton("+ "+kind,()=>{if(list.Items.Count<32)list.Items.Add(kind=="Текст"?"Текст:"+literal.Text:kind);}));}
-        var actions=new WrapPanel();box.Children.Add(actions);Action<int> move=delta=>{int i=list.SelectedIndex,j=i+delta;if(i<0 || j<0 || j>=list.Items.Count)return;var block=list.Items[i];list.Items.RemoveAt(i);list.Items.Insert(j,block);list.SelectedIndex=j;};
-        actions.Children.Add(ActionButton("↑",()=>move(-1)));actions.Children.Add(ActionButton("↓",()=>move(1)));actions.Children.Add(ActionButton("Удалить блок",()=>{if(list.SelectedIndex>=0)list.Items.RemoveAt(list.SelectedIndex);}));
-        Func<WidgetFile> data=()=>new WidgetFile{Name=name.Text.Trim(),Blocks=list.Items.Cast<string>().ToArray()};
-        actions.Children.Add(ActionButton("Экспорт",()=>{var d=new SaveFileDialog{Filter="DeskLayers|*.dlwidget"};if(d.ShowDialog()==true)File.WriteAllText(d.FileName,json.Serialize(data()));}));
-        actions.Children.Add(ActionButton("Импорт",()=>{var d=new OpenFileDialog{Filter="DeskLayers|*.dlwidget"};if(d.ShowDialog()!=true)return;try{if(new FileInfo(d.FileName).Length>65536)throw new FormatException();var item=json.Deserialize<WidgetFile>(File.ReadAllText(d.FileName));if(item.Name==null||item.Blocks==null||item.Blocks.Length>32||item.Blocks.Any(s=>s==null))throw new FormatException();name.Text=item.Name;list.Items.Clear();foreach(var s in item.Blocks)list.Items.Add(s);}catch(Exception){MessageBox.Show("Не удалось прочитать файл виджета.");}}));
-        box.Children.Add(ActionButton("Сохранить виджет",()=>{var item=data();if(item.Name.Length==0 || item.Blocks.Length==0)return;string key=id??CreateExtra(false,item.Name);p.Blocks[key]=item.Blocks;if(key.StartsWith("block-")){p.Titles[key]=item.Name;tiles[key].Title=item.Name;((Button)covers[key].Child).Content=CardArt(key,item.Name,"⊞");}RefreshBlocks();Save();w.Close();}));Overlay(w);
-    }
+    public class WidgetFile {public string Name;public string[] Blocks;public StudioBlock[] Layout;}
+    void Builder(string id){if(editor!=null)editor.Close();StudioBuilder(id);}
     void Styles(){
         using(var stream=typeof(Desk).Assembly.GetManifestResourceStream("StudioSkin")){var styles=(ResourceDictionary)System.Windows.Markup.XamlReader.Load(stream);Application.Current.Resources.MergedDictionaries.Add(styles);}
     }

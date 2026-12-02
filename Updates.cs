@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -7,8 +7,8 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("0.9.3.0")]
-[assembly: AssemblyFileVersion("0.9.3.0")]
+[assembly: AssemblyVersion("0.10.0.0")]
+[assembly: AssemblyFileVersion("0.10.0.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";
@@ -18,6 +18,7 @@ public partial class Desk {
     static string OwnPath {get{return Assembly.GetExecutingAssembly().Location;}}
     static string Hash(byte[] data){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");}
     void ConfigureUpdates(){
+        if(IsDesignPreview)return;
         if(!startedUpdates){updateTimer.Tick+=delegate {CheckUpdate();};startedUpdates=true;}
         updateTimer.Stop();
         if(p.AutoUpdate){updateTimer.Start();CheckUpdate();}
