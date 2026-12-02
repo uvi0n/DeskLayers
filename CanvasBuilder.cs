@@ -40,17 +40,17 @@ public partial class Desk {
     TextBlock StudioBlockText(StudioBlock block){
         var t=Label(LayerValue(block),block.Size,ColorBrush(block.Ink));t.Margin=new Thickness(2,0,2,0);t.VerticalAlignment=VerticalAlignment.Center;return t;
     }
-    Canvas StudioLayoutView(StudioBlock[] blocks){
+    Canvas StudioLayoutView(StudioBlock[] blocks,Placement placement=null){
         var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true};
-        foreach(var block in blocks){var t=StudioBlockText(block);var cell=new Border{Child=t,Width=block.Width,Height=block.Height,Tag=block};Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);}
+        foreach(var block in blocks){var t=StudioBlockText(block);t.Foreground=WidgetBrush(placement,"text",t.Foreground);var cell=new Border{Child=t,Width=block.Width,Height=block.Height,Tag=block};Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);}
         return canvas;
     }
     bool PaintStudioWidget(string id,StackPanel host){
         StudioBlock[] blocks;
         if(!p.StudioBlocks.TryGetValue(id,out blocks)||blocks==null||blocks.Length==0)return false;
         Canvas canvas=host.Children.Count==1?host.Children[0] as Canvas:null;
-        if(canvas==null || !Object.ReferenceEquals(canvas.Tag,blocks)){host.Children.Clear();canvas=StudioLayoutView(blocks);canvas.Tag=blocks;host.Children.Add(canvas);}
-        else foreach(Border cell in canvas.Children)((TextBlock)cell.Child).Text=LayerValue((StudioBlock)cell.Tag);
+        if(canvas==null || !Object.ReferenceEquals(canvas.Tag,blocks)){host.Children.Clear();canvas=StudioLayoutView(blocks,p.Layout[id]);canvas.Tag=blocks;host.Children.Add(canvas);}
+        else foreach(Border cell in canvas.Children){var block=(StudioBlock)cell.Tag;var label=(TextBlock)cell.Child;label.Text=LayerValue(block);label.Foreground=WidgetBrush(p.Layout[id],"text",ColorBrush(block.Ink));}
         return true;
     }
     static List<StudioBlock> StudioTemplate(int kind){

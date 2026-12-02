@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,8 +12,8 @@ public partial class Desk {
     static readonly ControlTemplate transportSkin=(ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='disc' Background='{TemplateBinding Background}' CornerRadius='40'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.78'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.6'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='disc' Property='Opacity' Value='.35'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     Brush symbolInk=Brushes.White;
     void Symbol(Button b,string name,string geometry,bool primary){
-        var icon=new System.Windows.Shapes.Path {Data=Geometry.Parse(geometry),Fill=primary?Brushes.Black:symbolInk,Stretch=Stretch.Uniform,Width=primary?16:14,Height=primary?16:14};
-        b.Content=icon;b.Template=transportSkin;b.Background=primary?Brushes.White:Brushes.Transparent;b.Width=b.Height=primary?40:32;
+        var icon=new System.Windows.Shapes.Path {Data=Geometry.Parse(geometry),Fill=primary?(WidgetColor(p.Layout["music"],"transport")==null?Brushes.Black:SwatchInk(ColorBrush(WidgetColor(p.Layout["music"],"transport")).Color)):symbolInk,Stretch=Stretch.Uniform,Width=primary?16:14,Height=primary?16:14};
+        b.Content=icon;b.Template=transportSkin;b.Background=primary?WidgetBrush(p.Layout["music"],"transport",Brushes.White):Brushes.Transparent;b.Width=b.Height=primary?40:32;
         b.ToolTip=name;AutomationProperties.SetName(b,name);
     }
     void TransportIcons(){

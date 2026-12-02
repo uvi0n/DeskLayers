@@ -1,0 +1,89 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+public partial class Desk {
+    static readonly ControlTemplate SpotifySliderTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Slider'><Grid Background='Transparent'>"+
+        "<Border Height='4' CornerRadius='2' Background='#596069' VerticalAlignment='Center'/>"+
+        "<Track Name='PART_Track' VerticalAlignment='Center' Height='16'><Track.DecreaseRepeatButton><RepeatButton Focusable='False' Command='Slider.DecreaseLarge'>"+
+        "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'/></ControlTemplate></RepeatButton.Template>"+
+        "</RepeatButton></Track.DecreaseRepeatButton><Track.IncreaseRepeatButton><RepeatButton Focusable='False' Command='Slider.IncreaseLarge'>"+
+        "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>"+
+        "<Track.Thumb><Thumb Width='10' Height='16'><Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Width='10' Height='10' Fill='{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate>");
+    Slider volumeSlider;
+    Button volumeToggle;
+    bool updatingVolume,draggingVolume;
+    int lastAudibleVolume=55;
+    string queuedVolumeSource,volumeReadSource;
+    DateTime nextVolumeRead;
+    readonly DispatcherTimer volumeCommit=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(125)};
+    const string SpeakerOn="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,5 L13,7 13,9 11,11 M14,3 L16,6 16,10 14,13";
+    const string SpeakerOff="M1,6 L4,6 8,2 8,14 4,10 1,10 Z M11,6 L16,11 M16,6 L11,11";
+    static double VolumeDelta(int current,double target){return (Bound(target,0,100)-Bound(current,0,100))/100;}
+    static Slider VolumeControl(double value,Brush ink){
+        var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=25,MinWidth=65,TickFrequency=1,SmallChange=2,LargeChange=10,
+            IsMoveToPointEnabled=true,IsSnapToTickEnabled=true,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft,
+            Template=SpotifySliderTemplate,Foreground=ink,VerticalAlignment=VerticalAlignment.Center};
+        System.Windows.Automation.AutomationProperties.SetName(slider,"Громкость приложения, %");
+        return slider;
+    }
+    static FrameworkElement SpotifyVolumePreview(Brush ink){
+        var row=new DockPanel{Margin=new Thickness(0,5,0,0)};
+        var glyph=new System.Windows.Shapes.Path{Data=Geometry.Parse(SpeakerOn),Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
+            Width=16,Height=15,Margin=new Thickness(0,0,9,0),VerticalAlignment=VerticalAlignment.Center};
+        DockPanel.SetDock(glyph,Dock.Left);row.Children.Add(glyph);
+        var slider=VolumeControl(32,ink);slider.IsHitTestVisible=false;slider.Focusable=false;row.Children.Add(slider);return row;
+    }
+    void BuildSpotifyVolume(StackPanel parent){
+        volume=new StackPanel{ToolTip="Громкость текущего приложения"};parent.Children.Add(volume);
+        var row=new DockPanel{Margin=new Thickness(0,5,0,0)};volume.Children.Add(row);
+        volumeToggle=Flat("","Выключить или вернуть звук",MutePlayerVolume);volumeToggle.Background=Brushes.Transparent;
+        Glyph(volumeToggle,"Выключить или вернуть звук",SpeakerOn);volumeToggle.Width=30;volumeToggle.Height=26;
+        DockPanel.SetDock(volumeToggle,Dock.Left);row.Children.Add(volumeToggle);
+        volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(4,0,0,0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
+        row.Children.Add(volumeSlider);
+        volumeCommit.Tick+=(s,e)=>{volumeCommit.Stop();if(!draggingVolume)StoreVolume(queuedVolumeSource,volumeSlider.Value);};
+        volumeSlider.ValueChanged+=(s,e)=>{if(updatingVolume||session==null)return;queuedVolumeSource=session.SourceAppUserModelId;
+            volumeSlider.ToolTip=Math.Round(volumeSlider.Value)+" %";if(!draggingVolume){volumeCommit.Stop();volumeCommit.Start();}};
+        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler((s,e)=>{draggingVolume=true;volumeCommit.Stop();}));
+        volumeSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler((s,e)=>{draggingVolume=false;StoreVolume(queuedVolumeSource,volumeSlider.Value);}));
+    }
+    void PaintVolume(int? value){
+        if(volumeSlider==null||draggingVolume)return;
+        updatingVolume=true;
+        try{
+            volumeSlider.IsEnabled=volumeToggle.IsEnabled=value.HasValue;
+            if(value.HasValue){volumeSlider.Value=value.Value;if(value.Value>0)lastAudibleVolume=value.Value;}
+            Glyph(volumeToggle,value.GetValueOrDefault()>0?"Выключить звук":"Вернуть звук",value.GetValueOrDefault()>0?SpeakerOn:SpeakerOff);
+            volumeToggle.Width=30;volumeToggle.Height=26;
+            var path=volumeToggle.Content as System.Windows.Shapes.Path;if(path!=null)path.Stroke=volumeSlider.Foreground;
+            volumeSlider.ToolTip=value.HasValue?value.Value+" %":"Нет аудиосессии";
+        }finally{updatingVolume=false;}
+    }
+    void ReadVolumeControl(){
+        if(volumeSlider==null||IsDesignSelfTest||draggingVolume||volumeCommit.IsEnabled||studioFocus||!p.Layout["music"].Visible||!p.Layout["music"].Volume)return;
+        string source=session==null?null:session.SourceAppUserModelId;
+        if(!String.Equals(source,volumeReadSource,StringComparison.Ordinal)){volumeReadSource=source;nextVolumeRead=DateTime.MinValue;lastAudibleVolume=55;}
+        if(DateTime.UtcNow<nextVolumeRead)return;
+        nextVolumeRead=DateTime.UtcNow.AddSeconds(3);
+        try{PaintVolume(source==null?null:PlayerAudio.Adjust(source,0));}catch(Exception){PaintVolume(null);}
+    }
+    void StoreVolume(string source,double requested){
+        if(volumeSlider==null||IsDesignSelfTest||session==null||!String.Equals(source,session.SourceAppUserModelId,StringComparison.Ordinal))return;
+        try{
+            var value=PlayerAudio.Adjust(source,0);
+            if(!value.HasValue){PaintVolume(null);return;}
+            if(value.Value>0&&requested==0)lastAudibleVolume=value.Value;
+            var changed=PlayerAudio.Adjust(source,(float)VolumeDelta(value.Value,requested));
+            PaintVolume(changed);
+        }catch(Exception){PaintVolume(null);}
+    }
+    void MutePlayerVolume(){
+        if(session==null||!volumeSlider.IsEnabled)return;
+        StoreVolume(session.SourceAppUserModelId,volumeSlider.Value>0?0:Math.Max(1,lastAudibleVolume));
+    }
+}

@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public Placement Draft(){return (Placement)MemberwiseClone();} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=false,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
@@ -82,11 +82,11 @@ public partial class Desk : Window {
     }
     void Metadata(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { Dispatcher.BeginInvoke(new Action(RefreshTrack)); }
     async void RefreshTrack() {
-        int id=++revision; var s=session;
+        int id=++revision; var s=session;studioTrackHasMetadata=false;studioTrackAlbum="";
         status="Ожидаю плеер"; performer="Включите музыку на компьютере"; art=null; ShowTrack();
         if(s==null) return;
         try { var m=await s.TryGetMediaPropertiesAsync(); if(id!=revision) return;
-            status=String.IsNullOrWhiteSpace(m.Title)?"Без названия":m.Title; performer=m.Artist;studioTrackAlbum=m.AlbumTitle; ShowTrack();
+            status=String.IsNullOrWhiteSpace(m.Title)?"Без названия":m.Title; performer=m.Artist;studioTrackAlbum=m.AlbumTitle;studioTrackHasMetadata=!String.IsNullOrWhiteSpace(m.Title)&&!String.IsNullOrWhiteSpace(m.Artist); ShowTrack();
             if(m.Thumbnail==null) return;
             using(var stream=await m.Thumbnail.OpenReadAsync()) using(var input=stream.AsStreamForRead()) {
                 var bmp=new BitmapImage(); bmp.BeginInit(); bmp.CacheOption=BitmapCacheOption.OnLoad; bmp.DecodePixelWidth=128; bmp.StreamSource=input; bmp.EndInit(); bmp.Freeze();
@@ -94,11 +94,14 @@ public partial class Desk : Window {
             }
         } catch(Exception) { }
     }
-    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery();RenderStudioLyrics(position.TotalSeconds); }
+    void ShowTrack() { title.Text=status; artist.Text=performer; cover.Source=art; cover.Visibility=art==null || !p.Layout["music"].Art?Visibility.Collapsed:Visibility.Visible;RefreshMusicScenery();RenderStudioLyrics(position.TotalSeconds);CheckAutoLyrics(); }
     void UpdateClock() {
         var now=DateTime.Now;
-        if(clock!=null) { clock.Text=now.ToString("HH:mm"); calendar.Text=now.ToString("dd MMMM",new CultureInfo("ru-RU")); date.Text=now.ToString("dddd, d MMMM",new CultureInfo("ru-RU")); }
-        weather.Text=p.City.Length==0?"Погода · выберите город":p.City+"  ·  "+(p.Forecast.Length==0?"ожидание данных":p.Forecast+"  ·  "+p.Updated.ToLocalTime().ToString("dd.MM HH:mm"))+(String.IsNullOrEmpty(p.Zone)?"":"\n"+p.Zone);
+        if(clock!=null&&clockDay!=null&&date!=null&&calendar!=null){
+            clock.Text=now.ToString("HH:mm");clockDay.Text=now.ToString("dddd",widgetRussian);
+            date.Text=now.ToString("d MMMM",widgetRussian);calendar.Text=now.ToString("dd MMMM",widgetRussian);
+        }
+        UpdateWeatherFields();
     }
     DateTime retry;
     void Tick() {

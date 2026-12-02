@@ -24,12 +24,13 @@ public partial class Desk {
         readonly RichTextBox rich;
         readonly TextBlock feedback;
         readonly System.Windows.Shapes.Path fold;
+        readonly DockPanel noteToolbar;
         readonly DispatcherTimer saveTimer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(450)};
         bool textDirty,inkDirty;
         public NoteSurface(string directory,string id,StackPanel stack){
             this.directory=directory;this.id=id;
             stack.Width=264;
-            var head=new DockPanel {Height=32,LastChildFill=false};
+            var head=new DockPanel {Height=32,LastChildFill=false};noteToolbar=head;
             fold=new System.Windows.Shapes.Path {Data=Geometry.Parse("M0,0 L18,0 18,18 Z"),Fill=Brushes.Gray,Width=18,Height=18,VerticalAlignment=VerticalAlignment.Top};
             DockPanel.SetDock(fold,Dock.Right);head.Children.Add(fold);
             stack.Children.Add(head);
@@ -90,6 +91,14 @@ public partial class Desk {
         string FilePath(string suffix){return Path.Combine(directory,id+suffix);}
         void Schedule(){saveTimer.Stop();saveTimer.Start();}
         void Error(string message){feedback.Text=message;feedback.Visibility=Visibility.Visible;}
+        public void Personalize(Placement pos,FontFamily font,Brush body){
+            noteToolbar.Visibility=ShowIf(WidgetPart(pos,"note-toolbar")||WidgetPart(pos,"note-fold"));
+            foreach(UIElement item in noteToolbar.Children)item.Visibility=ShowIf(item==fold?WidgetPart(pos,"note-fold"):WidgetPart(pos,"note-toolbar"));
+            if(rich!=null){rich.FontFamily=font;rich.Foreground=body;rich.Visibility=ShowIf(WidgetPart(pos,"note-text"));}
+            else{text.FontFamily=font;text.Foreground=body;text.Visibility=ShowIf(WidgetPart(pos,"note-text"));}
+            if(canvas!=null){canvas.Visibility=ShowIf(WidgetPart(pos,"note-ink"));
+                string chosen=WidgetColor(pos,"note-ink");canvas.DefaultDrawingAttributes.Color=chosen==null?Color.FromRgb(98,128,217):ColorBrush(chosen).Color;}
+        }
         public void Flush(){
             saveTimer.Stop();if(!textDirty && !inkDirty)return;
             try{

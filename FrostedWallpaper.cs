@@ -70,7 +70,7 @@ public partial class Desk {
     static void RefreshFrostOnMove(Window tile,Border frame,Placement model){
         if(IsDesignSelfTest)return;
         var rest=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
-        rest.Tick+=(s,e)=>{rest.Stop();if(tile.IsVisible&&(model.Material=="Стекло"||model.Material=="Под обои"))StudioMaterial(frame,model,tile);};
+        rest.Tick+=(s,e)=>{rest.Stop();if(tile.IsVisible&&(model.Material=="Стекло"||model.Material=="Под обои")){StudioMaterial(frame,model,tile);ApplyCustomFrame(frame,model);}};
         Action queue=()=>{if(model.Material=="Стекло"||model.Material=="Под обои"){rest.Stop();rest.Start();}};
         tile.LocationChanged+=(s,e)=>queue();tile.SizeChanged+=(s,e)=>queue();tile.Closed+=(s,e)=>rest.Stop();
     }
