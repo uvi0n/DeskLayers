@@ -94,8 +94,8 @@ public partial class Desk {
     }
     void ClockLooks(Window w,Placement pos){
         if(clock==null||date==null||clockDay==null)return;
-        var accent=WidgetBrush(pos,"accent",ColorBrush("#A0DCDD"));
-        clock.Foreground=WidgetBrush(pos,"time",WidgetBrush(pos,"text",white));
+        var accent=ThemeWidgetAccent(pos);
+        clock.Foreground=WidgetBrush(pos,"time",WidgetBrush(pos,"text",ThemeWidgetInk(pos)));
         clockDay.Foreground=WidgetBrush(pos,"weekday",accent);date.Foreground=WidgetBrush(pos,"date",accent);
         clock.Visibility=ShowIf(WidgetPart(pos,"time"));clockDay.Visibility=ShowIf(WidgetPart(pos,"weekday"));date.Visibility=ShowIf(WidgetPart(pos,"date"));
         double size=ClockType(w.ActualWidth>0?w.ActualWidth:w.Width,w.ActualHeight>0?w.ActualHeight:w.Height,pos.Scale>0?pos.Scale:p.Scale,clockDay.Visibility==Visibility.Visible||date.Visibility==Visibility.Visible);
@@ -103,8 +103,8 @@ public partial class Desk {
     }
     void ApplyWeatherLooks(Placement pos){
         if(weather==null)return;
-        var additional=WidgetBrush(pos,"accent",ColorBrush("#A0DCDD"));
-        var content=WidgetBrush(pos,"text",white);
+        var additional=ThemeWidgetAccent(pos);
+        var content=WidgetBrush(pos,"text",ThemeWidgetInk(pos));
         weatherCity.Visibility=ShowIf(WidgetPart(pos,"city"));weatherCity.Foreground=WidgetBrush(pos,"city",content);
         weather.Visibility=ShowIf(WidgetPart(pos,"temperature"));weather.Foreground=WidgetBrush(pos,"temperature",content);
         weatherUpdated.Visibility=ShowIf(WidgetPart(pos,"updated")&&p.Updated!=DateTime.MinValue);weatherUpdated.Foreground=WidgetBrush(pos,"updated",additional);

@@ -12,8 +12,8 @@ public partial class Desk {
     static readonly ControlTemplate transportSkin=(ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='disc' Background='{TemplateBinding Background}' CornerRadius='40'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.78'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='disc' Property='Opacity' Value='.6'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='disc' Property='Opacity' Value='.35'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     Brush symbolInk=Brushes.White;
     void Symbol(Button b,string name,string geometry,bool primary){
-        var icon=new System.Windows.Shapes.Path {Data=Geometry.Parse(geometry),Fill=primary?(WidgetColor(p.Layout["music"],"transport")==null?Brushes.Black:SwatchInk(ColorBrush(WidgetColor(p.Layout["music"],"transport")).Color)):symbolInk,Stretch=Stretch.Uniform,Width=primary?16:14,Height=primary?16:14};
-        b.Content=icon;b.Template=transportSkin;b.Background=primary?WidgetBrush(p.Layout["music"],"transport",Brushes.White):Brushes.Transparent;b.Width=b.Height=primary?40:32;
+        var icon=new System.Windows.Shapes.Path {Data=Geometry.Parse(geometry),Fill=primary?SwatchInk(((SolidColorBrush)symbolInk).Color):symbolInk,Stretch=Stretch.Uniform,Width=primary?16:14,Height=primary?16:14};
+        b.Content=icon;b.Template=transportSkin;b.Background=primary?symbolInk:Brushes.Transparent;b.Width=b.Height=primary?40:32;
         b.ToolTip=name;AutomationProperties.SetName(b,name);
     }
     void TransportIcons(){
@@ -41,19 +41,6 @@ public partial class Desk {
             if(source==null || source!=session || !canSeek)return;
             try{var t=source.GetTimelineProperties();long target=t.StartTime.Ticks+(long)((t.EndTime-t.StartTime).Ticks*fraction);await source.TryChangePlaybackPositionAsync(target);}catch(Exception){}UpdatePlayer();};
         hit.LostMouseCapture+=(s,e)=>{dragSource=null;};
-    }
-    sealed class CornerMarks:System.Windows.Documents.Adorner {
-        public CornerMarks(UIElement owner):base(owner){IsHitTestVisible=false;}
-        protected override void OnRender(DrawingContext dc){
-            var size=AdornedElement.RenderSize;
-            var pen=new Pen(new SolidColorBrush(Color.FromArgb(170,137,151,158)),2);
-            for(int i=0;i<3;i++){double offset=5+4*i;dc.DrawLine(pen,new Point(size.Width-5-offset,size.Height-5),new Point(size.Width-5,size.Height-5-offset));}
-        }
-    }
-    static void ShowGrip(Border shell,Placement pos){
-        CornerMarks grip=null;
-        shell.MouseEnter+=delegate{var layer=System.Windows.Documents.AdornerLayer.GetAdornerLayer(shell);if(!pos.Locked && layer!=null && grip==null){grip=new CornerMarks(shell);layer.Add(grip);}};
-        shell.MouseLeave+=delegate{if(grip!=null){var layer=System.Windows.Documents.AdornerLayer.GetAdornerLayer(shell);if(layer!=null)layer.Remove(grip);grip=null;}};
     }
     static Brush PixelPaper(){
         var drawing=new DrawingGroup();

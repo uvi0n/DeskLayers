@@ -105,7 +105,7 @@ public partial class Desk {
     }
     async Task<LyricsRecord[]> LyricsResponse(string url,bool multiple){
         using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
-            request.Headers.UserAgent.ParseAdd("DeskLayers/0.10.3 (+https://github.com/uvi0n/DeskLayers)");
+            request.Headers.UserAgent.ParseAdd("DeskLayers/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
             using(var reply=await http.SendAsync(request)){
                 if((int)reply.StatusCode==429){
                     var delay=reply.Headers.RetryAfter;DateTime until=DateTime.UtcNow.AddMinutes(2);
@@ -149,10 +149,10 @@ public partial class Desk {
         }catch(Exception){}
         finally{findingLyrics=false;}
     }
-    void AttachLyricsOptions(StackPanel box,Placement draft,LyricsEditor edit){
+    void AttachLyricsOptions(StackPanel box,Placement draft,LyricsEditor edit,Action redraw){
         var panel=new StackPanel();
         var caption=Label("Синхронные строки из .lrc или поиск по текущему треку.",12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
-        var on=Option(panel,"Показывать текст трека",draft.StudioLyrics);on.Checked+=(s,e)=>draft.StudioLyrics=true;on.Unchecked+=(s,e)=>draft.StudioLyrics=false;
+        var on=Option(panel,"Показывать текст трека",draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
         var automatic=Option(panel,"Искать текст автоматически в LRCLIB",draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
@@ -175,7 +175,7 @@ public partial class Desk {
             try{
                 string url=LyricsServiceUrl(status,performer,studioTrackAlbum,(int)Math.Round(duration.TotalSeconds));
                 using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
-                    request.Headers.UserAgent.ParseAdd("DeskLayers/0.10.2 (+https://github.com/uvi0n/DeskLayers)");
+                    request.Headers.UserAgent.ParseAdd("DeskLayers/"+InstalledVersion+" (+https://github.com/uvi0n/DeskLayers)");
                     using(var reply=await http.SendAsync(request)){
                         if((int)reply.StatusCode==404){note.Text="Точных таймкодов для трека нет.";return;}
                         if((int)reply.StatusCode==429){note.Text="Сервис просит подождать. Попробуйте позже.";return;}

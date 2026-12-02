@@ -63,6 +63,7 @@ public partial class Desk {
         }
         return new DrawingBrush(group){Stretch=Stretch.Fill};
     }
+    static bool AllowMusicGlow(Placement pos){return !FullyClearBackground(pos)&&pos.Material!="Сплошной цвет"&&(pos.StudioMusicArt||pos.StudioMusicGlow);}
     void RefreshMusicScenery(){
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
@@ -70,7 +71,7 @@ public partial class Desk {
         if(!Object.ReferenceEquals(art,seenCover)){
             seenCover=art;albumTone=VisualTone(art,new Rect(0,0,1,1),Color.FromRgb(64,124,111));
         }
-        bool shouldAnimate=shown&&playing&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation;
+        bool shouldAnimate=shown&&playing&&AllowMusicGlow(pos)&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation;
         var tint=pos.StudioMusicArt?albumTone:Color.FromRgb(64,124,111);
         double amount=Bound(pos.StudioMusicLight,.15,1);
         if(!hasAmbientColor||musicAmbientColor!=tint||shouldAnimate!=visualAnimated||previousLightStrength!=amount){
@@ -84,12 +85,12 @@ public partial class Desk {
             }
             musicCombined=FullCardGlow(musicBase,glow);
         }
-        var result=shown&&!FullyClearBackground(pos)&&(pos.StudioMusicArt||pos.StudioMusicGlow)?musicCombined:musicBase;
+        var result=shown&&AllowMusicGlow(pos)?musicCombined:musicBase;
         if(!Object.ReferenceEquals(musicLight.Background,result))musicLight.Background=result??StudioNeutral;
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
         box.Children.Add(StudioTitle("Подсветка плеера",16));
-        box.Children.Add(Label("Цвет берётся из обложки, а свет плавно движется во время трека.",12,StudioMuted));
+        box.Children.Add(Label("Свет в цвет обложки. На сплошном и прозрачном фоне подсветка отключена.",12,StudioMuted));
         var artColor=Option(box,"Свет в цвет обложки",draft.StudioMusicArt);
         var animation=Option(box,"Движение света при воспроизведении",draft.StudioMusicGlow);
         box.Children.Add(Label("Яркость подсветки",13,StudioMuted));
@@ -100,7 +101,7 @@ public partial class Desk {
         strength.ValueChanged+=(s,e)=>flags();
     }
     static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
-        if(FullyClearBackground(draft)||!draft.StudioMusicArt&&!draft.StudioMusicGlow)return;
+        if(!AllowMusicGlow(draft))return;
         var tint=draft.StudioMusicArt?VisualTone(image,new Rect(0,0,1,1),Color.FromRgb(71,143,130)):Color.FromRgb(71,143,130);
         var glow=new RadialGradientBrush(Color.FromArgb(155,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.18,.15),RadiusX=1,RadiusY=1.25,Opacity=.30+.70*Bound(draft.StudioMusicLight,.15,1)};
         frame.Background=FullCardGlow(frame.Background,glow);

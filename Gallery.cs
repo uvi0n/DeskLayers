@@ -58,27 +58,35 @@ public partial class Desk {
     event Action<string> MediaChanged;
     [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr handle);
     FrameworkElement MediaSurface(string id,int width,Placement draft=null){
-        var host=new Grid{Width=width,ClipToBounds=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};var pos=draft??p.Layout[id];
+        var host=new Grid{MaxWidth=width,ClipToBounds=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Stretch};var pos=draft??p.Layout[id];
+        Action fit=()=>host.Height=(host.ActualWidth>0?host.ActualWidth:width)*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);fit();
         var timer=new DispatcherTimer();System.Drawing.Image gif=null;System.Drawing.Imaging.FrameDimension dim=null;int frame=0,total=0;byte[] timing=null;
         var picture=new Image();var video=new MediaElement{LoadedBehavior=MediaState.Manual,UnloadedBehavior=MediaState.Close,IsMuted=true};var error=Label("",13,white);error.VerticalAlignment=VerticalAlignment.Bottom;error.TextWrapping=TextWrapping.Wrap;
-        var placeholder=EmptyMedia(118);placeholder.VerticalAlignment=VerticalAlignment.Stretch;placeholder.Height=double.NaN;
+        var placeholder=EmptyMedia(118,pos);placeholder.VerticalAlignment=VerticalAlignment.Stretch;placeholder.Height=double.NaN;
+        Action appearance=()=>{var content=(Border)placeholder;var stack=(StackPanel)content.Child;
+            ((TextBlock)stack.Children[0]).Foreground=ThemeWidgetAccent(pos);
+            ((TextBlock)stack.Children[1]).Foreground=WidgetBrush(pos,"text",ThemeWidgetInk(pos));
+            ((TextBlock)stack.Children[2]).Foreground=ThemeWidgetAccent(pos);error.Foreground=WidgetBrush(pos,"text",ThemeWidgetInk(pos));
+            content.Background=Brushes.Transparent;
+            content.BorderThickness=new Thickness(0);
+        };appearance();
         host.Children.Add(placeholder);host.Children.Add(picture);host.Children.Add(video);host.Children.Add(error);video.MediaEnded+=(s,e)=>{video.Position=TimeSpan.Zero;video.Play();};video.MediaFailed+=(s,e)=>{video.Visibility=Visibility.Collapsed;placeholder.Visibility=ShowIf(WidgetPart(pos,"media-placeholder"));error.Text="Не удалось воспроизвести файл";};
         Action stop=delegate{timer.Stop();if(gif!=null){gif.Dispose();gif=null;}video.Close();video.Source=null;};
         Action paint=delegate{gif.SelectActiveFrame(dim,frame);using(var bmp=new System.Drawing.Bitmap(gif)){var handle=bmp.GetHbitmap();try{picture.Source=Imaging.CreateBitmapSourceFromHBitmap(handle,IntPtr.Zero,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());}finally{DeleteObject(handle);}}timer.Interval=TimeSpan.FromMilliseconds(timing!=null && timing.Length>4*frame+3?Math.Max(30,BitConverter.ToInt32(timing,frame*4)*10):100);frame=(frame+1)%total;};
         timer.Tick+=(s,e)=>paint();
-        Action refresh=delegate{stop();host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);if(!host.IsVisible)return;error.Text="";error.Visibility=ShowIf(WidgetPart(pos,"media-error"));picture.Source=null;placeholder.Visibility=ShowIf(WidgetPart(pos,"media-placeholder"));video.Visibility=Visibility.Collapsed;
+        Action refresh=delegate{stop();fit();appearance();if(!host.IsVisible)return;error.Text="";error.Visibility=ShowIf(WidgetPart(pos,"media-error"));picture.Source=null;placeholder.Visibility=ShowIf(WidgetPart(pos,"media-placeholder"));video.Visibility=Visibility.Collapsed;
             picture.Stretch=video.Stretch=pos.Fit=="Вписать"?Stretch.Uniform:Stretch.UniformToFill;
-            string path=pos.MediaPath;if(!WidgetPart(pos,"media-content")){placeholder.Visibility=Visibility.Collapsed;return;}if(String.IsNullOrEmpty(path))return;if(!File.Exists(path)){error.Text="Файл не найден";return;}
+            string path=pos.MediaPath;if(!WidgetPart(pos,"media-content")||String.IsNullOrEmpty(path))return;if(!File.Exists(path)){error.Text="Файл не найден";return;}
             try{if(Video(path)){picture.Source=null;video.Visibility=Visibility.Visible;video.Source=new Uri(path);video.Play();}
             else if(Path.GetExtension(path).Equals(".gif",StringComparison.OrdinalIgnoreCase)){gif=System.Drawing.Image.FromFile(path);dim=new System.Drawing.Imaging.FrameDimension(gif.FrameDimensionsList[0]);total=gif.GetFrameCount(dim);timing=gif.PropertyIdList.Contains(0x5100)?gif.GetPropertyItem(0x5100).Value:null;frame=0;paint();if(total>1)timer.Start();}
             else picture.Source=Still(path,1200);placeholder.Visibility=Visibility.Collapsed;}catch(Exception){stop();placeholder.Visibility=ShowIf(WidgetPart(pos,"media-placeholder"));error.Text="Не удалось открыть файл";}};
-        host.SizeChanged+=(s,e)=>{if(e.WidthChanged)host.Height=host.Width*(pos.Ratio=="1:1"?1:pos.Ratio=="4:3"?.75:9.0/16);};Action<string> changed=k=>{if(k==id)refresh();};host.Loaded+=(s,e)=>{MediaChanged-=changed;MediaChanged+=changed;refresh();};host.Unloaded+=(s,e)=>{MediaChanged-=changed;stop();};host.IsVisibleChanged+=(s,e)=>{if(host.IsLoaded)refresh();};return host;
+        host.SizeChanged+=(s,e)=>{if(e.WidthChanged)fit();};Action<string> changed=k=>{if(k==id)refresh();};host.Loaded+=(s,e)=>{MediaChanged-=changed;MediaChanged+=changed;refresh();};host.Unloaded+=(s,e)=>{MediaChanged-=changed;stop();};host.IsVisibleChanged+=(s,e)=>{if(host.IsLoaded)refresh();};return host;
     }
     void MediaOptions(StackPanel box,Placement pos,Action apply){
         var group=new StackPanel();box.Children.Insert(0,group);group.Resources[typeof(Button)]=new Style(typeof(Button)){Setters={new Setter(FrameworkElement.MinHeightProperty,30.0)}};
 
         group.Children.Add(ActionButton("Выбрать файл",()=>{var d=new OpenFileDialog{Filter="Фото, GIF или видео|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.wmv;*.mov;*.avi;*.m4v"};if(d.ShowDialog()==true){pos.MediaPath=d.FileName;apply();}}));
-        group.Children.Add(Label("Фото, GIF или видео",13,pale));foreach(bool aspect in new[]{true,false}){bool ratio=aspect;var field=Label(ratio?"Соотношение сторон":"Заполнение",14,white);field.Margin=new Thickness(0,12,0,4);group.Children.Add(field);var menu=new ContextMenu();var drop=Flat((ratio?pos.Ratio:pos.Fit)+"    ⌄",ratio?"Соотношение сторон":"Заполнение",()=>menu.IsOpen=true);menu.PlacementTarget=drop;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;drop.Background=ColorBrush("#292B2F");group.Children.Add(drop);foreach(string v in ratio?new[]{"16:9","4:3","1:1"}:new[]{"Заполнить","Вписать"}){string value=v;var entry=new MenuItem{Header=v};entry.Click+=(s,e)=>{if(ratio)pos.Ratio=value;else pos.Fit=value;drop.Content=value+"    ⌄";apply();};menu.Items.Add(entry);}}
+        group.Children.Add(Label("Фото, GIF или видео",13,StudioMuted));foreach(bool aspect in new[]{true,false}){bool ratio=aspect;var field=Label(ratio?"Соотношение сторон":"Заполнение",14,StudioText);field.Margin=new Thickness(0,12,0,4);group.Children.Add(field);var menu=new ContextMenu();var drop=Flat((ratio?pos.Ratio:pos.Fit)+"    ⌄",ratio?"Соотношение сторон":"Заполнение",()=>menu.IsOpen=true);menu.PlacementTarget=drop;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;drop.Background=StudioSelected;drop.Foreground=StudioText;group.Children.Add(drop);foreach(string v in ratio?new[]{"16:9","4:3","1:1"}:new[]{"Заполнить","Вписать"}){string value=v;var entry=new MenuItem{Header=v};entry.Click+=(s,e)=>{if(ratio)pos.Ratio=value;else pos.Fit=value;drop.Content=value+"    ⌄";apply();};menu.Items.Add(entry);}}
     }
 }
 
