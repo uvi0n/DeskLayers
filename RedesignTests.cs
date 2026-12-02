@@ -24,6 +24,13 @@ public partial class Desk {
             RoutedEvent=UIElement.PreviewMouseLeftButtonDownEvent,Source=shade
         });
     }
+    static TextBlock CheckSidebarVersion(Desk d,string caption){
+        var label=StudioTestChildren(d.home).OfType<TextBlock>().Single(x=>x.Name=="SidebarVersionLabel");
+        var footer=(Border)label.Parent;var rail=(DockPanel)footer.Parent;
+        CheckStudio(label.Text==caption+InstalledVersion&&label.Visibility==Visibility.Visible&&DockPanel.GetDock(footer)==Dock.Bottom&&
+            d.studioNav.Parent==rail&&!StudioTestChildren(d.studioContent).Contains(label),"Installed version stays in the navigation footer, outside page content");
+        return label;
+    }
     static void RunEnglishSelfTest(string path){
         var log=new List<string>();
         try{
@@ -36,6 +43,13 @@ public partial class Desk {
                 using(var stream=File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),name+".png")))encoder.Save(stream);
             };
             CheckStudio(englishUi&&d.section.Text=="Library"&&d.DisplayName("weather")=="Weather"&&UiCulture.Name=="en-US","English shell and widget names");
+            measure();
+            var footerVersion=CheckSidebarVersion(d,"Version ");
+            var footerY=footerVersion.TranslatePoint(new Point(),d.stage).Y;
+            CheckStudio(footerY>680&&footerY<740,"Version is physically near the bottom of the window");
+            d.stage.Measure(new Size(780,450));d.stage.Arrange(new Rect(0,0,780,450));d.stage.UpdateLayout();
+            CheckStudio(footerVersion.TranslatePoint(new Point(),d.stage).Y>395&&footerVersion.TranslatePoint(new Point(),d.stage).Y<450,"Version stays pinned when window shrinks");
+            measure();
             d.search.Text="Clock";CheckStudio(d.covers["clock"].Visibility==Visibility.Visible&&d.covers["music"].Visibility==Visibility.Collapsed,"English search");
             d.search.Clear();capture("en-library");
             var userNote=d.CreateExtra(true,"Личная заметка");CheckStudio(d.DisplayName(userNote)=="Личная заметка","User note names are not translated");
@@ -55,6 +69,7 @@ public partial class Desk {
             var sketch=d.tiles["sketchnote"].Content as Border;
             CheckStudio(StudioTestChildren(sketch).OfType<Button>().Any(b=>Equals(b.Content,"Pen")),"English note tools");
             d.Settings();var settings=d.stage.Children[1];capture("en-settings");
+            CheckStudio(ReferenceEquals(footerVersion,CheckSidebarVersion(d,"Version ")),"Sidebar version survives navigation, including Settings");
             var language=StudioTestChildren(settings).OfType<ComboBox>().Single(b=>b.Name=="UiLanguageSelector");
             CheckStudio(language.SelectedIndex==1,"English language selected");
             language.SelectedIndex=0;StudioTestClick(settings,"Save");
@@ -437,8 +452,9 @@ public partial class Desk {
             var record=json.Deserialize<Profile>(json.Serialize(d.p));CheckStudio(record.StudioBlocks[widget][0].Content=="Время"&&record.LayoutPresets["Фокус"]["weather"].X==250,"Profile roundtrip");
             log.Add("PASS builder, undo/redo, layout serialization");
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
+            CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.23","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.24","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
