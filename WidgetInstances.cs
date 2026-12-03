@@ -123,7 +123,7 @@ public partial class Desk {
         if(kind=="network"){BuildNetworkHealthWidget(body,pos);return true;}
         if(kind=="pulse"){
             var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(heading);
-            var rows=new PulseRow[4];for(int i=0;i<rows.Length;i++)rows[i]=NewPulseRow(body,i);
+            var rows=new PulseRow[PulseMetricCount];for(int i=0;i<rows.Length;i++)rows[i]=NewPulseRow(body,i);
             replicaReadouts[id]=()=>PaintPulseRows(pos,heading,rows);return true;
         }
         if(kind=="launcher"){
