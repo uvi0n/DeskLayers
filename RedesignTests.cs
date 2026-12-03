@@ -671,7 +671,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.3","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.4","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -699,7 +699,17 @@ public partial class Desk {
             log.Add("PASS settings tabs, animation toggle and navigation");
             d.editor.Close();d.OpenWallpaper12Tab(1);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotOnlineWallpaperCatalog"),"1.2 online catalog opens from the wallpaper navigation");
+            var catalogRoot=StudioTestChildren(d.studioContent).OfType<DockPanel>().Single(x=>x.Name=="SlotOnlineWallpaperCatalog");
+            var wallFilter=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperCatalogFilters");
+            var wallpaperSource=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="SlotWallpaperCatalogSource");
+            var wallpaperSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
+            CheckStudio(wallpaperSearch.ActualWidth>300&&wallpaperSource.ActualWidth==0,"Wallpaper search is prominent and advanced filters start collapsed");
             capture("23-online-wallpapers");
+            wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
+            CheckStudio(wallpaperSource.ActualWidth>0,"Wallpaper filters can be opened");
+            capture("30-wallpaper-filters");
+            wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
+            CheckStudio(((StackPanel)((WrapPanel)wallpaperSource.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper filters can be collapsed again");
             d.OpenWallpaper12Tab(2);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
             capture("24-live-wallpapers");
