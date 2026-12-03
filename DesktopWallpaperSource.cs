@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -66,13 +66,15 @@ static class DesktopWallpaperSource {
     }
     static bool? AnimationHint(string source){
         var ext=(Path.GetExtension(source)??"").ToLowerInvariant();
+        if((ext==".html"||ext==".json")&&IsGeneratedProject(source))return true;
         if(new[]{".mp4",".webm",".avi",".m4v",".mov",".wmv",".mkv"}.Contains(ext))return true;
         if(ImageExtension(source)&&ext!=".gif")return false;
         return null;
     }
+    internal static void InvalidatePreview(){lock(gate){nextQuery=DateTime.MinValue;}}
     static void ForgetPreview(){cachedPath=null;cachedImage=null;cachedStamp=DateTime.MinValue;}
 
-    static Process FindRunningEngine(){
+    internal static Process FindRunningEngine(){
         int session;
         using(var current=Process.GetCurrentProcess())session=current.SessionId;
         foreach(var name in new[]{"wallpaper64","wallpaper32"}){
@@ -92,7 +94,7 @@ static class DesktopWallpaperSource {
         }
         return null;
     }
-    static bool IsEngineExecutable(string file){
+    internal static bool IsEngineExecutable(string file){
         if(file==null)return false;
         string stem=Path.GetFileName(file).ToLowerInvariant();
         if(stem!="wallpaper32.exe"&&stem!="wallpaper64.exe")return false;
@@ -103,7 +105,7 @@ static class DesktopWallpaperSource {
             IsFixedLocalPath(file)&&NoReparsePoints(file);
     }
 
-    static string QueryPath(string file,Process running){
+    internal static string QueryPath(string file,Process running){
         if(running.HasExited)return null;
         var start=new ProcessStartInfo(file,"-control getWallpaper"){
             UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
@@ -122,7 +124,7 @@ static class DesktopWallpaperSource {
             return DecodeReply(reply.Result);
         }
     }
-    static byte[] ReadBounded(Stream source,int limit){
+    internal static byte[] ReadBounded(Stream source,int limit){
         using(var result=new MemoryStream()){
             var buffer=new byte[4096];int amount;
             while((amount=source.Read(buffer,0,buffer.Length))>0){
@@ -132,13 +134,13 @@ static class DesktopWallpaperSource {
             return result.ToArray();
         }
     }
-    static string DecodeReply(byte[] input){
+    internal static string DecodeReply(byte[] input){
         bool wide=input.Length>=2&&(input[0]==255&&input[1]==254||input[1]==0);
         string text=wide?Encoding.Unicode.GetString(input):new UTF8Encoding(false,true).GetString(input);
         return text.TrimStart('\ufeff').Trim();
     }
 
-    static string LocalAbsolute(string raw){
+    internal static string LocalAbsolute(string raw){
         if(String.IsNullOrWhiteSpace(raw)||raw.Length>2048)return null;
         string value=raw.Trim().Replace('/','\\');
         if(value.Length<4||!(value[0]>='A'&&value[0]<='Z'||value[0]>='a'&&value[0]<='z')||value[1]!=':'||value[2]!='\\'||value.IndexOf(':',2)>=0)return null;
@@ -146,10 +148,10 @@ static class DesktopWallpaperSource {
         if(value.Substring(3).Split('\\').Any(x=>x.Length==0||x=="."||x==".."||x.EndsWith(".")||x.EndsWith(" ")))return null;
         try{return Path.GetFullPath(value);}catch(ArgumentException){return null;}catch(NotSupportedException){return null;}catch(PathTooLongException){return null;}
     }
-    static bool IsFixedLocalPath(string file){
+    internal static bool IsFixedLocalPath(string file){
         return file!=null&&new DriveInfo(Path.GetPathRoot(file)).DriveType==DriveType.Fixed;
     }
-    static bool NoReparsePoints(string path){
+    internal static bool NoReparsePoints(string path){
         string root=Path.GetPathRoot(path);
         string current=root;
         try{foreach(var part in path.Substring(root.Length).Split(Path.DirectorySeparatorChar)){
@@ -162,7 +164,19 @@ static class DesktopWallpaperSource {
     static bool Under(string file,string directory){
         return file.StartsWith(directory.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase);
     }
-    static string ProjectRoot(string executable,string active){
+    internal static bool IsGeneratedProject(string active){return GeneratedProjectRoot(active)!=null;}
+    static string GeneratedProjectRoot(string active){
+        string basePath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Slot", "Wallpapers", "Animated");
+        if(active==null||!Under(active,basePath))return null;
+        string folder=Path.GetDirectoryName(active);Guid id;
+        if(!String.Equals(Path.GetDirectoryName(folder),basePath,StringComparison.OrdinalIgnoreCase)||
+            !Guid.TryParseExact(Path.GetFileName(folder),"N",out id))return null;
+        string file=Path.GetFileName(active).ToLowerInvariant();
+        return file=="project.json"||file=="index.html"||file=="wallpaper.png"?folder:null;
+    }
+    internal static string ProjectRoot(string executable,string active){
+        var generated=GeneratedProjectRoot(active);
+        if(generated!=null)return generated;
         var engine=Path.GetDirectoryName(executable);
         var projects=Path.Combine(engine,"projects");
         if(Under(active,projects))return projects;
@@ -179,7 +193,7 @@ static class DesktopWallpaperSource {
         string suffix=(Path.GetExtension(path)??"").ToLowerInvariant();
         return suffix==".jpg"||suffix==".jpeg"||suffix==".png"||suffix==".gif"||suffix==".bmp";
     }
-    static bool SafeFile(string path,string root){
+    internal static bool SafeFile(string path,string root){
         return path!=null&&Under(path,root)&&IsFixedLocalPath(path)&&NoReparsePoints(path)&&File.Exists(path);
     }
     static string ManifestImage(string manifest,string root){
@@ -219,7 +233,7 @@ static class DesktopWallpaperSource {
         return null;
     }
 
-    internal static BitmapSource ReadPreviewImage(string path){
+    internal static BitmapSource ReadPreviewImage(string path,int longestEdge=1440){
         if(!IsFixedLocalPath(path)||!ImageExtension(path)||!NoReparsePoints(path))return null;
         byte[] image;
         using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
@@ -248,8 +262,9 @@ static class DesktopWallpaperSource {
             input.Position=0;
             var bitmap=new BitmapImage();
             bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=input;
-            if(width>=height&&width>1440)bitmap.DecodePixelWidth=1440;
-            else if(height>1440)bitmap.DecodePixelHeight=1440;
+            longestEdge=Math.Max(1,Math.Min(3840,longestEdge));
+            if(width>=height&&width>longestEdge)bitmap.DecodePixelWidth=longestEdge;
+            else if(height>longestEdge)bitmap.DecodePixelHeight=longestEdge;
             bitmap.EndInit();bitmap.Freeze();
             return bitmap;
         }

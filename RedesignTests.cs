@@ -499,7 +499,7 @@ public partial class Desk {
             StudioTestClick(playerEditor,"← Назад");playerLook.Look=originalPlayerLook;
             log.Add("PASS full-size editor, responsive panes, selectable preview elements and themed wave selectors");
             log.Add("PASS audio visualizer editor, eight rendered styles, six slots, stationary columns, reset and persistence");
-            CheckStudio(IsSlotUpdateFile("slot.exe")&&IsSlotUpdateFile("DeskLayers.exe")&&!IsSlotUpdateFile("unrelated.exe")&&
+            CheckStudio(IsSlotUpdateFile("slot.exe")&&IsSlotUpdateFile("DeskLayers.exe")&&IsSlotUpdateFile("Slot (2).exe")&&!IsSlotUpdateFile("unrelated.exe")&&!IsSlotUpdateFile("Slot (2).exe.lnk")&&
                 CanReplaceSlotAssembly(new AssemblyName("DeskLayers, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
                 CanReplaceSlotAssembly(new AssemblyName("Slot, Version=0.10.23.0"),new AssemblyName("Slot, Version=0.10.24.0"))&&
                 !CanReplaceSlotAssembly(new AssemblyName("Unrelated, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
@@ -539,7 +539,10 @@ public partial class Desk {
             d.CheckDesktopGrid();
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
-            d.CheckWallpaperLibrary();d.ShowWallpaperLibrary();measure();capture("20-wallpaper-library");d.ShowStudioPlacements();
+            d.CheckWallpaperLibrary();
+            var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
+            CheckStudio(wallpaperStill.IsFrozen&&wallpaperStill.PixelWidth==320&&wallpaperStill.PixelHeight==180,"Built-in wallpaper exports to a frozen 16:9 bitmap without applying it");
+            d.ShowWallpaperLibrary();measure();capture("20-wallpaper-library");d.ShowStudioPlacements();
             log.Add("PASS desktop grid, safe wallpaper snapshots, ready layouts and gallery");
             var beforeFocus=d.p.Layout.ToDictionary(v=>v.Key,v=>v.Value.Visible);
             StudioTestClick(d.studioContent,"Фокус: скрыть виджеты");
@@ -575,7 +578,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.2","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.3","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

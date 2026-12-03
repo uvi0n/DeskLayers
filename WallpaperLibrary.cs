@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,12 +25,15 @@ public partial class Desk {
         new WallpaperCardSpec("shore","static","Тихий берег","Quiet shore","Холодный синий, туман и мягкие волны.","Cool blue, mist, and gentle waves.","#142E46","#346887","#C2DDEB","shore"),
         new WallpaperCardSpec("graphite","static","Графит","Graphite","Спокойный тёмный фон для ярких виджетов.","A quiet dark background for bright widgets.","#151C27","#323746","#8490A6","graphite"),
         new WallpaperCardSpec("dawn","static","Ранний свет","First light","Абрикосовый свет на лавандовом горизонте.","Apricot light over a lavender horizon.","#3C3259","#A46883","#FFCCA7","dawn"),
+        new WallpaperCardSpec("moon","static","Лунная долина","Moonlit valley","Тёмный мягкий фон с луной и звёздами.","A quiet dark background with a moon and stars.","#111B31","#263B5D","#B8D9FA","moon"),
+        new WallpaperCardSpec("moss","static","Мох и туман","Moss and mist","Спокойные зелёные слои для светлого текста.","Quiet green layers for light text.","#112824","#34584C","#B7CEC0","shore"),
         new WallpaperCardSpec("aurora","animated","Северное сияние","Northern lights","Мягкое движение бирюзы и фиолетового света.","Soft teal and violet light in motion.","#13203B","#304483","#69E8C4","aurora"),
         new WallpaperCardSpec("orbit","animated","Орбита","Orbit","Синие орбиты и светящееся ядро.","Blue orbits around a luminous core.","#161C39","#3B50A2","#A1BBF9","orbit"),
         new WallpaperCardSpec("embers","animated","Тёплый шлейф","Ember trail","Медленные переливы тёплого света.","Slowly shifting warm light.","#31273E","#96505E","#F9AE82","embers"),
         new WallpaperCardSpec("minimal","preset","Чистый стол","Clean desktop","Часы и погода на спокойном фоне.","Clock and weather on a quiet background.","#202B38","#365261","#B5D9D4","shore","shore"),
         new WallpaperCardSpec("work","preset","Рабочий день","Workday","Задачи, календарь и часы на одной схеме.","Tasks, calendar, and clock in one layout.","#252F42","#4C6490","#BDBDEA","graphite","graphite"),
-        new WallpaperCardSpec("music","preset","Музыкальный уголок","Music corner","Плеер и часы на фоне северного сияния.","Music and clock over northern lights.","#212446","#5E5DA6","#9CE7C1","aurora","aurora")
+        new WallpaperCardSpec("music","preset","Музыкальный уголок","Music corner","Плеер и часы на фоне северного сияния.","Music and clock over northern lights.","#212446","#5E5DA6","#9CE7C1","aurora","aurora"),
+        new WallpaperCardSpec("night","preset","Вечерний стол","After hours","Музыка, заметка и погода на лунном фоне.","Music, a note and weather over the moonlit valley.","#111B31","#263B5D","#B8D9FA","moon","moon")
     };
     static WallpaperCardSpec FindWallpaperCard(string key){return WallpaperCards.FirstOrDefault(x=>x.Key==key);}
     static string WallpaperCategoryCaption(string category){
@@ -86,6 +91,15 @@ public partial class Desk {
                 }
             }else{
                 dc.DrawEllipse(haze,null,new Point(326,92),214,166);
+                if(entry.Motif=="moon"){
+                    for(int i=0;i<38;i++){
+                        double x=(i*137+21)%480,y=(i*29+12)%132,r=i%7==0?1.38:.57;
+                        dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,(byte)(72+i%4*32))),null,new Point(x,y),r,r);
+                    }
+                    dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,219)),null,new Point(337,76),29,29);
+                    dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintB,100)),null,new Point(327,89),5,4);
+                    dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintB,82)),null,new Point(350,70),7,6);
+                }
                 if(entry.Motif=="dawn")dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,208)),null,new Point(335,102),32,32);
                 WallpaperRidge(dc,"M 0,164 C 110,106 140,132 206,151 C 291,179 341,103 480,122 L 480,250 0,250 Z",
                     new SolidColorBrush(WallpaperAlpha(entry.TintC,66)));
@@ -104,11 +118,12 @@ public partial class Desk {
         var fill=ColorBrush("#E11B2738");var ink=ColorBrush("#FFF5FC");var muted=ColorBrush(entry.TintC);var edge=new Pen(muted,1.25);
         var boxes=entry.Key=="minimal"?new[]{new Rect(35,42,158,66),new Rect(35,123,128,55)}:
             entry.Key=="work"?new[]{new Rect(31,43,161,116),new Rect(207,43,120,75),new Rect(343,43,98,54)}:
+            entry.Key=="night"?new[]{new Rect(35,57,194,105),new Rect(267,69,158,115),new Rect(35,182,135,49)}:
             new[]{new Rect(35,57,199,112),new Rect(263,57,130,57)};
         for(int i=0;i<boxes.Length;i++){
             var rect=boxes[i];dc.DrawRoundedRectangle(fill,edge,rect,7,7);
             double x=rect.X+10,y=rect.Y+11;
-            if(entry.Key=="music"&&i==0){
+            if((entry.Key=="music"||entry.Key=="night")&&i==0){
                 dc.DrawRoundedRectangle(WallpaperLinear(entry.TintC,entry.TintB,new Point(),new Point(1,1)),null,new Rect(x,y,45,46),5,5);x+=56;
             }
             int bars=i==0&&rect.Height>74?4:2;
@@ -149,6 +164,25 @@ public partial class Desk {
         return preview;
     }
 
+    static string WallpaperInstallLabel(WallpaperCardSpec spec){
+        return spec.Category=="preset"?L("Раскладка","Layout"):spec.Category=="animated"?
+            L("На рабочий стол…","Set wallpaper…"):L("На рабочий стол","Set wallpaper");
+    }
+    static string WallpaperInstallMessage(DesktopWallpaperInstallResult result,bool expectEngine){
+        if(result.Success&&expectEngine)return L("Обои применены в Wallpaper Engine.","Wallpaper applied in Wallpaper Engine.");
+        if(result.Success)return result.WallpaperEngineRunning?L("Фон отправлен на рабочий стол. Если поверх остались живые обои, проверь Wallpaper Engine.",
+            "Wallpaper applied. If a live wallpaper still covers it, check Wallpaper Engine."):L("Обои установлены.","Wallpaper applied.");
+        switch(result.Status){
+            case DesktopWallpaperInstallStatus.InvalidImage:return L("Не удалось открыть это изображение. Выбери PNG, JPG или BMP.","Couldn't open the image. Choose a PNG, JPG or BMP.");
+            case DesktopWallpaperInstallStatus.InvalidProject:return L("Выбери проект Wallpaper Engine, который уже установлен через Steam или добавлен вручную.","Choose a Wallpaper Engine project already installed through Steam or added locally.");
+            case DesktopWallpaperInstallStatus.WallpaperEngineNotRunning:return L("Сначала запусти Wallpaper Engine, потом нажми ещё раз.","Start Wallpaper Engine and try again.");
+            case DesktopWallpaperInstallStatus.WallpaperEngineUnverified:return L("Не удалось подтвердить, что Wallpaper Engine применил обои.","Couldn't confirm that Wallpaper Engine applied the wallpaper.");
+            case DesktopWallpaperInstallStatus.WallpaperEngineRejected:return L("Wallpaper Engine не принял этот проект.","Wallpaper Engine couldn't open this project.");
+            case DesktopWallpaperInstallStatus.LocalStorageError:return L("Не удалось сохранить файл обоев.","Couldn't save the wallpaper file.");
+            case DesktopWallpaperInstallStatus.Busy:return L("Сначала дождись установки предыдущих обоев.","Wait for the previous wallpaper to finish applying.");
+            default:return L("Windows не разрешила сменить фон.","Windows didn't let Slot change the wallpaper.");
+        }
+    }
     Border WallpaperLibraryCard(WallpaperCardSpec spec,Action open,Action apply){
         var body=new StackPanel();
         var art=new Grid{Height=139,ClipToBounds=true};art.Children.Add(WallpaperCardArt(spec,false));
@@ -162,8 +196,8 @@ public partial class Desk {
         var actions=new UniformGrid{Columns=2,Margin=new Thickness(0,7,0,0)};
         var preview=StudioButton(L("Предпросмотр","Preview"),open);preview.Name="WallpaperCardPreview";preview.Padding=new Thickness(3);
         System.Windows.Automation.AutomationProperties.SetName(preview,L("Предпросмотр: ","Preview: ")+spec.Title);actions.Children.Add(preview);
-        var choose=StudioButton(spec.Category=="preset"?L("Раскладка","Layout"):L("На схему","Use in My Widgets"),apply,true);choose.Name="WallpaperCardChoose";choose.Padding=new Thickness(3);
-        System.Windows.Automation.AutomationProperties.SetName(choose,(spec.Category=="preset"?L("Открыть раскладку: ","Open layout: "):L("Использовать на схеме: ","Use in My Widgets: "))+spec.Title);
+        var choose=StudioButton(WallpaperInstallLabel(spec),apply,true);choose.Name="WallpaperCardChoose";choose.Padding=new Thickness(3);
+        System.Windows.Automation.AutomationProperties.SetName(choose,(spec.Category=="preset"?L("Открыть раскладку: ","Open layout: "):L("Установить обои: ","Set wallpaper: "))+spec.Title);
         actions.Children.Add(choose);text.Children.Add(actions);body.Children.Add(text);
         var card=StudioCard(body,0);card.Tag=spec.Key;card.Name="WallpaperLibraryCard";card.ClipToBounds=true;card.Margin=new Thickness(0,0,10,10);return card;
     }
@@ -172,10 +206,43 @@ public partial class Desk {
         var page=new DockPanel{Name="WallpaperLibraryPage",Margin=new Thickness(24,0,14,12)};
         var header=new StackPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
         var title=StudioTitle(L("Библиотека обоев","Wallpaper library"),31);header.Children.Add(title);
-        var hint=Label(L("Живые и статичные фоны для схемы в «Моих виджетах». Готовые раскладки можно проверить перед применением.",
-            "Live and static backgrounds for the My Widgets map. Preview ready-made layouts before applying them."),13,StudioMuted);
+        var hint=Label(L("Выбирай обои для рабочего стола Windows или открывай готовую раскладку и проверяй её перед применением.",
+            "Set a wallpaper on your Windows desktop or preview a ready-made widget layout before applying it."),13,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;header.Children.Add(hint);
         var choices=new WrapPanel{Margin=new Thickness(0,8,0,0)};header.Children.Add(choices);
+        var localActions=new WrapPanel{Margin=new Thickness(0,6,0,0)};header.Children.Add(localActions);
+        var notification=GuideText("",12,StudioMuted);notification.Name="DesktopWallpaperInstallStatus";notification.Visibility=Visibility.Collapsed;
+        header.Children.Add(notification);
+        bool changingWallpaper=false;
+        Func<Func<Task<DesktopWallpaperInstallResult>>,bool,Task> run=async (apply,expectEngine)=>{
+            if(changingWallpaper)return;
+            notification.Visibility=Visibility.Visible;notification.Foreground=StudioMuted;
+            if(IsDesignSelfTest){notification.Text=L("Проверка без смены обоев.","Test without changing wallpaper.");return;}
+            changingWallpaper=true;notification.Text=L("Устанавливаю обои…","Applying wallpaper…");
+            try{
+                var result=await apply();
+                notification.Foreground=result.Success?StudioGood:StudioError;
+                notification.Text=WallpaperInstallMessage(result,expectEngine);
+            }catch(Exception){notification.Foreground=StudioError;notification.Text=L("Не удалось установить обои.","Couldn't apply wallpaper.");}
+            finally{changingWallpaper=false;}
+        };
+        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBitmapAsync(
+            DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),2560,1440)),false);
+        Action<WallpaperCardSpec> installMotion=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
+            DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),1920,1080),spec.TintC),true);
+        var localPhoto=StudioButton(L("Установить своё фото…","Set your own image…"),async ()=>{
+            if(IsDesignSelfTest)return;
+            var input=new OpenFileDialog{Title=L("Изображение рабочего стола","Desktop wallpaper image"),Filter=L("Изображения|*.png;*.jpg;*.jpeg;*.bmp","Images|*.png;*.jpg;*.jpeg;*.bmp")};
+            if(input.ShowDialog(this)==true)await run(()=>DesktopWallpaperInstall.ApplyLocalImageAsync(input.FileName),false);
+        });
+        localPhoto.Name="WallpaperLocalPhoto";localActions.Children.Add(localPhoto);
+        var engineProject=StudioButton(L("Открыть в Wallpaper Engine…","Open in Wallpaper Engine…"),async ()=>{
+            if(IsDesignSelfTest)return;
+            var input=new OpenFileDialog{Title=L("Установленный проект Wallpaper Engine","Installed Wallpaper Engine project"),
+                Filter=L("Локальный проект Wallpaper Engine|project.json;*.pkg;*.mp4;*.webm","Local Wallpaper Engine project|project.json;*.pkg;*.mp4;*.webm")};
+            if(input.ShowDialog(this)==true)await run(()=>DesktopWallpaperInstall.ApplyWallpaperEngineProjectAsync(input.FileName),true);
+        });
+        engineProject.Name="WallpaperLocalEngineProject";localActions.Children.Add(engineProject);
         var filters=new Dictionary<string,Button>();string category="all";
         var scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
         var surface=new StackPanel();scroll.Content=surface;
@@ -183,10 +250,13 @@ public partial class Desk {
         var grid=new WrapPanel{Name="WallpaperLibraryCards"};surface.Children.Add(grid);
         var empty=Label(L("Нет обоев в этой категории","No wallpapers in this category"),13,StudioMuted);
         empty.Visibility=Visibility.Collapsed;surface.Children.Add(empty);
+        Action<WallpaperCardSpec> open=null;
         Action<WallpaperCardSpec> choose=spec=>{
-            if(spec.Category=="preset")OpenWallpaperPreset(spec.Key);else SetLibraryWallpaper(spec);
+            if(spec.Category=="preset")OpenWallpaperPreset(spec.Key);
+            else if(spec.Category=="animated")open(spec);
+            else installFrame(spec);
         };
-        Action<WallpaperCardSpec> open=spec=>{
+        open=spec=>{
             var selection=new DockPanel{Margin=new Thickness(12)};
             var top=new DockPanel{Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(top,Dock.Top);selection.Children.Add(top);
             var close=StudioButton("×",()=>{detail.Content=null;detail.Visibility=Visibility.Collapsed;});
@@ -195,8 +265,18 @@ public partial class Desk {
             var head=new StackPanel();head.Children.Add(StudioTitle(spec.Title,19));
             head.Children.Add(Label(spec.Description,11,StudioMuted));top.Children.Add(head);
             var art=WallpaperCardArt(spec,p.StudioMotion);art.Height=244;DockPanel.SetDock(art,Dock.Top);selection.Children.Add(art);
-            var foot=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,9,0,0)};
-            foot.Children.Add(StudioButton(spec.Category=="preset"?L("Открыть раскладку","Open layout"):L("На схему","Use in My Widgets"),()=>choose(spec),true));
+            var foot=new WrapPanel{Margin=new Thickness(0,9,0,0)};
+            if(spec.Category=="preset"){
+                foot.Children.Add(StudioButton(L("Примерить раскладку","Preview this layout"),()=>choose(spec),true));
+            }else{
+                var desktop=StudioButton(spec.Category=="animated"?L("Установить статичный кадр","Set a still frame"):L("На рабочий стол","Set wallpaper"),()=>installFrame(spec),spec.Category!="animated");
+                if(spec.Category=="animated"){
+                    var motion=StudioButton(L("Установить анимацию","Set live wallpaper"),()=>installMotion(spec),true);
+                    motion.Name="WallpaperDetailAnimateApply";motion.ToolTip=L("Wallpaper Engine должен быть запущен","Wallpaper Engine must be running");foot.Children.Add(motion);
+                }
+                desktop.Name="WallpaperDetailDesktopApply";foot.Children.Add(desktop);
+                foot.Children.Add(StudioButton(L("Только на схему","Map only"),()=>SetLibraryWallpaper(spec)));
+            }
             if(spec.Category=="animated"){
                 var state=Label(p.StudioMotion&&SystemParameters.ClientAreaAnimation?L("Живой предпросмотр","Live preview"):
                     L("Анимации отключены","Animations are off"),11,StudioMuted);
@@ -239,6 +319,10 @@ public partial class Desk {
         var cards=StudioTestChildren(studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperLibraryCards");
         CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=9&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
             "Wallpaper gallery has nine local illustrations and unique keys");
+        var first=(Border)cards.Children[0];
+        StudioTestChildren(first).OfType<Button>().Single(x=>x.Name=="WallpaperCardChoose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(StudioTestChildren(studioContent).OfType<TextBlock>().Single(x=>x.Name=="DesktopWallpaperInstallStatus").Visibility==Visibility.Visible&&studioSection=="Обои",
+            "The primary static wallpaper action applies in place and has a test guard");
         var animated=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="WallpaperFilter_animated");
         animated.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckStudio(cards.Children.Count>=3&&cards.Children.OfType<Border>().All(x=>FindWallpaperCard((string)x.Tag).Category=="animated"),
@@ -247,6 +331,8 @@ public partial class Desk {
         open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var detail=StudioTestChildren(studioContent).OfType<ContentControl>().Single(x=>x.Name=="WallpaperLibraryDetail");
         CheckStudio(detail.Visibility==Visibility.Visible&&detail.Content!=null,"Local fallback wallpaper stays previewable without animations");
+        CheckStudio(StudioTestChildren(detail).OfType<Button>().Any(x=>x.Name=="WallpaperDetailAnimateApply")&&
+            StudioTestChildren(detail).OfType<Button>().Any(x=>x.Name=="WallpaperDetailDesktopApply"),"Animated wallpaper makes live and still install choices explicit");
         var close=StudioTestChildren(detail).OfType<Button>().Single(x=>x.Name=="WallpaperDetailClose");
         close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckStudio(detail.Visibility==Visibility.Collapsed,"Wallpaper preview dismisses without applying the entry");
