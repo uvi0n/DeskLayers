@@ -51,6 +51,13 @@ static class DesktopWallpaperInstall {
         return InBackground(()=>ApplyImage(artwork,DefaultStore(),SetWindowsWallpaper));
     }
 
+    internal static Task<DesktopWallpaperInstallResult> ApplyStaticArtworkAsync(Brush artwork){
+        // The gallery supplies a frozen brush. Render the 4K bitmap on the STA
+        // wallpaper worker, not while the desktop or catalog is handling input.
+        if(artwork==null||!artwork.IsFrozen)return Completed(DesktopWallpaperInstallStatus.InvalidImage);
+        return InBackground(()=>ApplyImage(RenderStaticArt(artwork,3840,2160),DefaultStore(),SetWindowsWallpaper));
+    }
+
     internal static Task<DesktopWallpaperInstallResult> ApplyLocalImageAsync(string explicitlySelectedPath){
         var file=DesktopWallpaperSource.LocalAbsolute(explicitlySelectedPath);
         if(file==null)return Completed(DesktopWallpaperInstallStatus.InvalidImage);

@@ -41,7 +41,9 @@ public partial class Desk {
         new WallpaperCardSpec("minimal","preset","Чистый стол","Clean desktop","Часы и погода на спокойном фоне.","Clock and weather on a quiet background.","#202B38","#365261","#B5D9D4","shore","shore"),
         new WallpaperCardSpec("work","preset","Рабочий день","Workday","Задачи, календарь и часы на одной схеме.","Tasks, calendar, and clock in one layout.","#252F42","#4C6490","#BDBDEA","graphite","graphite"),
         new WallpaperCardSpec("music","preset","Музыкальный уголок","Music corner","Плеер и часы на фоне северного сияния.","Music and clock over northern lights.","#212446","#5E5DA6","#9CE7C1","aurora","aurora"),
-        new WallpaperCardSpec("night","preset","Вечерний стол","After hours","Музыка, заметка и погода на лунном фоне.","Music, a note and weather over the moonlit valley.","#111B31","#263B5D","#B8D9FA","moon","moon")
+        new WallpaperCardSpec("night","preset","Вечерний стол","After hours","Музыка, заметка и погода на лунном фоне.","Music, a note and weather over the moonlit valley.","#111B31","#263B5D","#B8D9FA","moon","moon"),
+        new WallpaperCardSpec("stream","preset","Стрим-уголок","Stream corner","Музыка, микшер Windows и часы на темно-синем фоне.","Music, the Windows mixer, and a clock over a dark blue backdrop.","#07142B","#13336A","#79CEFA","eclipse","cobalt-rings"),
+        new WallpaperCardSpec("economy","preset","Рынок и погода","Markets and weather","Курсы, погода и часы на нефритовой сетке.","Exchange rates, weather, and a clock over a jade grid.","#071D1D","#17514A","#91E5C0","grid","jade-grid")
     };
     static WallpaperCardSpec FindWallpaperCard(string key){return WallpaperCards.FirstOrDefault(x=>x.Key==key);}
     static string WallpaperCategoryCaption(string category){
@@ -165,11 +167,13 @@ public partial class Desk {
         var boxes=entry.Key=="minimal"?new[]{new Rect(35,42,158,66),new Rect(35,123,128,55)}:
             entry.Key=="work"?new[]{new Rect(31,43,161,116),new Rect(207,43,120,75),new Rect(343,43,98,54)}:
             entry.Key=="night"?new[]{new Rect(35,57,194,105),new Rect(267,69,158,115),new Rect(35,182,135,49)}:
+            entry.Key=="stream"?new[]{new Rect(22,35,194,91),new Rect(260,94,168,122),new Rect(293,22,128,50)}:
+            entry.Key=="economy"?new[]{new Rect(23,38,195,131),new Rect(272,27,135,47),new Rect(272,91,157,70)}:
             new[]{new Rect(35,57,199,112),new Rect(263,57,130,57)};
         for(int i=0;i<boxes.Length;i++){
             var rect=boxes[i];dc.DrawRoundedRectangle(fill,edge,rect,7,7);
             double x=rect.X+10,y=rect.Y+11;
-            if((entry.Key=="music"||entry.Key=="night")&&i==0){
+            if((entry.Key=="music"||entry.Key=="night"||entry.Key=="stream")&&i==0){
                 dc.DrawRoundedRectangle(WallpaperLinear(entry.TintC,entry.TintB,new Point(),new Point(1,1)),null,new Rect(x,y,45,46),5,5);x+=56;
             }
             int bars=i==0&&rect.Height>74?4:2;
@@ -293,8 +297,7 @@ public partial class Desk {
             }catch(Exception){notification.Foreground=StudioError;notification.Text=L("Не удалось установить обои.","Couldn't apply wallpaper.");}
             finally{changingWallpaper=false;}
         };
-        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBitmapAsync(
-            DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),3840,2160)),false);
+        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyStaticArtworkAsync(WallpaperCardBrush(spec)),false);
         Action<WallpaperCardSpec> installMotion=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
             DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),1920,1080),spec.TintC),true);
         var localPhoto=StudioButton(L("Установить своё фото…","Set your own image…"),async ()=>{
@@ -393,8 +396,8 @@ public partial class Desk {
     void CheckWallpaperLibrary(){
         ShowWallpaperLibrary();
         var cards=StudioTestChildren(studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperLibraryCards");
-        CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=20&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
-            "Offline gallery has at least twenty distinct wallpaper and preset entries");
+        CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=22&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
+            "Offline gallery has at least twenty-two distinct wallpaper and preset entries");
         var search=StudioTestChildren(studioContent).OfType<TextBox>().Single(x=>x.Name=="WallpaperCollectionSearch");
         search.Text="Кобальтовый";
         CheckStudio(cards.Children.Count==1&&Object.Equals(((Border)cards.Children[0]).Tag,"cobalt-rings")&&

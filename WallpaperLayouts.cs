@@ -12,12 +12,12 @@ public partial class Desk {
     readonly HashSet<string> layoutAddedDraft=new HashSet<string>(StringComparer.Ordinal);
     string layoutWallpaperDraft;
     BitmapSource currentDesktopArt;
-    string currentDesktopArtSource="",currentDesktopEnginePath;
+    string currentDesktopArtSource="",currentDesktopEnginePath,currentDesktopWindowsPath;
     DateTime desktopArtReadAt;
     Task<DesktopArtwork> pendingDesktopArt;
     sealed class DesktopArtwork{
         public BitmapSource Bitmap;
-        public string Source,EngineProject;
+        public string Source,EngineProject,WindowsFile;
     }
     const string NeutralLayoutKey="neutral";
     static string WallpaperSnapshotPath(string targetFolder,string key){
@@ -25,6 +25,28 @@ public partial class Desk {
         Guid identifier;string value=key.Substring(9);
         if(!Guid.TryParseExact(value,"N",out identifier))return null;
         return Path.Combine(targetFolder,"layout-wallpapers",identifier.ToString("N")+".png");
+    }
+    static string WallpaperSnapshotFullPath(string root,string key){
+        var preview=WallpaperSnapshotPath(root,key);
+        return preview==null?null:Path.ChangeExtension(preview,"full.jpg");
+    }
+    static bool WriteFullWallpaperSnapshot(string root,string key,BitmapSource image){
+        var path=WallpaperSnapshotFullPath(root,key);
+        if(path==null||image==null||Math.Max(image.PixelWidth,image.PixelHeight)>3840||
+            Math.Max(image.PixelWidth,image.PixelHeight)<=1280)return false;
+        try{
+            if(!DesktopWallpaperSource.NoReparsePoints(Path.GetDirectoryName(path))||!File.Exists(WallpaperSnapshotPath(root,key)))return false;
+            var jpeg=new JpegBitmapEncoder{QualityLevel=93};
+            jpeg.Frames.Add(BitmapFrame.Create(image));
+            using(var bytes=new MemoryStream()){
+                jpeg.Save(bytes);
+                if(bytes.Length>24L*1024*1024)return false;
+                using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                    bytes.WriteTo(output);
+            }
+            return true;
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}catch(InvalidOperationException){}catch(ArgumentException){}
+        return false;
     }
     static BitmapSource ReadSavedBackdrop(string root,string key){
         var path=WallpaperSnapshotPath(root,key);
@@ -83,17 +105,68 @@ public partial class Desk {
     }
     void RemoveUnreferencedWallpaper(string key){
         if(key==null||CurrentLayoutBackdrop==key||p.StudioSelectedWallpaper==key||WallpaperPresetKeys.Values.Contains(key)||slotHistory.HasBackdrop(key)||IsDesignSelfTest)return;
-        var path=WallpaperSnapshotPath(folder,key);if(path==null)return;
-        try{
-            var file=new FileInfo(path);
-            if(file.Exists&&file.Directory!=null&&(file.Directory.Attributes&FileAttributes.ReparsePoint)==0&&(file.Attributes&FileAttributes.ReparsePoint)==0)file.Delete();
-        }catch(IOException){}catch(UnauthorizedAccessException){}
+        foreach(var path in new[]{WallpaperSnapshotPath(folder,key),WallpaperSnapshotFullPath(folder,key)}){
+            if(path==null)continue;
+            try{
+                var file=new FileInfo(path);
+                if(file.Exists&&file.Directory!=null&&DesktopWallpaperSource.NoReparsePoints(path))file.Delete();
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
     }
     Dictionary<string,string> WallpaperPresetEnginePaths {
         get{
             if(p.LayoutPresetEnginePaths==null)p.LayoutPresetEnginePaths=new Dictionary<string,string>();
             return p.LayoutPresetEnginePaths;
         }
+    }
+    const int MaxWallpaperLayouts=64;
+    string ValidateWallpaperLayoutName(string name,string replace,bool adding){
+        if(name.Length<1||name.Length>32)return L("Введите имя от 1 до 32 символов.","Enter a name between 1 and 32 characters.");
+        if(replace!=null&&!p.LayoutPresets.ContainsKey(replace))return L("Пресет не найден.","Preset not found.");
+        if(p.LayoutPresets.Keys.Any(k=>k!=replace&&String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))
+            return L("Такое имя уже есть.","That name is already in use.");
+        if(adding&&p.LayoutPresets.Count>=MaxWallpaperLayouts)return L("Можно сохранить до 64 пресетов.","You can save up to 64 presets.");
+        return null;
+    }
+    void RemoveWallpaperLayoutEntry(string name){
+        if(name==null)return;
+        p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);WallpaperPresetEnginePaths.Remove(name);
+    }
+    void SetWallpaperLayoutEntry(string name,Dictionary<string,StudioCoordinate> layout,string backdrop,string engine){
+        if(name==null)return;
+        p.LayoutPresets[name]=layout;
+        if(!String.IsNullOrEmpty(backdrop))WallpaperPresetKeys[name]=backdrop;
+        if(!String.IsNullOrEmpty(engine)&&!String.IsNullOrEmpty(backdrop))WallpaperPresetEnginePaths[name]=engine;
+    }
+    string WriteWallpaperLayout(string oldName,string newName,Dictionary<string,StudioCoordinate> layout,string backdrop,string engine){
+        Dictionary<string,StudioCoordinate> old=null;
+        string oldBackdrop=null,oldEngine=null;
+        if(oldName!=null){
+            if(!p.LayoutPresets.TryGetValue(oldName,out old))return L("Пресет не найден.","Preset not found.");
+            WallpaperPresetKeys.TryGetValue(oldName,out oldBackdrop);WallpaperPresetEnginePaths.TryGetValue(oldName,out oldEngine);
+        }
+        RemoveWallpaperLayoutEntry(oldName);
+        SetWallpaperLayoutEntry(newName,layout,backdrop,engine);
+        if(!IsDesignSelfTest&&!SaveProfile()){
+            RemoveWallpaperLayoutEntry(newName);SetWallpaperLayoutEntry(oldName,old,oldBackdrop,oldEngine);
+            RemoveUnreferencedWallpaper(backdrop);
+            return L("Не удалось сохранить изменения пресета.","Could not save preset changes.");
+        }
+        RemoveUnreferencedWallpaper(oldBackdrop);
+        return null;
+    }
+    string RenameOrCopyWallpaperLayout(string source,string name,bool copy){
+        Dictionary<string,StudioCoordinate> layout;
+        if(source==null||!p.LayoutPresets.TryGetValue(source,out layout)||layout==null)
+            return L("Выберите сохранённый пресет.","Select a saved preset.");
+        name=(name??"").Trim();
+        var error=ValidateWallpaperLayoutName(name,copy?null:source,copy);
+        if(error!=null)return error;
+        if(!copy&&source==name)return null;
+        string backdrop,engine;WallpaperPresetKeys.TryGetValue(source,out backdrop);WallpaperPresetEnginePaths.TryGetValue(source,out engine);
+        var snapshot=copy?layout.Where(entry=>entry.Value!=null).ToDictionary(entry=>entry.Key,entry=>new StudioCoordinate{
+            X=entry.Value.X,Y=entry.Value.Y,Width=entry.Value.Width,Height=entry.Value.Height}):layout;
+        return WriteWallpaperLayout(copy?null:source,name,snapshot,backdrop,engine);
     }
     bool CanApplySlot12PresetWallpaper(string name){
         string key;
@@ -109,6 +182,11 @@ public partial class Desk {
         if(card!=null&&card.Category=="animated")
             return await DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
                 DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(card),1920,1080),card.TintC);
+        var full=WallpaperSnapshotFullPath(folder,key);
+        if(full!=null&&DesktopWallpaperSource.SafeFile(full,Path.GetDirectoryName(full))){
+            var original=await DesktopWallpaperInstall.ApplyLocalImageAsync(full);
+            if(original.Status!=DesktopWallpaperInstallStatus.InvalidImage)return original;
+        }
         var image=card!=null&&card.Category=="static"?DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(card),3840,2160):ReadSavedBackdrop(folder,key);
         return image==null?new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.InvalidImage):await DesktopWallpaperInstall.ApplyBitmapAsync(image);
     }
@@ -116,6 +194,21 @@ public partial class Desk {
         string key;
         if(!WallpaperPresetKeys.TryGetValue(name,out key))return false;
         var card=FindWallpaperCard(key);return WallpaperPresetEnginePaths.ContainsKey(name)||card!=null&&card.Category=="animated";
+    }
+    // Encode the preview and optional static original away from the dispatcher. The path
+    // is never written to the profile: the managed copy survives a deleted source image.
+    async Task<string> CaptureFullPresetAsync(){
+        var preview=currentDesktopArt;
+        var source=currentDesktopWindowsPath;
+        if(!String.IsNullOrEmpty(CurrentLayoutBackdrop)||IsDesignSelfTest||IsDesignPreview||
+            currentDesktopArtSource!="windows"||String.IsNullOrEmpty(source)||preview==null||!preview.IsFrozen)return null;
+        return await Task.Run(()=>{
+            var key=SaveWallpaperSnapshot(folder,preview);
+            if(key==null)return null;
+            try{WriteFullWallpaperSnapshot(folder,key,DesktopWallpaperSource.ReadPreviewImage(source,3840));}
+            catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}catch(ArgumentException){}catch(FileFormatException){}catch(InvalidOperationException){}
+            return key;
+        });
     }
     string CaptureMapBackdrop(){
         var key=CurrentLayoutBackdrop;
@@ -168,6 +261,12 @@ public partial class Desk {
         }else if(key=="night"){
             ids=new[]{"music","textnote","weather"};
             slots=new[]{new[]{.05,.10,.27,.39},new[]{.70,.11,.24,.31},new[]{.05,.55,.23,.17}};
+        }else if(key=="stream"){
+            ids=new[]{"music","s12-mixer","clock"};
+            slots=new[]{new[]{.05,.08,.28,.40},new[]{.69,.29,.26,.39},new[]{.69,.08,.26,.15}};
+        }else if(key=="economy"){
+            ids=new[]{"markets","clock","weather"};
+            slots=new[]{new[]{.05,.10,.34,.50},new[]{.70,.08,.25,.16},new[]{.70,.33,.25,.24}};
         }else if(key=="work"){
             ids=new[]{"tasks","calendar","clock"};
             slots=new[]{new[]{.05,.08,.26,.35},new[]{.66,.28,.29,.36},new[]{.74,.07,.20,.14}};
@@ -191,7 +290,7 @@ public partial class Desk {
                 var path=LocalWallpaperFile();
                 if(path!=null){
                     var photo=Still(path,1280);
-                    if(photo!=null)return new DesktopArtwork{Bitmap=photo,Source="windows"};
+                    if(photo!=null)return new DesktopArtwork{Bitmap=photo,Source="windows",WindowsFile=path};
                 }
             }catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}catch(ArgumentException){}
             return new DesktopArtwork();
@@ -207,8 +306,8 @@ public partial class Desk {
         try{
             var artwork=await task;
             if(!ReferenceEquals(task,pendingDesktopArt)&&pendingDesktopArt!=null)return;
-            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;currentDesktopEnginePath=artwork.EngineProject;
-        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";currentDesktopEnginePath=null;}
+            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;currentDesktopEnginePath=artwork.EngineProject;currentDesktopWindowsPath=artwork.WindowsFile;
+        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";currentDesktopEnginePath=null;currentDesktopWindowsPath=null;}
         finally{
             if(ReferenceEquals(task,pendingDesktopArt)){pendingDesktopArt=null;desktopArtReadAt=DateTime.UtcNow;}
         }
@@ -253,7 +352,19 @@ public partial class Desk {
             SetMapBackdrop("graphite");
             CheckStudio(PreviewLayout(with,work)&&CurrentLayoutBackdrop=="shore","Attached preset stages its saved wallpaper");
             CheckStudio(PreviewLayout(without,work)&&CurrentLayoutBackdrop=="graphite","A layout without wallpaper preserves the current background");
-            p.LayoutPresets.Remove(with);p.LayoutPresets.Remove(without);WallpaperPresetKeys.Remove(with);
+            const string renamed="Волна 2",copy="Волна копия";
+            WallpaperPresetEnginePaths[with]=@"C:\fixture\project.json";
+            CheckStudio(RenameOrCopyWallpaperLayout(with,without,false)!=null&&p.LayoutPresets.ContainsKey(with)&&
+                RenameOrCopyWallpaperLayout(with,renamed,false)==null&&!WallpaperPresetKeys.ContainsKey(with)&&!WallpaperPresetEnginePaths.ContainsKey(with)&&
+                WallpaperPresetKeys[renamed]=="shore"&&WallpaperPresetEnginePaths[renamed]==@"C:\fixture\project.json",
+                "Renaming rejects a conflicting name and moves both wallpaper references");
+            CheckStudio(RenameOrCopyWallpaperLayout(renamed,copy,true)==null&&WallpaperPresetEnginePaths[copy]==WallpaperPresetEnginePaths[renamed]&&
+                WallpaperPresetKeys[copy]==WallpaperPresetKeys[renamed]&&!ReferenceEquals(p.LayoutPresets[copy].Values.First(),p.LayoutPresets[renamed].Values.First()),
+                "Duplicating a preset preserves its live wallpaper and independent widget coordinates");
+            CheckStudio(RememberLayout(renamed,false,renamed)==null&&!WallpaperPresetKeys.ContainsKey(renamed)&&!WallpaperPresetEnginePaths.ContainsKey(renamed)&&
+                WallpaperPresetKeys.ContainsKey(copy)&&WriteWallpaperLayout(copy,null,null,null,null)==null&&!WallpaperPresetEnginePaths.ContainsKey(copy),
+                "Explicit replacement removes stale attachments without touching copies, and deletion clears engine metadata");
+            RemoveWallpaperLayoutEntry(renamed);RemoveWallpaperLayoutEntry(without);
         }finally{
             ClearDesktopDraft();hidden.Visible=visible;hidden.Locked=locked;
             p.StudioSelectedWallpaper=savedWallpaper;p.StudioNeutralLayout=neutral;
@@ -268,6 +379,14 @@ public partial class Desk {
         var key=SaveWallpaperSnapshot(root,testBitmap);
         CheckStudio(key!=null&&ReadSavedBackdrop(root,key).PixelWidth==2,"An attached layout stores a bounded local wallpaper image");
         CheckStudio(ReadSavedBackdrop(root,"snapshot:"+Guid.NewGuid().ToString("N"))==null,"An old layout or missing snapshot never needs an external file");
-        var folderPath=WallpaperSnapshotPath(root,key);if(folderPath!=null)File.Delete(folderPath);
+        var folderPath=WallpaperSnapshotPath(root,key);
+        var fullImage=BitmapSource.Create(1920,24,96,96,PixelFormats.Bgr32,null,new byte[1920*24*4],1920*4);
+        var fullPath=WallpaperSnapshotFullPath(root,key);
+        CheckStudio(fullPath!=null&&WallpaperSnapshotFullPath(root,"snapshot:../outside")==null&&
+            !WriteFullWallpaperSnapshot(root,key,testBitmap)&&WriteFullWallpaperSnapshot(root,key,fullImage)&&
+            DesktopWallpaperSource.ReadPreviewImage(fullPath,3840).PixelWidth==1920&&ReadSavedBackdrop(root,key).PixelWidth==2,
+            "The original wallpaper survives in a separate high-resolution copy; the small preview and legacy key still work");
+        if(fullPath!=null&&File.Exists(fullPath))File.Delete(fullPath);
+        if(folderPath!=null)File.Delete(folderPath);
     }
 }
