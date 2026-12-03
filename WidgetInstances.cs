@@ -24,7 +24,7 @@ public partial class Desk {
         return p.Layout.Keys.Where(id=>WidgetKind(id)==use&&p.Layout[id]!=null);
     }
     bool WidgetKindOnDesktop(string kind){return WidgetInstances(kind).Any(id=>tiles.ContainsKey(id)&&p.Layout[id].Visible);}
-    bool CanAddWidgetCopy(string id){return (replicableWidgets.Contains(id)||Slot12Descriptor(id)!=null)&&WidgetInstances(id).Count()<=MaxWidgetCopies;}
+    bool CanAddWidgetCopy(string id){return !RetiredLibraryWidget(id)&&(replicableWidgets.Contains(id)||Slot12Descriptor(id)!=null)&&WidgetInstances(id).Count()<=MaxWidgetCopies;}
     static bool IsDynamicWidget(string id){
         if(IsWidgetCopy(id)||id=="media-legacy")return true;
         int split=id.IndexOf('-');Guid key;

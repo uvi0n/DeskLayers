@@ -148,6 +148,16 @@ public partial class Desk {
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
             CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==ids.Length+d.slot12Cards.Count&&d.covers.ContainsKey("network"),"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
+            int mediaIndex=d.cards.Children.IndexOf(d.covers["media"]);
+            CheckStudio(mediaIndex==d.cards.Children.Count-2,"Media is placed below the other templates but above the plain note");
+            var retiredCards=new[]{"s12-album-day","s12-snippets","s12-habits","s12-ambient"};
+            CheckStudio(retiredCards.All(key=>d.covers[key].Visibility==Visibility.Collapsed&&d.tiles.ContainsKey(key)&&!d.CanAddWidgetCopy(key)),
+                "Retired templates are absent in the main gallery and cannot be duplicated, but still render");
+            var existingHabit=d.p.Layout["s12-habits"];var hadHabit=existingHabit.Visible;existingHabit.Visible=true;
+            d.SetLibraryFilter(DesktopFilter);
+            CheckStudio(d.covers["s12-habits"].Visibility==Visibility.Visible&&Object.ReferenceEquals(existingHabit,d.p.Layout["s12-habits"]),
+                "A previously placed retired widget remains manageable without changing its saved data");
+            existingHabit.Visible=hadHabit;d.SetLibraryFilter("Все");
             CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
             CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
             var preset=Path.Combine(fakeNotes,"welcome-profile.json");

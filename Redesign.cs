@@ -123,6 +123,13 @@ public partial class Desk {
         return view;
     }
     const string DesktopFilter="На столе";
+    static bool RetiredLibraryWidget(string id){
+        switch(WidgetKind(id)){
+            case "s12-album-day":case "s12-snippets":case "s12-habits":case "s12-ambient":return true;
+            default:return false;
+        }
+    }
+    static int LibraryCardOrder(string id){return id=="textnote"?2:IsMedia(id)?1:0;}
     readonly Dictionary<string,Button> libraryFilters=new Dictionary<string,Button>();
     Border libraryNotice,libraryEmpty;
     TextBlock libraryNoticeText,libraryEmptyTitle,libraryEmptyDetail;
@@ -237,9 +244,10 @@ public partial class Desk {
         thumb.Children.Add(image);body.Children.Add(thumb);
         thumb.Cursor=Cursors.Hand;thumb.ToolTip=L("Открыть настройки","Open widget settings");
         thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
-        var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=222;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
-        else{Border last;int index=covers.TryGetValue("textnote",out last)?cards.Children.IndexOf(last):-1;
-            if(index>=0)cards.Children.Insert(index,card);else cards.Children.Add(card);}
+        var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=222;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);
+        int order=LibraryCardOrder(id),index=0;
+        while(index<cards.Children.Count&&LibraryCardOrder((string)((Border)cards.Children[index]).Tag)<=order)index++;
+        cards.Children.Insert(index,card);
         covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);Filter();
     }
     void CheckCompactWidgetCard(){
