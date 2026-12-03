@@ -8,6 +8,12 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
+public sealed class SavedWidgetStyle {
+    public string Id,Name,Kind;
+    public Placement Appearance;
+    public StudioBlock[] Layers;
+}
+
 public partial class Desk {
     static readonly HashSet<string> replicableWidgets=new HashSet<string>(
         new[]{"music","media","clock","textnote","weather","calendar","custom","sketchnote","pulse","launcher","network","tasks","battery","markets"},StringComparer.Ordinal);
@@ -41,9 +47,21 @@ public partial class Desk {
         var kind=WidgetKind(baseId);
         if(!CanAddWidgetCopy(kind))return null;
         Placement original;if(!p.Layout.TryGetValue(baseId,out original)||original==null)return null;
+        string[] old;StudioBlock[] blocks;
+        p.Blocks.TryGetValue(baseId,out old);p.StudioBlocks.TryGetValue(baseId,out blocks);
+        var copy=original.Draft();
+        if(kind=="calendar"){
+            copy.CopyCalendarGrid=WidgetCalendarGrid(baseId,original);
+            copy.CopyCalendarMonday=WidgetCalendarMonday(baseId,original);
+            copy.CopyCalendarWeekends=WidgetCalendarWeekends(baseId,original);
+        }
+        return CreateWidgetReplica(kind,copy,old,blocks,null);
+    }
+    string CreateWidgetReplica(string kind,Placement copy,string[] legacy,StudioBlock[] blocks,string title){
+        if(!CanAddWidgetCopy(kind)||copy==null)return null;
         string id=kind+"~"+Guid.NewGuid().ToString("N");
         int copyNumber=Enumerable.Range(2,MaxWidgetCopies).First(x=>!WidgetInstances(kind).Any(key=>WidgetCopyNumber(key)==x));
-        var copy=original.Draft();copy.Visible=true;copy.Locked=false;copy.AlwaysOnTop=false;
+        copy.Visible=true;copy.Locked=false;copy.AlwaysOnTop=false;
         var size=StudioStartingSize(kind);
         if(copy.Width>0)size.Width=copy.Width;if(copy.Height>0)size.Height=copy.Height;
         var bounds=RealLayoutBounds();
@@ -52,18 +70,118 @@ public partial class Desk {
             point=LimitTilePosition(bounds,size,new Point(copy.X-24,copy.Y-24));
         copy.X=point.X;copy.Y=point.Y;
         copy.CopyOrdinal=copyNumber;p.Layout[id]=copy;
-        if(kind=="calendar"){
-            copy.CopyCalendarGrid=WidgetCalendarGrid(baseId,original);
-            copy.CopyCalendarMonday=WidgetCalendarMonday(baseId,original);
-            copy.CopyCalendarWeekends=WidgetCalendarWeekends(baseId,original);
-        }
-        string[] old;StudioBlock[] blocks;
-        if(p.Blocks.TryGetValue(baseId,out old)&&old!=null)p.Blocks[id]=old.ToArray();
-        if(p.StudioBlocks.TryGetValue(baseId,out blocks)&&blocks!=null)p.StudioBlocks[id]=blocks.Where(b=>b!=null).Select(b=>b.Copy()).ToArray();
+        if(legacy!=null)p.Blocks[id]=legacy.ToArray();
+        if(blocks!=null)p.StudioBlocks[id]=blocks.Where(b=>b!=null).Select(b=>b.Copy()).ToArray();
+        if(!String.IsNullOrEmpty(title))p.Titles[id]=title;
         ReconcileWidgetInstances();ApplyTheme();
         if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();
         Save();Tick();Filter();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
         return id;
+    }
+    const int WidgetStyleLimit=36;
+    string WidgetPresetSourceKind(string id){
+        string kind=WidgetKind(id);
+        if(IsBuilder(id))kind="custom";
+        else if(IsMedia(id))kind="media";
+        else if(IsNote(id)&&kind!="sketchnote")kind="textnote";
+        return !RetiredLibraryWidget(kind)&&(replicableWidgets.Contains(kind)||Slot12Descriptor(kind)!=null)?kind:null;
+    }
+    static string WidgetPresetName(string text){
+        return new String((text??"").Where(c=>!Char.IsControl(c)).Take(48).ToArray()).Trim();
+    }
+    List<SavedWidgetStyle> WidgetStylePresets(){
+        if(p.SavedWidgetStyles==null)p.SavedWidgetStyles=new List<SavedWidgetStyle>();
+        return p.SavedWidgetStyles;
+    }
+    Placement WidgetPresetAppearance(Placement source){
+        var look=(source.Look??new WidgetLook()).Copy();
+        look.CalendarEvents.Clear();look.CalendarHolidays.Clear();
+        var copy=new Placement{Look=look,Material=source.Material,MaterialOpacity=source.MaterialOpacity,MaterialRadius=source.MaterialRadius,
+            Theme=WidgetTheme(source),Scale=source.Scale,Fit=source.Fit,Ratio=source.Ratio,Width=source.Width,Height=source.Height,
+            Art=source.Art,Title=source.Title,Artist=source.Artist,Player=source.Player,Time=source.Time,Controls=source.Controls,Volume=source.Volume,
+            TrackBar=source.TrackBar,StudioMusicArt=source.StudioMusicArt,StudioMusicGlow=source.StudioMusicGlow,
+            StudioMusicLight=source.StudioMusicLight,StudioLyrics=source.StudioLyrics,Pulse=(source.Pulse??new PulseOptions()).Copy(),
+            CopyCalendarGrid=source.CopyCalendarGrid,CopyCalendarMonday=source.CopyCalendarMonday,CopyCalendarWeekends=source.CopyCalendarWeekends};
+        if(source.Tasks!=null){copy.Tasks.ShowCompleted=source.Tasks.ShowCompleted;copy.Tasks.ShowProgress=source.Tasks.ShowProgress;}
+        if(source.Markets!=null){copy.Markets.Columns=source.Markets.Columns;copy.Markets.ShowUpdated=source.Markets.ShowUpdated;copy.Markets.ShowUsd=source.Markets.ShowUsd;}
+        return copy;
+    }
+    static StudioBlock WidgetPresetLayer(StudioBlock source){
+        var layer=source.Copy();
+        string kind=BlockKind(layer.Content??"");
+        layer.Content=BuilderKinds.Any(x=>x.Key==kind)?kind:"Текст";
+        if(layer.Content=="Текст")layer.Content="Текст:"+L("Текст","Text");
+        layer.ShortcutName="";layer.ShortcutTarget="";layer.BatteryFilter="";layer.LayerName="";layer.Group="";
+        NormalizeBlock(layer);return layer;
+    }
+    bool RememberWidgetStyle(string id,string rawName,Placement draft){
+        string kind=WidgetPresetSourceKind(id),name=WidgetPresetName(rawName);
+        var presets=WidgetStylePresets();
+        if(kind==null||name.Length==0||draft==null||presets.Count>=WidgetStyleLimit||
+            presets.Any(x=>x!=null&&String.Equals(x.Name,name,StringComparison.CurrentCultureIgnoreCase)))return false;
+        var appearance=WidgetPresetAppearance(draft);
+        var style=new SavedWidgetStyle{Id=Guid.NewGuid().ToString("N"),Kind=kind,Name=name,Appearance=appearance};
+        if(kind=="custom"){
+            StudioBlock[] layers;string[] legacy;
+            if(!p.StudioBlocks.TryGetValue(id,out layers)||layers==null)
+                layers=p.Blocks.TryGetValue(id,out legacy)&&legacy!=null?ConvertBlocks(legacy).ToArray():null;
+            if(layers!=null)style.Layers=layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray();
+        }
+        presets.Add(style);
+        if(SaveProfile()||IsDesignSelfTest)return true;
+        presets.Remove(style);return false;
+    }
+    bool ForgetWidgetStyle(SavedWidgetStyle preset){
+        var presets=WidgetStylePresets();int index=presets.IndexOf(preset);
+        if(index<0)return false;
+        presets.RemoveAt(index);
+        if(SaveProfile()||IsDesignSelfTest)return true;
+        presets.Insert(index,preset);return false;
+    }
+    string SpawnWidgetStyle(SavedWidgetStyle preset){
+        Placement template;
+        if(preset==null||preset.Appearance==null||String.IsNullOrEmpty(preset.Kind)||
+            !p.Layout.TryGetValue(preset.Kind,out template)||template==null)return null;
+        var copy=WidgetPresetAppearance(preset.Appearance);
+        copy.X=template.X;copy.Y=template.Y;
+        var layers=preset.Kind=="custom"&&preset.Layers!=null?preset.Layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray():null;
+        return CreateWidgetReplica(preset.Kind,copy,null,layers,WidgetPresetName(preset.Name));
+    }
+    void ShowSavedWidgetStyles(){
+        if(editor!=null)editor.Close();refreshPlacementPage=null;
+        var page=new DockPanel{Name="SavedWidgetStylesPage",Margin=new Thickness(25,1,14,12)};
+        var header=new DockPanel{Margin=new Thickness(0,0,0,10)};
+        DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
+        var back=StudioButton(L("← Библиотека","← Library"),ShowStudioLibrary);DockPanel.SetDock(back,Dock.Right);header.Children.Add(back);
+        header.Children.Add(StudioTitle(L("Мои пресеты","My presets"),31));
+        var content=new StackPanel();
+        content.Children.Add(GuideText(L("Оформление, которое можно добавить заново. Личные данные не копируются.",
+            "Add a saved look again without copying personal data."),13,StudioMuted));
+        var list=new StackPanel{Margin=new Thickness(0,12,0,0)};content.Children.Add(list);
+        var scroll=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
+        Action refresh=null;refresh=()=>{
+            list.Children.Clear();
+            foreach(var item in WidgetStylePresets().Where(x=>x!=null&&x.Appearance!=null&&!String.IsNullOrWhiteSpace(x.Kind)).Take(WidgetStyleLimit)){
+                var preset=item;var row=new DockPanel{LastChildFill=true};
+                var delete=StudioButton(L("Удалить пресет","Delete preset"),()=>{
+                    if(!IsDesignSelfTest&&MessageBox.Show(this,L("Удалить только пресет? Виджеты на столе останутся.","Delete the preset only? Desktop widgets will remain."),
+                        L("Удалить пресет","Delete preset"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                    ForgetWidgetStyle(preset);refresh();
+                });delete.Name="WidgetPresetDelete";DockPanel.SetDock(delete,Dock.Right);row.Children.Add(delete);
+                var add=StudioButton(L("Добавить","Add"),()=>{if(SpawnWidgetStyle(preset)!=null)refresh();},true);
+                add.Name="WidgetPresetAdd";add.IsEnabled=CanAddWidgetCopy(preset.Kind);
+                add.ToolTip=L("Добавить отдельный экземпляр на рабочий стол","Add an independent widget to the desktop");
+                DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);
+                var label=StudioTitle(WidgetPresetName(preset.Name),16);label.VerticalAlignment=VerticalAlignment.Center;label.TextTrimming=TextTrimming.CharacterEllipsis;
+                var inks=new StackPanel{Orientation=Orientation.Horizontal};
+                foreach(var ink in new[]{WidgetBrush(preset.Appearance,"text",ThemeWidgetInk(preset.Appearance)),WidgetBrush(preset.Appearance,"accent",ThemeWidgetAccent(preset.Appearance))})
+                    inks.Children.Add(new Border{Width=12,Height=12,Margin=new Thickness(0,0,5,0),CornerRadius=new CornerRadius(4),Background=ink});
+                var titleRow=new DockPanel();DockPanel.SetDock(inks,Dock.Left);titleRow.Children.Add(inks);titleRow.Children.Add(label);row.Children.Add(titleRow);
+                var card=StudioCard(row,10);card.Margin=new Thickness(0,0,0,8);list.Children.Add(card);
+            }
+            if(list.Children.Count==0)list.Children.Add(GuideText(L("Открой настройки виджета и нажми «Сохранить как пресет».",
+                "Open a widget’s settings and choose Save as preset."),13,StudioMuted));
+        };refresh();SetStudioSection("Библиотека",page);
     }
     void RemoveWidgetCopy(string id){RemoveWidgetCopies(new[]{id});}
     int RemoveWidgetCopies(IEnumerable<string> ids){
@@ -521,7 +639,43 @@ public partial class Desk {
         }
     }
 
+    void CheckWidgetStylePresets(){
+        var original=p.Layout["clock"];var draft=original.Draft();
+        draft.Look.Font="Consolas";draft.Look.Colors["time"]="#FF3344";
+        draft.Material="Прозрачный";draft.MaterialRadius=9;draft.Width=320;
+        draft.MediaPath=@"C:\fixture\private-file.jpg";
+        draft.Tasks.Items.Add(new TodayTaskItem{Text="private task"});
+        draft.Extra.Values["secret"]="private token";
+        draft.Look.CalendarHolidays.Add("2026-12-03");
+        CheckStudio(RememberWidgetStyle("clock","  Clock fixture  ",draft)&&!RememberWidgetStyle("clock","clock fixture",draft),
+            "A named preset can be saved but case-insensitive duplicates are rejected");
+        var preset=WidgetStylePresets().Single(x=>x.Name=="Clock fixture");
+        var serialized=json.Serialize(preset);
+        var recovered=json.Deserialize<SavedWidgetStyle>(serialized);
+        CheckStudio(recovered.Name=="Clock fixture"&&recovered.Appearance.Look.Font=="Consolas"&&recovered.Appearance.MediaPath==""&&
+            recovered.Appearance.Tasks.Items.Count==0&&recovered.Appearance.Extra.Values.Count==0&&recovered.Appearance.Look.CalendarHolidays.Count==0&&
+            !serialized.Contains("private"),"Preset persistence retains appearance but excludes personal files, contents and tokens");
+        var instance=SpawnWidgetStyle(recovered);
+        CheckStudio(instance!=null&&IsWidgetCopy(instance)&&DisplayName(instance)=="Clock fixture"&&p.Layout[instance].Width==320&&
+            WidgetColor(p.Layout[instance],"time")=="#FF3344"&&WidgetColor(original,"time")!="#FF3344",
+            "A saved preset places a named independent instance, leaving the original unchanged");
+        p.Layout[instance].Look.Colors["time"]="#AA3311";
+        CheckStudio(WidgetColor(recovered.Appearance,"time")=="#FF3344","Changing a placed instance leaves the saved style unchanged");
+        var copies=new List<string>{instance};
+        for(int i=1;i<MaxWidgetCopies;i++){
+            string next=SpawnWidgetStyle(recovered);
+            CheckStudio(next!=null&&!copies.Contains(next),"Presets can be repeatedly added as independent instances");
+            copies.Add(next);
+        }
+        CheckStudio(SpawnWidgetStyle(recovered)==null&&!CanAddWidgetCopy("clock"),"Preset instances share the ordinary per-widget copy limit");
+        CheckStudio(ForgetWidgetStyle(preset)&&p.Layout.ContainsKey(instance)&&p.Layout.ContainsKey("clock"),"Removing a template preserves every placed widget");
+        RemoveWidgetCopies(copies);
+        var layer=WidgetPresetLayer(new StudioBlock{Content="Текст:private caption",ShortcutTarget=@"C:\fixture\app.exe",Width=175,Size=28});
+        CheckStudio(!layer.Content.Contains("private")&&layer.ShortcutTarget==""&&layer.Width==175&&layer.Size==28,
+            "Builder presets keep layer geometry without personal text or shortcut paths");
+    }
     void CheckDuplicateWidgets(){
+        CheckWidgetStylePresets();
         var original=p.Layout["clock"];bool originalVisible=original.Visible;
         var key=CopyWidget("clock");
         CheckStudio(key!=null&&IsWidgetCopy(key)&&WidgetKind(key)=="clock"&&tiles[key]!=tiles["clock"]&&p.Layout[key]!=original,"Second clock is a real widget with independent state");

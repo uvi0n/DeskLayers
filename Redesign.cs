@@ -97,6 +97,9 @@ public partial class Desk {
         var sharedStyle=StudioButton(L("Общий стиль виджетов","Shared widget style"),ShowLibraryWidgetStyles);
         sharedStyle.Name="OpenLibraryWidgetStyle";sharedStyle.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(sharedStyle,Dock.Right);header.Children.Add(sharedStyle);
+        var myPresets=StudioButton(L("Мои пресеты","My presets"),ShowSavedWidgetStyles);
+        myPresets.Name="OpenSavedWidgetStyles";myPresets.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(myPresets,Dock.Right);header.Children.Add(myPresets);
         section=StudioTitle(SectionName("Библиотека"),31);header.Children.Add(section);
         var createRow=new DockPanel{Margin=new Thickness(0,5,8,12)};
         DockPanel.SetDock(createRow,Dock.Top);view.Children.Add(createRow);
