@@ -12,7 +12,7 @@ public sealed class WidgetLook {
     public bool LyricKeepAll=true;
     public double MusicControlGap=6;
     public bool WaveOn=false,WaveReverse=false,WaveAudioReactive=false;
-    public string WaveStyle="mirror",WaveSlot="right";
+    public string WaveStyle="mirror",WaveSlot="right",WavePalette="classic";
     public double WaveWidth=75,WaveHeight=33,WaveX=0,WaveY=0,WaveDensity=30,WaveOpacity=85,WaveGain=1.35,WaveSmooth=46;
     public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0,LyricOffsetMs=0;
     public double MusicCoverRound=-1;
@@ -23,7 +23,7 @@ public sealed class WidgetLook {
     public string CalendarTodayMarker="fill",CalendarView="month";
     public List<CalendarAgendaEntry> CalendarEvents=new List<CalendarAgendaEntry>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WavePalette=WavePalette??"classic",WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
     }
 }
 public partial class Desk {
@@ -155,9 +155,8 @@ public partial class Desk {
         body.Children.Add(sharedActions);
         body.Children.Add(unifiedNote);
         var colorField=new DockPanel{Margin=new Thickness(0,0,0,5)};body.Children.Add(colorField);
-        var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
-        DockPanel.SetDock(swatch,Dock.Left);colorField.Children.Add(swatch);
         var chip=new TextBox{Name="WidgetColorHex",ToolTip=L("#RRGGBB или rgb(29, 185, 84)","Use #RRGGBB or rgb(29, 185, 84)"),Text=WidgetColor(draft,"text")??""};colorField.Children.Add(chip);
+        var swatch=AddStudioColorSwatch(colorField,chip,"WidgetColorSwatch");
         var colorStatus=Label("",12,StudioMuted);body.Children.Add(colorStatus);
         Button weekendRed=null;
         if(id=="calendar"){
@@ -220,8 +219,6 @@ public partial class Desk {
                 schemes.Children.Add(scheme);
             }
         }
-        var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,7)};body.Children.Add(picker);
-        picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
         var resetRole=StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>{if(role.SelectedIndex>=0)clearColor(descriptors[role.SelectedIndex][0]);});
         resetRole.Name="ResetSelectedWidgetColor";body.Children.Add(resetRole);
         return key=>{int i=Array.FindIndex(descriptors,x=>x[0]==key);if(i>=0)role.SelectedIndex=i;};

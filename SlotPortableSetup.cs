@@ -15,7 +15,7 @@ using Microsoft.Win32;
 public partial class Desk {
     const int PortableSetupLimit=6*1024*1024,PortableImageLimit=4*1024*1024,PortableSetupWidgets=48;
     static readonly string[] portableFonts={"","Segoe UI","Segoe UI Variable","Arial","Bahnschrift","Cascadia Mono","Consolas","Georgia","Verdana"};
-    static readonly string[] portableExtraColors={"background","unified-ink","wave-ink","wave-accent"};
+    static readonly string[] portableExtraColors={"background","unified-ink","wave-ink","wave-accent","wave-third"};
     public sealed class PortableSetupFile {
         public int Version{get;set;}
         public PortableSetupWidget[] Widgets{get;set;}

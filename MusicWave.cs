@@ -7,6 +7,7 @@ using System.Collections.Generic;
 public partial class Desk {
     static readonly string[] WaveStyles={"mirror","bars","pixels","line","dots","smooth","silhouette","dot-mirror"};
     static readonly string[] WaveSlots={"right","left","top","track","controls","bottom"};
+    static readonly string[] WavePalettes={"classic","gradient","flow","pulse","gradient-pulse"};
     MusicWave liveWave;
     SessionPeaks waveSource;
     readonly WaveFrameClock liveWaveFrames=new WaveFrameClock();
@@ -62,6 +63,34 @@ public partial class Desk {
         double gain,release,widthFraction,x,y,priorEnergy,pulse,shapeTravel;
         bool side,flip;
         Brush ink,edge;
+        LinearGradientBrush gradient;
+        int paletteMode;
+        double paletteTime;
+        internal LinearGradientBrush GradientPalette {get{return gradient;}}
+        internal double PaletteOpacity {get{return ink==null?1:ink.Opacity;}}
+        static Color WaveSolidColor(Brush brush,Color fallback){
+            var solid=brush as SolidColorBrush;
+            return solid==null?fallback:solid.Color;
+        }
+        internal static double WavePaletteShift(double elapsed){return .28*Math.Sin(elapsed*Math.PI*2/4.5);}
+        internal static double WavePalettePulse(double elapsed){return .60+.40*(.5+.5*Math.Cos(elapsed*Math.PI*2/2.5));}
+        void UpdatePaletteMotion(double elapsed){
+            if(paletteMode<2)return;
+            paletteTime=(paletteTime+elapsed)%22.5;
+            if(paletteMode==3||paletteMode==4){
+                var alpha=WavePalettePulse(paletteTime);
+                ink.Opacity=alpha;
+                if(!ReferenceEquals(ink,edge))edge.Opacity=alpha;
+            }
+            if(paletteMode==2)InvalidateVisual();
+        }
+        void ResetPaletteMotion(){
+            paletteTime=0;
+            if(paletteMode==3||paletteMode==4){
+                ink.Opacity=1;
+                if(!ReferenceEquals(ink,edge))edge.Opacity=1;
+            }
+        }
         public MusicWave(bool demo){preview=demo;Name="MusicVisualizer";IsHitTestVisible=false;ClipToBounds=true;
             // Positions remain stationary; decorative and measured sound modes vary only level.
             for(int i=0;i<levels.Length;i++)phase[i]=((i*53+7)%97)*.0648;
@@ -89,6 +118,20 @@ public partial class Desk {
             var primary=WidgetColor(pos,"wave-ink");var secondary=WidgetColor(pos,"wave-accent");
             ink=primary==null?fallbackInk:ColorBrush(primary);
             edge=secondary==null?fallbackAccent:ColorBrush(secondary);
+            if(ink==null)ink=Brushes.White;
+            if(edge==null)edge=ink;
+            paletteMode=WaveChoice(look.WavePalette,WavePalettes);
+            gradient=null;
+            if(paletteMode==1||paletteMode==2||paletteMode==4){
+                var start=WaveSolidColor(ink,Colors.White);var end=WaveSolidColor(edge,Colors.DeepSkyBlue);
+                var middle=WidgetColor(pos,"wave-third");
+                gradient=new LinearGradientBrush{MappingMode=BrushMappingMode.Absolute,SpreadMethod=GradientSpreadMethod.Reflect};
+                gradient.GradientStops.Add(new GradientStop(start,0));
+                if(middle!=null)gradient.GradientStops.Add(new GradientStop(WaveSolidColor(ColorBrush(middle),start),.5));
+                gradient.GradientStops.Add(new GradientStop(end,1));
+                ink=edge=gradient;
+            }else if(paletteMode==3){ink=ink.CloneCurrentValue();edge=edge.CloneCurrentValue();}
+            ResetPaletteMotion();
             centerPen=edge==null?null:new Pen(edge,1);
             linePen=null;
             InvalidateVisual();
@@ -103,9 +146,11 @@ public partial class Desk {
         }
         public void Clear(){
             quietSpectrumFrames=0;priorEnergy=pulse=shapeTravel=0;decorativeFrame=false;
+            ResetPaletteMotion();
             Array.Clear(levels,0,levels.Length);Array.Clear(audioTargets,0,audioTargets.Length);SetMode(false);InvalidateVisual();
         }
-        public void AdvanceDecorative(double elapsed){
+        public void AdvanceDecorative(double elapsed,double paletteDelta=0){
+            if(paletteDelta>0)UpdatePaletteMotion(paletteDelta);
             // Sample continuous, out-of-phase vertical bounce envelopes at fixed column centers.
             // A broad beat ties the columns together while their individual peaks remain distinct.
             double time=elapsed*(1.12-release*.50);
@@ -195,6 +240,7 @@ public partial class Desk {
             }
         }
         public void PresentAudio(double elapsed){
+            UpdatePaletteMotion(elapsed);
             var frame=new WaveSmoothingFrame(elapsed,release);
             bool changed=false;
             for(int i=0;i<count;i++){
@@ -237,6 +283,13 @@ public partial class Desk {
             // Side slots reserve their own column; offsets remain inside the element, away from title/controls.
             if(side){width*=.86;step=width/count;x0=1+(ActualWidth-2-width)*(.5+x*.5);}
             double half=y0+height*.5,bottom=y0+height;
+            if(gradient!=null){
+                // Absolute coordinates keep one palette across the entire wave, not one gradient per bar.
+                double offset=paletteMode==2?WavePaletteShift(paletteTime)*width:0;
+                var start=new Point(x0+offset,half);var end=new Point(x0+width+offset,half);
+                if(gradient.StartPoint!=start)gradient.StartPoint=start;
+                if(gradient.EndPoint!=end)gradient.EndPoint=end;
+            }
             if(style==3||style==5){
                 if(centerPen!=null)dc.DrawLine(centerPen,new Point(x0,half),new Point(x0+width,half));
             }
@@ -328,6 +381,7 @@ public partial class Desk {
                 "Wave reset only restores the visualizer");
             CheckStudio(System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveSlot").SelectedIndex==0&&
                 !System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<Expander>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveAdvanced").IsExpanded,"Wave reset refreshes simple controls and closes Advanced");
+            CheckWaveColorModes(draft);
             CheckDecorativeWaveMotion(draft);
             CheckWaveFramePacing(draft);
             CheckLiveWaveMotion(draft);
@@ -335,6 +389,26 @@ public partial class Desk {
             CheckPlaybackSpectrum(liveWave);
             CheckStudio(SessionPeaks.MatchesName("Spotify","SPOTIFY.exe")&&!SessionPeaks.MatchesName("Game","SPOTIFY.exe"),"Meter matches only the selected app");
         }finally{pos.Look=original;PaintVisualizerLook(pos);ApplyMusicLayout(pos);}
+    }
+
+    void CheckWaveColorModes(Placement baseLook){
+        var look=baseLook.Draft();look.Look.WaveSlot="bottom";
+        CheckStudio(look.Look.WavePalette=="classic","Existing waves retain their classic colors");
+        var options=new StackPanel();AddMusicVisualizerOptions(options,look,()=>{});
+        var modes=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(options)),x=>x.Name=="MusicWavePalette");
+        modes.SelectedIndex=2;
+        System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<TextBox>(StudioTestChildren(options)),x=>x.Name=="WaveThirdColor").Text="#EE3388";
+        var copy=json.Deserialize<Placement>(json.Serialize(look.Draft()));
+        CheckStudio(copy.Look.WavePalette=="flow"&&WidgetColor(copy,"wave-third")=="#EE3388","Wave effects and middle color survive copy and reload");
+        var wave=new MusicWave(true);wave.SetLook(copy,Brushes.White,Brushes.Cyan);
+        CheckStudio(wave.GradientPalette!=null&&wave.GradientPalette.GradientStops.Count==3&&wave.GradientPalette.GradientStops[1].Color==Color.FromRgb(238,51,136)&&
+            wave.GradientPalette.MappingMode==BrushMappingMode.Absolute&&Math.Abs(MusicWave.WavePaletteShift(1))>.2,
+            "The flowing palette uses all three colors across one shared coordinate system");
+        copy.Look.WavePalette="gradient-pulse";wave.SetLook(copy,Brushes.White,Brushes.Cyan);
+        wave.AdvanceDecorative(.84,1.25);
+        CheckStudio(wave.PaletteOpacity>=.59&&wave.PaletteOpacity<=.61,"The slow pulse dims gradually without a hard flash");
+        wave.Clear();wave.AdvanceDecorative(.84);
+        CheckStudio(wave.PaletteOpacity==1,"With no animation tick the palette stays still at normal brightness");
     }
 
     void CheckDecorativeWaveMotion(Placement baseLook){
@@ -632,21 +706,20 @@ public partial class Desk {
             if(waveRunMode==WaveRunMode.Audio)liveWave.AcceptAudio(level,spectrum);
             foreach(var wave in attachedWaves)if(wave.Mode==WaveRunMode.Audio)wave.View.AcceptAudio(level,spectrum);
         }
-        if(waveRunMode==WaveRunMode.Decorative)liveWave.AdvanceDecorative(decorativeClock.Elapsed.TotalSeconds+.84);
+        if(waveRunMode==WaveRunMode.Decorative)liveWave.AdvanceDecorative(decorativeClock.Elapsed.TotalSeconds+.84,delta);
         else if(waveRunMode==WaveRunMode.Audio)liveWave.PresentAudio(delta);
         foreach(var wave in attachedWaves){
-            if(wave.Mode==WaveRunMode.Decorative)wave.View.AdvanceDecorative(wave.Clock.Elapsed.TotalSeconds+.84);
+            if(wave.Mode==WaveRunMode.Decorative)wave.View.AdvanceDecorative(wave.Clock.Elapsed.TotalSeconds+.84,delta);
             else if(wave.Mode==WaveRunMode.Audio)wave.View.PresentAudio(delta);
         }
     }
     void AddWaveColor(Panel box,Placement draft,string key,string title,Brush fallback,Action redraw){
         box.Children.Add(StudioTitle(title,13));
         var row=new DockPanel{Margin=new Thickness(0,4,0,4)};
-        var swatch=new Border{Width=28,CornerRadius=new CornerRadius(5),Margin=new Thickness(0,0,6,0)};
-        DockPanel.SetDock(swatch,Dock.Left);row.Children.Add(swatch);
-        var input=new TextBox{Name=key=="wave-ink"?"WavePrimaryColor":"WaveAccentColor",Text=WidgetColor(draft,key)??"",
+        var input=new TextBox{Name=key=="wave-ink"?"WavePrimaryColor":key=="wave-third"?"WaveThirdColor":"WaveAccentColor",Text=WidgetColor(draft,key)??"",
             ToolTip=L("HEX или RGB. Пустое поле берёт цвет темы.","HEX or RGB. Leave blank for the theme color.")};
         System.Windows.Automation.AutomationProperties.SetName(input,title);row.Children.Add(input);box.Children.Add(row);
+        var swatch=AddStudioColorSwatch(row,input,input.Name+"Swatch");
         Action sync=()=>{string value=WidgetColor(draft,key);swatch.Background=value==null?fallback:ColorBrush(value);};sync();
         input.TextChanged+=(sender,args)=>{
             string value=NormalizeColorInput(input.Text);
@@ -655,9 +728,6 @@ public partial class Desk {
             else return;
             sync();redraw();
         };
-        var palette=new StackPanel();
-        var expander=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=palette,Foreground=StudioMuted,Margin=new Thickness(0,3,0,8)};
-        expander.Expanded+=(sender,args)=>{if(palette.Children.Count==0)StudioColorPicker(palette,input);};box.Children.Add(expander);
     }
     static void WaveChoicePicker(Panel box,string name,string label,string[] keys,string[] captions,string value,Action<string> changed){
         box.Children.Add(StudioTitle(label,13));
@@ -688,6 +758,19 @@ public partial class Desk {
         WaveChoicePicker(content,"MusicWaveSlot",L("Расположение","Placement"),WaveSlots,
             new[]{L("Справа от трека","Right of track"),L("Слева от трека","Left of track"),L("В самом верху","At the top"),L("Перед прогрессом","Before progress"),L("Над текстом песни","Above lyrics"),L("В самом низу","At the bottom")},
             look.WaveSlot,v=>{look.WaveSlot=v;redraw();});
+        var paletteBox=new StackPanel{Margin=new Thickness(0,0,0,9)};
+        var palette=new Expander{Name="MusicWaveColors",Header=L("Цвет и перелив","Color and effects"),Content=paletteBox,Foreground=StudioMuted,Margin=new Thickness(0,0,0,6)};
+        content.Children.Add(palette);
+        var middleColor=new StackPanel();
+        Action refreshPalette=()=>{int mode=WaveChoice(look.WavePalette,WavePalettes);middleColor.Visibility=ShowIf(mode==1||mode==2||mode==4);};
+        WaveChoicePicker(paletteBox,"MusicWavePalette",L("Эффект цвета","Color effect"),WavePalettes,
+            new[]{L("Обычный цвет","Classic color"),L("Градиент","Gradient"),L("Плавный перелив","Flowing gradient"),
+                L("Мягкая пульсация","Soft pulse"),L("Пульсирующий градиент","Pulsing gradient")},
+            look.WavePalette,v=>{look.WavePalette=v;refreshPalette();redraw();});
+        AddWaveColor(paletteBox,draft,"wave-ink",L("Основной цвет","Main color"),ThemeWidgetInk(draft),redraw);
+        AddWaveColor(paletteBox,draft,"wave-accent",L("Цвет акцента","Accent color"),ThemeWidgetAccent(draft),redraw);
+        AddWaveColor(middleColor,draft,"wave-third",L("Цвет в центре (необязательно)","Middle color (optional)"),Brushes.Transparent,redraw);
+        paletteBox.Children.Add(middleColor);refreshPalette();
         var details=new StackPanel();
         var advanced=new Expander{Name="MusicWaveAdvanced",Header=L("Дополнительно","Advanced"),Content=details,Margin=new Thickness(0,2,0,0),Foreground=StudioMuted};
         content.Children.Add(advanced);
@@ -697,8 +780,6 @@ public partial class Desk {
             "Waves follow the selected player's audio and rest when nothing is playing.");
         audio.Checked+=(s,e)=>{look.WaveAudioReactive=true;redraw();};
         audio.Unchecked+=(s,e)=>{look.WaveAudioReactive=false;redraw();};
-        AddWaveColor(details,draft,"wave-ink",L("Основной цвет","Main color"),ThemeWidgetInk(draft),redraw);
-        AddWaveColor(details,draft,"wave-accent",L("Цвет акцента","Accent color"),ThemeWidgetAccent(draft),redraw);
         Action<string,string,double,double,double,double,Action<double>> slider=(name,label,min,max,tick,value,save)=>
             AddLyricRange(details,name,label,min,max,tick,LyricSetting(value,min,min,max),save,x=>x.ToString("0.##"),redraw);
         slider("WaveWidth",L("Ширина","Width"),25,100,1,look.WaveWidth,x=>look.WaveWidth=x);
@@ -715,10 +796,10 @@ public partial class Desk {
         var reset=new Button{Name="MusicWaveReset",Content=L("Сбросить настройки волн","Reset wave settings"),HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,8,0,0)};
         reset.Click+=(sender,args)=>{
             var defaults=new WidgetLook();
-            look.WaveStyle=defaults.WaveStyle;look.WaveSlot=defaults.WaveSlot;look.WaveReverse=defaults.WaveReverse;look.WaveAudioReactive=defaults.WaveAudioReactive;
+            look.WaveStyle=defaults.WaveStyle;look.WaveSlot=defaults.WaveSlot;look.WavePalette=defaults.WavePalette;look.WaveReverse=defaults.WaveReverse;look.WaveAudioReactive=defaults.WaveAudioReactive;
             look.WaveWidth=defaults.WaveWidth;look.WaveHeight=defaults.WaveHeight;look.WaveX=defaults.WaveX;look.WaveY=defaults.WaveY;
             look.WaveDensity=defaults.WaveDensity;look.WaveOpacity=defaults.WaveOpacity;look.WaveGain=defaults.WaveGain;look.WaveSmooth=defaults.WaveSmooth;
-            look.Colors.Remove("wave-ink");look.Colors.Remove("wave-accent");
+            look.Colors.Remove("wave-ink");look.Colors.Remove("wave-accent");look.Colors.Remove("wave-third");
             content.Children.Clear();PopulateMusicVisualizerOptions(content,draft,redraw);redraw();
         };
         content.Children.Add(reset);

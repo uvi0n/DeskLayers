@@ -893,14 +893,36 @@ public partial class Desk {
         var bar=new WrapPanel{Margin=new Thickness(0,10,0,13)};DockPanel.SetDock(bar,Dock.Top);page.Children.Add(bar);
         var footer=new DockPanel{Margin=new Thickness(0,10,0,0)};DockPanel.SetDock(footer,Dock.Bottom);page.Children.Add(footer);
         warning.Foreground=StudioError;apply.Background=StudioMint;apply.Foreground=StudioOnAccent;apply.MinHeight=38;DockPanel.SetDock(apply,Dock.Right);footer.Children.Add(apply);footer.Children.Add(warning);
-        var body=new ContentControl();page.Children.Add(body);
-        var sections=new[]{appearance,motion,desktop,weatherPanel,advanced};
-        var labels=new[]{L("Внешний вид","Appearance"),L("Анимации","Animations"),L("Рабочий стол","Desktop"),L("Погода","Weather"),L("Дополнительно","Advanced")};
+        var body=new ContentControl{Name="SlotSettingsSection",HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
+        page.Children.Add(body);
+        bar.Name="SlotSettingsNavigation";
+        var deskAndWeather=new StackPanel();
+        deskAndWeather.Children.Add(desktop);
+        motion.Margin=new Thickness(0,16,0,0);
+        deskAndWeather.Children.Add(motion);
+        weatherPanel.Margin=new Thickness(0,16,0,0);
+        deskAndWeather.Children.Add(weatherPanel);
+        var sections=new[]{appearance,deskAndWeather,advanced};
+        var labels=new[]{L("Внешний вид","Appearance"),L("Рабочий стол","Desktop"),L("Запуск и обновления","Startup & updates")};
+        var names=new[]{"SlotSettingsAppearance","SlotSettingsDesktop","SlotSettingsUpdates"};
         for(int i=0;i<labels.Length;i++){
-            int index=i;var sectionPanel=sections[i];var group=StudioCard(sectionPanel,17);group.Margin=new Thickness(0,0,6,0);
+            int index=i;var group=StudioCard(sections[i],17);group.Margin=new Thickness(0,0,6,0);
             var view=new ScrollViewer{Content=group,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            var tab=StudioButton(labels[i],()=>{body.Content=view;foreach(Button b in bar.Children)b.Background=Equals(b.Content,labels[index])?StudioSelected:StudioPanel;AnimateStudio(view,6);});
-            if(i==0){body.Content=view;tab.Background=StudioSelected;}bar.Children.Add(tab);
+            var tab=StudioButton(labels[i],()=>{
+                body.Content=view;
+                foreach(Button choice in bar.Children){
+                    bool selected=Equals(choice.Tag,index);
+                    choice.Background=selected?StudioSelected:StudioPanel;choice.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+                    System.Windows.Automation.AutomationProperties.SetItemStatus(choice,selected?L("Выбрано","Selected"):"");
+                }
+                AnimateStudio(view,6);
+            });
+            tab.Name=names[i];tab.Tag=i;
+            if(i==0){
+                body.Content=view;tab.Background=StudioSelected;tab.FontWeight=FontWeights.SemiBold;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(tab,L("Выбрано","Selected"));
+            }
+            bar.Children.Add(tab);
         }
         var shade=new Grid{Background=ColorBrush("#8910151C")};
         var surface=StudioCard(page,0);surface.HorizontalAlignment=HorizontalAlignment.Center;surface.VerticalAlignment=VerticalAlignment.Center;

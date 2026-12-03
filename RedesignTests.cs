@@ -87,8 +87,23 @@ public partial class Desk {
             StudioTestClick(drawer,"Solid color");StudioTestClick(drawer,"Save");
             StudioTestClick(drawer,"Font and colors");
             CheckStudio(clock.Material=="Сплошной цвет"&&StudioTestChildren(drawer).OfType<TextBox>().Any(field=>field.Name=="WidgetColorHex"),"Localized controls preserve canonical data");
+            var colorSwatch=StudioTestChildren(drawer).OfType<Button>().Single(x=>x.Name=="WidgetColorSwatch");
+            var colorPopup=StudioTestChildren(drawer).OfType<Popup>().Single(x=>x.Name=="WidgetColorSwatchPopup");
+            CheckStudio(ReferenceEquals(colorPopup.PlacementTarget,colorSwatch)&&!colorPopup.IsOpen&&!colorPopup.StaysOpen&&
+                !StudioTestChildren(drawer).OfType<Expander>().Any(x=>Equals(x.Header,"Palette and eyedropper")),
+                "Widget color palette is anchored to its swatch, not duplicated below");
+            colorSwatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(StudioTestChildren(colorPopup).OfType<StackPanel>().Any(x=>x.Name=="WidgetColorSwatchPalette"&&x.Children.Count>0),
+                "Clicking the swatch builds the actual color tools");
+            colorPopup.IsOpen=false;
             capture("en-inspector");StudioTestClick(drawer,"← Back");
-            d.EditWidget("music");drawer=d.stage.Children[1];StudioTestClick(drawer,"Lyrics");
+            d.EditWidget("music");drawer=d.stage.Children[1];
+            var musicSections=StudioTestChildren(drawer).OfType<WrapPanel>().Single(x=>x.Name=="WidgetInspectorMusicSections");
+            var toggleSections=StudioTestChildren(drawer).OfType<Button>().Single(x=>x.Name=="WidgetInspectorMusicToggle");
+            CheckStudio(musicSections.Visibility==Visibility.Collapsed,"Player settings start collapsed");
+            toggleSections.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(musicSections.Visibility==Visibility.Visible&&musicSections.Children.Count==6,"All six player sections remain reachable");
+            StudioTestClick(drawer,"Lyrics");
             CheckStudio(StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Lyrics")),"English music and lyrics");
             StudioTestClick(drawer,"← Back");
             d.ShowStudioPlacements();CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Apply layout")),"English layouts");
@@ -665,10 +680,10 @@ public partial class Desk {
             var colorSample=StudioTestChildren(settings).OfType<Button>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="Увеличить образец цвета");
             CheckStudio(colorSample.MinHeight==70,"Default color sample size");colorSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CheckStudio(colorSample.MinHeight==108,"Color sample expands");capture("10-colors");
-            StudioTestClick(settings,"Анимации");
+            CheckStudio(StudioTestChildren(settings).OfType<WrapPanel>().Single(x=>x.Name=="SlotSettingsNavigation").Children.Count==3,"Main settings use only three groups");StudioTestClick(settings,"Рабочий стол");
             var motion=StudioTestChildren(settings).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
             motion.IsChecked=false;StudioTestClick(settings,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.stage.Children.Count==2,"Settings saves without closing");
-            StudioTestClick(settings,"Дополнительно");
+            StudioTestClick(settings,"Запуск и обновления");
             CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>b.Name=="DownloadSlotUpdate"&&!b.IsEnabled),"GitHub links plus safe in-app manual update control");
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
