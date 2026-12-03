@@ -729,9 +729,23 @@ public partial class Desk {
         var viewport=CreateDesktopMapViewport(map,mapSize,scale=>{mapVisualScale=scale;paintGrid();zoomControls();},out setZoom);
         var frame=StudioCard(viewport,8);frame.ClipToBounds=true;page.Children.Add(frame);
         var monitorRects=DesktopMonitorRects(area);
+        Func<string[]> selectedCopies=()=>layoutSelection.Where(id=>IsWidgetCopy(id)&&DesktopWidgetCanArrange(id)).ToArray();
+        var removeCopies=StudioButton("",()=>{
+            var copies=selectedCopies();
+            if(copies.Length==0||IsDesignSelfTest||IsDesignPreview)return;
+            var question=String.Format(L("Удалить выбранные копии ({0}) с рабочего стола, из библиотеки и сохранённых раскладок? Оригиналы останутся.",
+                "Remove the selected copies ({0}) from the desktop, library and saved layouts? Originals will stay."),copies.Length);
+            if(MessageBox.Show(this,question,L("Удалить копии?","Remove copies?"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                RemoveWidgetCopies(copies);
+        });
+        removeCopies.Name="DesktopMapRemoveSelectedCopies";
+        removeCopies.HorizontalAlignment=HorizontalAlignment.Stretch;
         var selectors=new Dictionary<string,CheckBox>();var mapButtons=new Dictionary<string,Button>();bool syncingSelection=false;
         Action status=()=>{
             int changes=DesktopDraftCount(),selected=layoutSelection.Count;
+            int copies=selectedCopies().Length;
+            removeCopies.Content=String.Format(L("Удалить копии ({0})","Remove copies ({0})"),copies);
+            removeCopies.Visibility=ShowIf(copies>0);
             apply.Visibility=cancel.Visibility=ShowIf(changes>0);
             apply.IsEnabled=cancel.IsEnabled=changes>0;pickAll.IsEnabled=tiles.Keys.Any(DesktopWidgetCanArrange);unselect.IsEnabled=selected>0;
             foreach(var pair in buttons)pair.Value.IsEnabled=selected>=DesktopGridCommandMinimum(pair.Key);
@@ -758,6 +772,7 @@ public partial class Desk {
             focus.ToolTip=L("Временно скрывает виджеты, не меняя сохранённую раскладку.","Temporarily hides widgets without changing the saved layout.");right.Children.Add(focus);
             if(studioFocus){var msg=Label(L("Фокус активен. Позиции сохранены.","Focus is on. Positions are saved."),12,StudioMint);msg.TextWrapping=TextWrapping.Wrap;right.Children.Add(msg);}
             right.Children.Add(StudioButton(L("＋ Добавить виджет","＋ Add a widget"),ShowStudioLibrary));
+            right.Children.Add(removeCopies);
             if(active.Length==0)right.Children.Add(Label(L("На столе пока пусто.","Nothing on your desktop yet."),13,StudioMuted));
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};

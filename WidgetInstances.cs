@@ -65,12 +65,17 @@ public partial class Desk {
         Save();Tick();Filter();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
         return id;
     }
-    void RemoveWidgetCopy(string id){
-        if(!IsWidgetCopy(id)||!p.Layout.ContainsKey(id))return;
-        if(IsNote(id)&&notes.ContainsKey(id))notes[id].Flush();
-        p.Layout.Remove(id);p.Titles.Remove(id);p.Blocks.Remove(id);p.StudioBlocks.Remove(id);
-        foreach(var preset in p.LayoutPresets.Values)if(preset!=null)preset.Remove(id);
+    void RemoveWidgetCopy(string id){RemoveWidgetCopies(new[]{id});}
+    int RemoveWidgetCopies(IEnumerable<string> ids){
+        var copies=ids.Where(id=>IsWidgetCopy(id)&&p.Layout.ContainsKey(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if(copies.Length==0)return 0;
+        foreach(var id in copies){
+            if(IsNote(id)&&notes.ContainsKey(id))notes[id].Flush();
+            p.Layout.Remove(id);p.Titles.Remove(id);p.Blocks.Remove(id);p.StudioBlocks.Remove(id);
+            foreach(var preset in p.LayoutPresets.Values)if(preset!=null)preset.Remove(id);
+        }
         ReconcileWidgetInstances();Save();Tick();Filter();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
+        return copies.Length;
     }
     // Called after profile history restoration too. Do not write to storage or remove note files here.
     void ReconcileWidgetInstances(){
@@ -531,7 +536,12 @@ public partial class Desk {
         RemoveWidgetCopy(key);
         var music=CopyWidget("music");
         CheckStudio(music!=null&&replicaMusic.ContainsKey(music)&&!ReferenceEquals(tiles[music].Content,tiles["music"].Content),"Duplicate music owns the actual live player view");
-        RemoveWidgetCopy(music);
+        var otherMusic=CopyWidget("music");
+        var retained=CopyWidget("music");
+        CheckStudio(RemoveWidgetCopies(new[]{"clock","music",music,otherMusic,music})==2&&
+            !tiles.ContainsKey(music)&&!tiles.ContainsKey(otherMusic)&&p.Layout.ContainsKey(retained)&&
+            p.Layout.ContainsKey("music")&&p.Layout.ContainsKey("clock"),"Bulk removal deletes only the selected copies once and keeps originals and other copies");
+        RemoveWidgetCopy(retained);
         var taskCopy=CopyWidget("tasks");
         var taskPanel=tiles[taskCopy].Content as Border;
         var field=StudioTestChildren(taskPanel).OfType<TextBox>().Single(x=>x.Name=="TodayTasksEntry");
