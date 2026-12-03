@@ -538,7 +538,7 @@ public partial class Desk {
         }){
             string command=item[0];
             var tool=StudioButton(item[1],()=>{ApplyDesktopGridCommand(command,area);updateSelection();});
-            tool.Name="DesktopGridCommand_"+command;tool.ToolTip=item[2];
+            tool.Name="DesktopGridCommand_"+command.Replace('-','_');tool.ToolTip=item[2];
             tool.Padding=new Thickness(8,3,8,3);tool.MinHeight=30;toolbar.Children.Add(tool);buttons[command]=tool;
         }
         var pickAll=StudioButton(L("Выбрать все","Select all"),()=>{foreach(var key in tiles.Keys)SetDesktopSelection(key,true);updateSelection();});
@@ -595,6 +595,7 @@ public partial class Desk {
                 var result=await ApplySlot12PresetWallpaper(name);
                 presetMessage.Text=WallpaperInstallMessage(result,Slot12PresetUsesEngine(name));
                 if(result.Success&&withLayout&&PreviewLayout(name,RealLayoutBounds())){CommitLayoutDraft();draw();}
+                RememberSlotWallpaperResult(result,null,name);
             }catch(Exception){presetMessage.Text=L("Не удалось применить сохранённые обои.","Couldn't apply the saved wallpaper.");}
             finally{applyPresetActions.IsEnabled=true;}
         };

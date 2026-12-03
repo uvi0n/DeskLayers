@@ -299,8 +299,10 @@ public partial class Desk {
             finally{changingWallpaper=false;}
         };
         var targetMonitor=StaticWallpaperMonitorPicker("SlotBuiltInWallpaperMonitor");localActions.Children.Add(targetMonitor);
-        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyStaticArtworkAsync(
-            WallpaperCardBrush(spec),SelectedStaticWallpaperMonitor(targetMonitor)),false);
+        Action<WallpaperCardSpec> installFrame=async spec=>await run(async ()=>{
+            var result=await DesktopWallpaperInstall.ApplyStaticArtworkAsync(WallpaperCardBrush(spec),SelectedStaticWallpaperMonitor(targetMonitor));
+            RememberSlotWallpaperResult(result,null,spec.Title);return result;
+        },false);
         Action<WallpaperCardSpec> installMotion=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
             DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),1920,1080),spec.TintC),true);
         var localPhoto=StudioButton(L("Установить своё фото…","Set your own image…"),async ()=>{
@@ -309,7 +311,7 @@ public partial class Desk {
             if(input.ShowDialog(this)==true)await run(async ()=>{
                 var monitor=SelectedStaticWallpaperMonitor(targetMonitor);
                 var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(input.FileName,monitor);
-                if(monitor==null)RememberSlotWallpaperResult(result,input.FileName,null);
+                RememberSlotWallpaperResult(result,input.FileName,null);
                 return result;
             },false);
         });

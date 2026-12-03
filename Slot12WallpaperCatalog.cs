@@ -663,6 +663,7 @@ public partial class Desk {
                     }
                     if(image==null||fullscreenPaused)throw new IOException("Wallpaper cannot be applied now.");
                     var result=await DesktopWallpaperInstall.ApplyBitmapAsync(image,monitorId);
+                    RememberSlotWallpaperResult(result,null,item.Title);
                     status.Text=WallpaperInstallMessage(result,false);
                 }catch(Exception e){
                     if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
