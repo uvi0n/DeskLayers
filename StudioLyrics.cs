@@ -85,13 +85,19 @@ public partial class Desk {
         string[] wanted=new string[0];
         readonly TextBlock measureLyric=new TextBlock{TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.None,
             LineStackingStrategy=LineStackingStrategy.BlockLineHeight};
-        readonly TranslateTransform rise=new TranslateTransform(),upcomingRise=new TranslateTransform();
+        readonly TranslateTransform rise=new TranslateTransform(),departingRise=new TranslateTransform();
+        readonly TranslateTransform[] followingRise=new TranslateTransform[LyricMaxLines-1];
         readonly RectangleGeometry clip=new RectangleGeometry(),completedClip=new RectangleGeometry();
         double filled;
         string mode;
+        readonly Border dividerLine;
+        public void SetDivider(bool visible){
+            Margin=new Thickness(0,visible?8:0,0,0);
+            if(dividerLine!=null)dividerLine.Visibility=ShowIf(visible);
+        }
         public LyricView(bool divider=true){
             Margin=new Thickness(0,8,0,0);ClipToBounds=true;
-            if(divider)Children.Add(new Border{Height=1,Background=ColorBrush("#546879"),Margin=new Thickness(0,0,0,6)});
+            if(divider){dividerLine=new Border{Name="MusicLyricsDividerLine",Height=1,Background=ColorBrush("#546879"),Margin=new Thickness(0,0,0,6)};Children.Add(dividerLine);}
             current=Label("",13,Brushes.White);current.FontWeight=FontWeights.SemiBold;current.TextTrimming=TextTrimming.None;
             current.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
             highlight=new LyricHighlight{FontSize=13,TextTrimming=TextTrimming.None,Margin=current.Margin,FontWeight=FontWeights.SemiBold,
@@ -102,11 +108,17 @@ public partial class Desk {
             departing=new LyricHighlight{Name="DepartingLyricLine",TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.None,
                 VerticalAlignment=VerticalAlignment.Top,FontWeight=FontWeights.SemiBold,IsHitTestVisible=false,
                 LineStackingStrategy=LineStackingStrategy.BlockLineHeight,Visibility=Visibility.Collapsed,Margin=current.Margin};
-            row.Children.Add(current);row.Children.Add(highlight);row.Children.Add(departing);Children.Add(row);
+            // Canvas overlays the retiring line without contributing to the row's measured height.
+            departing.RenderTransform=departingRise;
+            var outgoingLayer=new Canvas{IsHitTestVisible=false};
+            outgoingLayer.Children.Add(departing);
+            row.Children.Add(current);row.Children.Add(highlight);row.Children.Add(outgoingLayer);Children.Add(row);
             highlight.SizeChanged+=(s,e)=>UpdateClip();
-            upcoming.Name="UpcomingLyricLines";upcoming.RenderTransform=upcomingRise;Children.Add(upcoming);
+            upcoming.Name="UpcomingLyricLines";Children.Add(upcoming);
             for(int i=0;i<following.Length;i++){
-                var text=Label("",11,StudioMuted);text.TextWrapping=TextWrapping.Wrap;text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;text.Visibility=Visibility.Collapsed;
+                var text=Label("",13,StudioMuted);text.FontWeight=current.FontWeight;text.TextWrapping=TextWrapping.Wrap;
+                text.TextTrimming=TextTrimming.None;text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;text.Visibility=Visibility.Collapsed;
+                followingRise[i]=new TranslateTransform();text.RenderTransform=followingRise[i];
                 following[i]=text;upcoming.Children.Add(text);
             }
         }
@@ -140,7 +152,7 @@ public partial class Desk {
             for(int index=0;index<requested;index++){
                 bool main=index==0;var style=main?current:following[index-1];
                 var text=main?current.Text:wanted[index-1];
-                used+=LineDemand(measureLyric,style,text,main?size:size*.84,fitWidth);
+                used+=LineDemand(measureLyric,style,text,size,fitWidth);
                 if(used>height)return index;
             }
             return requested;
@@ -156,7 +168,7 @@ public partial class Desk {
             int count=requested;
             if(fitWidth>0&&fitHeight>0&&requested>0){
                 // The ruler and top margin occupy 15 DIPs before the first row.
-                double height=Math.Max(0,fitHeight-16);
+                double height=Math.Max(0,fitHeight-Margin.Top-(dividerLine!=null&&dividerLine.Visibility==Visibility.Visible?7:0));
                 count=CountFitting(size,requested,height);
                 if(fitAll&&count<requested){
                     double low=.55,high=size;
@@ -173,7 +185,7 @@ public partial class Desk {
             current.LineHeight=highlight.LineHeight=departing.LineHeight=size*1.35;
             row.Visibility=ShowIf(count>0);
             for(int i=0;i<following.Length;i++){
-                var text=following[i];double smaller=size*.84;text.FontSize=smaller;text.LineHeight=smaller*1.35;
+                var text=following[i];text.FontSize=size;text.LineHeight=size*1.35;
                 bool selected=i<count-1;text.Text=selected?wanted[i]:"";text.Visibility=ShowIf(selected);
             }
         }
@@ -192,14 +204,34 @@ public partial class Desk {
             teaser.FontSize=size;teaser.LineHeight=size*1.35;
             return true;
         }
+        double LayoutWidth(){
+            return fitWidth>0?fitWidth:ActualWidth>0?ActualWidth:Double.PositiveInfinity;
+        }
+        // Capture baselines once per cue. Upcoming and active lyrics share real font metrics;
+        // the next cue starts at its own previous position, even across a wrapped line.
+        double[] CueOffsets(double width,bool animated){
+            var tops=new List<double>();
+            if(row.Visibility!=Visibility.Visible||String.IsNullOrWhiteSpace(current.Text))return tops.ToArray();
+            tops.Add(animated?rise.Y:0);
+            double y=LineDemand(measureLyric,current,current.Text,current.FontSize,width);
+            for(int i=0;i<following.Length&&following[i].Visibility==Visibility.Visible;i++){
+                var text=following[i];
+                tops.Add(y+(animated?followingRise[i].Y:0));
+                y+=LineDemand(measureLyric,text,text.Text,text.FontSize,width);
+            }
+            return tops.ToArray();
+        }
         public void SetLines(string first,string[] next,bool motion,bool sequential=false,double untilNextMs=Double.PositiveInfinity){
             string oldText=current.Text;
-            double distance=Math.Max(current.LineHeight,row.ActualHeight);
+            double width=LayoutWidth(),oldSize=current.FontSize;
+            bool advance=motion&&mode!="classic"&&sequential&&fadeMs>0&&!String.IsNullOrWhiteSpace(oldText)&&
+                following.Length>0&&following[0].Visibility==Visibility.Visible&&following[0].Text==first;
+            var oldTops=advance?CueOffsets(width,true):null;
             StopTransition();
             current.Text=first;highlight.Text=mode=="karaoke"?first:"";
             wanted=next;ApplyLineFit();
-            if(mode=="classic"||!motion||String.IsNullOrWhiteSpace(first))return;
-            if(sequential&&!String.IsNullOrWhiteSpace(oldText))AnimateAdvance(oldText,distance,untilNextMs);
+            if(mode=="classic"||!motion||row.Visibility!=Visibility.Visible||String.IsNullOrWhiteSpace(first))return;
+            if(oldTops!=null&&oldTops.Length>1)AnimateAdvance(oldText,oldSize,width,oldTops,untilNextMs);
             else AnimateFade();
         }
         public void AnimateFade(){
@@ -208,16 +240,30 @@ public partial class Desk {
             row.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.25,1,time){FillBehavior=FillBehavior.Stop});
             rise.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(3,0,time){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
         }
-        void AnimateAdvance(string oldText,double distance,double untilNextMs){
+        static DoubleAnimation CueMotion(double from,double to,TimeSpan time){
+            return new DoubleAnimation(from,to,time){
+                EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
+        }
+        void AnimateAdvance(string oldText,double oldSize,double width,double[] oldTops,double untilNextMs){
             double milliseconds=Math.Min(fadeMs,untilNextMs*.8);
             if(milliseconds<=0)return;
             int request=transitionEpoch;
             var time=TimeSpan.FromMilliseconds(milliseconds);
-            departing.Text=oldText;departing.RenderTransform=new TranslateTransform(0,-distance);
+            var newTops=CueOffsets(width,false);
+            var outgoingWidth=width-departing.Margin.Left-departing.Margin.Right;
+            departing.Width=Double.IsInfinity(outgoingWidth)?Double.NaN:Math.Max(1,outgoingWidth);
+            departing.Text=oldText;departing.FontSize=oldSize;departing.LineHeight=oldSize*1.35;
             departing.Visibility=Visibility.Visible;
-            var move=new DoubleAnimation(distance,0,time){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
-            rise.BeginAnimation(TranslateTransform.YProperty,move);
-            upcomingRise.BeginAnimation(TranslateTransform.YProperty,move);
+            departingRise.BeginAnimation(TranslateTransform.YProperty,CueMotion(oldTops[0],oldTops[0]-oldTops[1],time));
+            rise.BeginAnimation(TranslateTransform.YProperty,CueMotion(oldTops[1],0,time));
+            double lastOffset=oldTops[1];
+            for(int i=1;i<newTops.Length;i++){
+                double from=i+1<oldTops.Length?oldTops[i+1]-newTops[i]:Math.Max(lastOffset,Math.Min(12,current.LineHeight*.65));
+                lastOffset=from;
+                followingRise[i-1].BeginAnimation(TranslateTransform.YProperty,CueMotion(from,0,time));
+                if(i+1>=oldTops.Length)following[i-1].BeginAnimation(UIElement.OpacityProperty,
+                    new DoubleAnimation(0,1,time){FillBehavior=FillBehavior.Stop});
+            }
             var fade=new DoubleAnimation(.95,0,time){FillBehavior=FillBehavior.Stop};
             fade.Completed+=(sender,args)=>{if(request==transitionEpoch)departing.Visibility=Visibility.Collapsed;};
             departing.BeginAnimation(UIElement.OpacityProperty,fade);
@@ -225,7 +271,11 @@ public partial class Desk {
         void StopTransition(){
             transitionEpoch++;
             row.BeginAnimation(UIElement.OpacityProperty,null);
-            rise.BeginAnimation(TranslateTransform.YProperty,null);upcomingRise.BeginAnimation(TranslateTransform.YProperty,null);
+            rise.BeginAnimation(TranslateTransform.YProperty,null);departingRise.BeginAnimation(TranslateTransform.YProperty,null);
+            for(int i=0;i<following.Length;i++){
+                followingRise[i].BeginAnimation(TranslateTransform.YProperty,null);
+                following[i].BeginAnimation(UIElement.OpacityProperty,null);
+            }
             departing.BeginAnimation(UIElement.OpacityProperty,null);departing.Visibility=Visibility.Collapsed;
         }
         public void SetProgress(double fraction){if(mode!="karaoke")return;filled=fraction;UpdateClip();}
@@ -411,7 +461,7 @@ public partial class Desk {
         System.Windows.Automation.AutomationProperties.SetName(grip,L("Изменить зазор между кнопками и шкалой","Adjust the gap between buttons and progress"));
         double previous=6,initial=6,startY=0,pixelsPerUnit=1,syntheticDelta=0;bool active=false,screenDrag=false;
         grip.DragStarted+=(sender,args)=>{
-            var pos=p.Layout["music"];active=!pos.Locked&&HasMusicControlGap(pos);if(!active)return;
+            var pos=p.Layout["music"];active=ShowMusicLyricsDivider(pos)&&!pos.Locked&&HasMusicControlGap(pos);if(!active)return;
             previous=pos.Look.MusicControlGap;initial=MusicControlGap(pos);syntheticDelta=0;
             screenDrag=grip.IsDragging&&PresentationSource.FromVisual(liveMusicBody)!=null;
             if(screenDrag){
@@ -434,18 +484,22 @@ public partial class Desk {
         };
         return grip;
     }
+    static bool ShowMusicLyricsDivider(Placement pos){return WidgetPart(pos,"lyrics-divider");}
     void RefreshMusicResizeGrips(Placement pos){
         if(musicHeaderSizer!=null){
-            bool adjust=!pos.Locked&&HasMusicControlGap(pos);
+            bool divider=ShowMusicLyricsDivider(pos);
+            bool adjust=divider&&!pos.Locked&&HasMusicControlGap(pos);
             musicHeaderSizer.IsEnabled=adjust;
-            musicHeaderSizer.Visibility=adjust?Visibility.Visible:lyricRegion.Visibility;
+            musicHeaderSizer.Visibility=!divider?Visibility.Collapsed:adjust?Visibility.Visible:lyricRegion.Visibility;
+            studioLyricsPanel.SetDivider(divider);
+            plainLyricPane.Margin=new Thickness(0,divider?7:0,0,0);
         }
         if(lyricSizer!=null)lyricSizer.Visibility=ShowIf(!pos.Locked);
     }
     void ApplyLyricArea(Placement pos){
         if(lyricViewport==null)return;
         double size=LyricTextSize(pos),height=LyricRegionHeight(pos);
-        lyricViewport.Height=height>0?Math.Max(36,height):Math.Max(33,size*1.43*VisibleLyricLines(pos)+13);
+        lyricViewport.Height=height>0?Math.Max(36,height):Math.Max(33,(size*1.35+4)*VisibleLyricLines(pos)+16);
         plainLyricPane.MaxHeight=syncedLyricScroll.MaxHeight=Double.PositiveInfinity;
         plainLyricText.FontSize=lyricTeaser.FontSize=size;
         lyricTeaser.Foreground=WidgetBrush(pos,"lyrics-next",ThemeWidgetAccent(pos));
@@ -463,14 +517,14 @@ public partial class Desk {
     }
     FrameworkElement LyricPreview(Placement draft,Brush ink,Brush accent,bool fitPreview=false){
         var view=new LyricView{ClipToBounds=true};
-        view.SetLook(draft,ink,accent);
+        view.SetDivider(ShowMusicLyricsDivider(draft));view.SetLook(draft,ink,accent);
         var sample=new[]{L("Следующая строка текста","Here comes the next lyric line"),L("Мелодия ведёт дальше","The melody keeps moving"),
             L("Строки сменяются в такт","The lines follow the music"),L("Всё звучит своим чередом","Everything falls into place"),
             L("И ещё одна строчка","And one more line"),L("Перед новым куплетом","Before the next verse"),L("Последняя строка примера","The final preview line")};
         view.SetLines(L("Эта строка звучит сейчас","This is the line playing now"),sample,false);
         double height=LyricRegionHeight(draft);
         if(fitPreview){
-            double viewport=height>0?Math.Max(36,height):Math.Max(33,LyricTextSize(draft)*1.43*VisibleLyricLines(draft)+13);
+            double viewport=height>0?Math.Max(36,height):Math.Max(33,(LyricTextSize(draft)*1.35+4)*VisibleLyricLines(draft)+16);
             view.Height=viewport;view.FitWithin(255,viewport);
             view.SizeChanged+=(sender,args)=>view.FitWithin(args.NewSize.Width,viewport);
         }else if(height>0)view.Height=Math.Max(36,height);
@@ -689,12 +743,19 @@ public partial class Desk {
         CheckStudio(lyricTeaser.Visibility==Visibility.Visible,"Seeking to the beginning restores the cue preview");
         var untimedEnd=ReadTimedLyrics("[00:02]Ending fixture");
         CheckStudio(LastLyricStop(untimedEnd,0,4)==4&&LastLyricStop(untimedEnd,0,90)<12,"Last line without explicit end does not stay through the whole instrumental outro");
-        var motion=new LyricView();motion.SetLook(draft,Brushes.White,Brushes.Gray);motion.SetLines("Last sung line",new[]{"New line"},false);
-        motion.Measure(new Size(230,110));motion.Arrange(new Rect(0,0,230,110));motion.UpdateLayout();
-        var animatedRow=motion.Children.OfType<Grid>().Single();motion.SetLines("New line",new[]{"Further line"},true,true,900);
-        var outgoing=animatedRow.Children.OfType<TextBlock>().Single(line=>line.Name=="DepartingLyricLine");
-        CheckStudio(outgoing.Visibility==Visibility.Visible&&outgoing.Text=="Last sung line"&&((TranslateTransform)animatedRow.RenderTransform).HasAnimatedProperties,
-            "Sequential advance animates the old line out as the new line moves up");
+        var motion=new LyricView();motion.SetLook(draft,Brushes.White,Brushes.Gray);motion.SetLines(longLine,new[]{"New line"},false);
+        motion.Measure(new Size(135,500));motion.Arrange(new Rect(0,0,135,500));motion.UpdateLayout();
+        var animatedRow=motion.Children.OfType<Grid>().Single();
+        var previousSecond=motion.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().First();
+        var firstHeight=animatedRow.DesiredSize.Height;
+        CheckStudio(previousSecond.FontSize==animatedRow.Children.OfType<TextBlock>().First().FontSize&&firstHeight>previousSecond.DesiredSize.Height*2,
+            "Upcoming and sung text use the same baseline metrics, including after a wrapped line");
+        motion.SetLines("New line",new[]{"Further line"},true,true,900);
+        var outgoing=animatedRow.Children.OfType<Canvas>().Single().Children.OfType<TextBlock>().Single();
+        motion.Measure(new Size(135,500));
+        CheckStudio(outgoing.Visibility==Visibility.Visible&&outgoing.Text==longLine&&
+            ((TranslateTransform)animatedRow.RenderTransform).HasAnimatedProperties&&animatedRow.DesiredSize.Height<firstHeight/2,
+            "Wrapped outgoing lyrics animate independently without changing the new row height");
         motion.SetLines("Jumped on seek",new string[0],false);
         CheckStudio(outgoing.Visibility==Visibility.Collapsed,"Seeking resets the previous slide");
         trackLyrics=priorLines;currentReadableLyrics=priorReadable;InvalidateLyrics();RenderStudioLyrics(0);
@@ -984,6 +1045,9 @@ public partial class Desk {
         var panel=new StackPanel();
         var caption=Label(L("Поиск по текущему треку или свой файл: .lrc, .srt, .vtt, .txt.","Find lyrics for the current track or use your own .lrc, .srt, .vtt, or .txt file."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
         var on=Option(panel,L("Показывать текст трека","Show lyrics"),draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
+        var divider=Option(panel,L("Полоса над текстом","Divider above lyrics"),ShowMusicLyricsDivider(draft));
+        divider.Name="MusicLyricsDivider";divider.Checked+=(s,e)=>{draft.Look.Parts["lyrics-divider"]=true;redraw();};
+        divider.Unchecked+=(s,e)=>{draft.Look.Parts["lyrics-divider"]=false;redraw();};
         AddLyricsTimingSettings(panel,draft,redraw);AddLyricsStyleSettings(panel,draft,redraw);
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};

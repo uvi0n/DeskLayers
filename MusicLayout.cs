@@ -7,7 +7,7 @@ using System.Windows.Media;
 public partial class Desk {
     static readonly string[] MusicLayoutKeys={"classic","compact","cover","mini","wide"};
     StackPanel liveMusicBody,liveMusicHeader,liveMusicMetadata,liveMusicLyrics;
-    string appliedMusicLayout,appliedWaveSlot;
+    string appliedMusicLayout,appliedWaveSlot,appliedVolumeDock;
     static string MusicLayoutKey(Placement pos){
         var key=pos==null||pos.Look==null?null:pos.Look.PlayerLayout;
         return Array.IndexOf(MusicLayoutKeys,key)>=0?key:"classic";
@@ -46,7 +46,7 @@ public partial class Desk {
     static Size MusicMiniWindowSize(Placement pos){
         double height=72;
         if(pos.Time||pos.TrackBar)height+=25;
-        if(pos.Volume)height+=21;
+        if(pos.Volume&&!(pos.Controls&&IsInlineMusicVolume(pos)))height+=21;
         if(pos.StudioLyrics)height+=48;
         return new Size(268,height);
     }
@@ -99,7 +99,9 @@ public partial class Desk {
     }
     static bool HasInteractiveMusicButtons(FrameworkElement buttons){
         var group=buttons as Panel;
-        return group==null?buttons!=null&&buttons.Focusable:group.Children.OfType<Button>().Any(b=>b.Focusable);
+        if(buttons is InlineMusicControls){var inline=(InlineMusicControls)buttons;return HasInteractiveMusicButtons(inline.Buttons)||HasInteractiveMusicButtons(inline.Volume);}
+        return group==null?buttons!=null&&buttons.Focusable:group.Children.OfType<FrameworkElement>()
+            .Any(b=>b.Visibility==Visibility.Visible&&(b is Button&&b.Focusable||b is Slider&&b.Focusable||b is Panel&&HasInteractiveMusicButtons(b)));
     }
     static void SetMiniControls(FrameworkElement details,FrameworkElement buttons,bool reveal){
         if(buttons==null)return;
@@ -107,6 +109,8 @@ public partial class Desk {
         details.IsHitTestVisible=!reveal;buttons.IsHitTestVisible=reveal&&HasInteractiveMusicButtons(buttons);
     }
     static void RefreshMiniPlayerState(FrameworkElement buttons){
+        var inline=buttons==null?null:buttons.Parent as InlineMusicControls;
+        if(inline!=null)buttons=inline;
         var panel=buttons==null?null:buttons.Parent as Grid;
         if(panel==null||panel.Name!="MiniMusicDetails"||panel.Children.Count==0)return;
         var header=panel.Parent as DockPanel;
@@ -117,7 +121,7 @@ public partial class Desk {
         var panel=new Grid{Name="MiniMusicDetails",MinHeight=42,Background=Brushes.Transparent};
         panel.Children.Add(info);
         if(buttons!=null){
-            buttons.HorizontalAlignment=HorizontalAlignment.Center;buttons.VerticalAlignment=VerticalAlignment.Center;
+            buttons.HorizontalAlignment=buttons is InlineMusicControls?HorizontalAlignment.Stretch:HorizontalAlignment.Center;buttons.VerticalAlignment=VerticalAlignment.Center;
             panel.Children.Add(buttons);
             Action update=()=>RefreshMiniPlayerState(buttons);
             panel.MouseEnter+=(s,e)=>update();panel.MouseLeave+=(s,e)=>update();
@@ -127,10 +131,42 @@ public partial class Desk {
         }
         return panel;
     }
+    sealed class InlineMusicControls : Panel {
+        public readonly FrameworkElement Buttons,Volume;
+        readonly bool left;
+        const double Gap=6,VolumeWidth=82;
+        public InlineMusicControls(FrameworkElement buttons,FrameworkElement volume,bool onLeft){
+            Name="MusicInlineControls";Buttons=buttons;Volume=volume;left=onLeft;ClipToBounds=true;
+            buttons.HorizontalAlignment=HorizontalAlignment.Center;volume.HorizontalAlignment=HorizontalAlignment.Stretch;
+            Children.Add(buttons);Children.Add(volume);
+        }
+        protected override Size MeasureOverride(Size area){
+            Buttons.Measure(area);
+            double available=Math.Max(0,Math.Min(VolumeWidth,area.Width-Buttons.DesiredSize.Width-Gap));
+            Volume.Measure(new Size(available,area.Height));
+            double width=Buttons.DesiredSize.Width+Volume.DesiredSize.Width+(Volume.DesiredSize.Width>0?Gap:0);
+            return new Size(width,Math.Max(Buttons.DesiredSize.Height,Volume.DesiredSize.Height));
+        }
+        protected override Size ArrangeOverride(Size area){
+            double buttonWidth=Math.Min(area.Width,Buttons.DesiredSize.Width);
+            double volumeWidth=Math.Min(Math.Max(0,area.Width-buttonWidth-Gap),Volume.DesiredSize.Width);
+            double gap=volumeWidth>0?Gap:0;
+            double buttonX=(area.Width-buttonWidth)/2;
+            if(left)buttonX=Math.Max(buttonX,volumeWidth+gap);
+            else buttonX=Math.Min(buttonX,area.Width-buttonWidth-volumeWidth-gap);
+            Buttons.Arrange(new Rect(buttonX,0,buttonWidth,area.Height));
+            double volumeX=left?buttonX-volumeWidth-gap:buttonX+buttonWidth+gap;
+            Volume.Arrange(new Rect(volumeX,0,volumeWidth,area.Height));
+            return area;
+        }
+    }
     static void PlaceMusicParts(StackPanel body,string key,FrameworkElement artwork,StackPanel info,
-        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null){
+        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null,string inlineVolume=null){
         foreach(var part in new FrameworkElement[]{artwork,info,player,timeline,buttons,volume,lyrics,wave})DetachMusicPart(part);
         body.Children.Clear();
+        if(buttons!=null&&volume!=null&&(inlineVolume=="inline-left"||inlineVolume=="inline-right")){
+            buttons=new InlineMusicControls(buttons,volume,inlineVolume=="inline-left");volume=null;
+        }
         bool compact=key=="compact",coverFirst=key=="cover",mini=key=="mini",wide=key=="wide";
         info.HorizontalAlignment=HorizontalAlignment.Stretch;info.VerticalAlignment=VerticalAlignment.Center;
         info.Opacity=1;info.IsHitTestVisible=true;
@@ -144,7 +180,7 @@ public partial class Desk {
         if(info.Children.Count>0 && info.Children[0] is TextBlock)((TextBlock)info.Children[0]).FontSize=mini?15:compact||wide?17:coverFirst?22:20;
         var sourceText=player as TextBlock;
         if(sourceText!=null)sourceText.TextAlignment=coverFirst?TextAlignment.Center:TextAlignment.Left;
-        if(buttons!=null)buttons.HorizontalAlignment=compact?HorizontalAlignment.Left:HorizontalAlignment.Center;
+        if(buttons!=null)buttons.HorizontalAlignment=buttons is InlineMusicControls&&!wide?HorizontalAlignment.Stretch:compact?HorizontalAlignment.Left:HorizontalAlignment.Center;
         if(artwork!=null){
             artwork.Width=artwork.Height=MusicCoverSize(key);
             artwork.HorizontalAlignment=coverFirst?HorizontalAlignment.Center:HorizontalAlignment.Left;
@@ -164,7 +200,7 @@ public partial class Desk {
             var header=new DockPanel{Name="PlayerHeaderRow"};
             if(artwork!=null){DockPanel.SetDock(artwork,Dock.Left);header.Children.Add(artwork);}
             if(wave!=null&&(slot=="left"||slot=="right")){DockPanel.SetDock(wave,slot=="left"?Dock.Left:Dock.Right);header.Children.Add(wave);}
-            if(wide&&buttons!=null){DockPanel.SetDock(buttons,Dock.Right);header.Children.Add(buttons);}
+            if(wide&&buttons!=null&&!(buttons is InlineMusicControls)){DockPanel.SetDock(buttons,Dock.Right);header.Children.Add(buttons);}
             if(mini){
                 if(player!=null)info.Children.Add(player);
                 header.Background=Brushes.Transparent;header.Children.Add(MiniMusicDetails(info,buttons));
@@ -179,7 +215,7 @@ public partial class Desk {
             }else{
                 if(player!=null&&!mini)body.Children.Add(player);
                 if(timeline!=null)body.Children.Add(timeline);
-                if(buttons!=null&&!mini&&!wide)body.Children.Add(buttons);
+                if(buttons!=null&&!mini&&(!wide||buttons is InlineMusicControls))body.Children.Add(buttons);
                 if(volume!=null)body.Children.Add(volume);
             }
         }
@@ -193,15 +229,17 @@ public partial class Desk {
     }
     void ApplyMusicLayout(Placement pos){
         if(liveMusicBody==null)return;
-        string key=MusicLayoutKey(pos),slot=MusicWaveSlot(pos);if(appliedMusicLayout==key&&appliedWaveSlot==slot)return;
+        string key=MusicLayoutKey(pos),slot=MusicWaveSlot(pos);
+        string dock=IsInlineMusicVolume(pos)&&pos.Controls&&pos.Volume?VolumeAlignmentKey(pos):null;
+        if(appliedMusicLayout==key&&appliedWaveSlot==slot&&appliedVolumeDock==dock)return;
         DetachMusicPart(liveWave);liveMusicBody.Children.Clear();
         var headerWave=slot!="off"&&slot!="bottom"&&slot!="controls"?liveWave:null;
-        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null,headerWave,slot);
+        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null,headerWave,slot,dock);
         liveMusicBody.Children.Add(liveMusicHeader);
         if(slot=="controls")liveMusicBody.Children.Add(liveWave);
         liveMusicBody.Children.Add(liveMusicLyrics);
         if(slot=="bottom")liveMusicBody.Children.Add(liveWave);
-        appliedMusicLayout=key;appliedWaveSlot=slot;ApplyMusicControlGap(pos);
+        appliedMusicLayout=key;appliedWaveSlot=slot;appliedVolumeDock=dock;ApplyMusicControlGap(pos);
     }
     static bool HasMusicControlGap(Placement pos){return pos.Controls&&(pos.Time||pos.TrackBar);}
     const double MaxMusicControlGap=48;
@@ -214,6 +252,11 @@ public partial class Desk {
         var barMargin=new Thickness(0,both&&key=="cover"?0:both&&(key=="compact"||key=="mini"||key=="wide")?gap:5,0,both&&key=="classic"?0:6);
         var buttonMargin=new Thickness(0,both&&key=="classic"?gap:0,0,both&&key=="cover"?gap:0);
         if(progress!=null&&progress.Margin!=barMargin)progress.Margin=barMargin;
+        var inline=buttons==null?null:buttons.Parent as InlineMusicControls;
+        if(inline!=null){
+            if(inline.Margin!=buttonMargin)inline.Margin=buttonMargin;
+            buttonMargin=new Thickness();
+        }
         if(buttons!=null&&buttons.Margin!=buttonMargin)buttons.Margin=buttonMargin;
     }
     void ApplyMusicControlGap(Placement pos){SetMusicControlMargins(pos,timeline,transport);}
@@ -225,9 +268,9 @@ public partial class Desk {
         double details=(pos.Title?28:0)+(pos.Artist?20:0),artHeight=pos.Art&&cover!=null&&cover.Visibility==Visibility.Visible?MusicCoverSize(MusicLayoutKey(pos)):0;
         height+=coverLayout?details+(artHeight>0?artHeight+8:0):Math.Max(details,artHeight);
         if(pos.Player)height+=18;
-        if(pos.Controls)height+=46;if(pos.Time||pos.TrackBar)height+=34;if(pos.Volume)height+=25;
+        if(pos.Controls)height+=46;if(pos.Time||pos.TrackBar)height+=34;if(pos.Volume&&!(pos.Controls&&IsInlineMusicVolume(pos)))height+=25;
         height=24+height+(HasMusicControlGap(pos)?Math.Max(0,MusicControlGap(pos)-6):0);
-        if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+23);
+        if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+(ShowMusicLyricsDivider(pos)?23:3));
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
     static FrameworkElement MusicTimelinePreview(Placement draft,Brush ink){
@@ -245,6 +288,43 @@ public partial class Desk {
             Grid.SetColumn(progress,1);row.MinHeight=22;row.Children.Add(progress);
         }
         return row;
+    }
+    void CheckMusicInlineVolume(Placement pos,Placement draft){
+        string original=pos.Look.VolumeAlignment,layout=pos.Look.PlayerLayout;
+        bool originalVolume=pos.Volume,originalControls=pos.Controls;
+        try{
+            pos.Volume=pos.Controls=draft.Volume=draft.Controls=true;
+            pos.Look.PlayerLayout=draft.Look.PlayerLayout="classic";draft.StudioLyrics=true;
+            foreach(string side in new[]{"inline-left","inline-right"}){
+                draft.Look.VolumeAlignment=pos.Look.VolumeAlignment=side;
+                draft.Look.Parts["lyrics-divider"]=false;
+                var visual=DraftPreview("music",draft,true,true,true);
+                var cluster=StudioTestChildren(visual).OfType<InlineMusicControls>().Single();
+                cluster.Measure(new Size(330,80));cluster.Arrange(new Rect(0,0,330,cluster.DesiredSize.Height));
+                var buttonOffset=System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Buttons);
+                var volumeOffset=System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Volume);
+                CheckStudio(side=="inline-left"?volumeOffset.X<buttonOffset.X:volumeOffset.X>buttonOffset.X,"Compact preview volume is placed beside the right transport edge: "+side);
+                var previewVolume=StudioTestChildren(cluster.Volume).OfType<Slider>().Single();
+                CheckStudio(previewVolume.Width<CompactVolumeWidth,"Inline volume preview remains compact");
+                CheckStudio(StudioTestChildren(visual).OfType<Border>().Single(x=>x.Name=="MusicLyricsDividerLine").Visibility==Visibility.Collapsed,
+                    "Preview honors the hidden music divider");
+                ApplyMusicLayout(pos);ApplyVolumeAppearance(pos,Brushes.White);UpdatePlayer();
+                CheckStudio(transport.Parent is InlineMusicControls&&ReferenceEquals(volume.Parent,transport.Parent)&&volumeSlider.Width<CompactVolumeWidth,
+                    "Live volume uses the existing controls inside the same row: "+side);
+                var restored=json.Deserialize<Placement>(json.Serialize(draft.Draft()));
+                CheckStudio(VolumeAlignmentKey(restored)==side&&!ShowMusicLyricsDivider(restored),"Inline volume and divider preference are saved independently");
+            }
+            pos.Look.Parts["lyrics-divider"]=false;RefreshMusicResizeGrips(pos);
+            CheckStudio(musicHeaderSizer.Visibility==Visibility.Collapsed&&studioLyricsPanel.Margin.Top==0,
+                "Hiding the divider removes its row and puts lyrics closer to transport");
+            pos.Controls=false;ApplyMusicLayout(pos);ApplyVolumeAppearance(pos,Brushes.White);UpdatePlayer();
+            CheckStudio(!(volume.Parent is InlineMusicControls)&&volumeSlider.Width==CompactVolumeWidth,
+                "Volume remains accessible when playback buttons are hidden");
+        }finally{
+            pos.Volume=originalVolume;pos.Controls=originalControls;
+            pos.Look.VolumeAlignment=original;pos.Look.PlayerLayout=layout;
+            ApplyMusicLayout(pos);ApplyVolumeAppearance(pos,Brushes.White);UpdatePlayer();
+        }
     }
     void CheckMusicLayoutPresets(){
         var pos=p.Layout["music"];var original=pos.Look.Copy();var volumeWas=pos.Volume;
@@ -287,6 +367,7 @@ public partial class Desk {
                 CheckStudio(key=="cover"?ReferenceEquals(liveMusicHeader.Children[0],cover):ReferenceEquals(((DockPanel)liveMusicHeader.Children[0]).Children[0],cover),"Live cover location "+key);
             }
             CheckStudio(MusicLayoutKey(json.Deserialize<Placement>(json.Serialize(pos.Draft())))=="wide","Player layout survives serialization");
+            CheckMusicInlineVolume(pos,draft);
             var other=new Placement{X=45,Y=73,Width=300,Height=88,Locked=true,StudioLyrics=false,StudioAutoLyrics=false};
             other.Look.LyricOffsetMs=700;other.Look.WaveAudioReactive=false;
             draft.Look.PlayerLayout="mini";draft.Look.LyricOffsetMs=-800;draft.Look.WaveAudioReactive=true;
