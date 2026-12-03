@@ -80,12 +80,12 @@ public partial class Desk {
     }
     PulseRow NewPulseRow(StackPanel owner,int i){
         var row=new PulseRow{
-            Panel=new DockPanel{Name="PulseMetric"+i,Margin=new Thickness(0,4,0,3),MinHeight=18},
+            Panel=new DockPanel{Name="PulseMetric"+i,Margin=new Thickness(0,3,0,2),MinHeight=18},
             Label=Label(PulseShortLabel(i),11,StudioText),
             Value=Label("",14,StudioText),
             Gauge=new PulseGauge{Name="PulseGauge"+i,Height=6,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)}
         };
-        row.Label.MinWidth=59;row.Label.VerticalAlignment=VerticalAlignment.Center;
+        row.Label.Margin=new Thickness(0);row.Value.Margin=new Thickness(0);row.Label.MinWidth=59;row.Label.VerticalAlignment=VerticalAlignment.Center;
         row.Value.FontWeight=FontWeights.SemiBold;row.Value.MinWidth=53;row.Value.TextAlignment=TextAlignment.Right;
         row.Value.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(row.Label,Dock.Left);DockPanel.SetDock(row.Value,Dock.Right);
