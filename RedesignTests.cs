@@ -681,7 +681,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.1","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.2","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -791,6 +791,26 @@ public partial class Desk {
             CheckStudio(d.editor!=null&&WidgetColor(personal.Appearance,"background")=="#234568"&&
                 WidgetColor(d.p.Layout[addedPresetWidget],"background")=="#123457","Updating a personal preset keeps the already placed widget intact");
             d.editor.Close();d.ForgetWidgetStyle(personal);d.RemoveWidgetCopy(addedPresetWidget);
+            d.ShowSavedWidgetStyles();measure();
+            const string glassStarter="starter-stencil-friday";
+            StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="StarterWidgetEdit"&&Equals(x.Tag,glassStarter)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            measure();
+            var glassSwitch=StudioTestChildren(d.stage).OfType<Button>().Single(x=>x.Name=="WidgetMaterialGlass");
+            var glassOpacity=StudioTestChildren(d.stage).OfType<Slider>().Single(x=>x.Name=="WidgetMaterialOpacity");
+            CheckStudio(glassOpacity.Value==0,"Transparent stencil starts at zero background opacity");
+            glassSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
+            var previewHost=StudioTestChildren(d.stage).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
+            var materialPreview=(ContentControl)((Viewbox)previewHost.Child).Child;
+            var glassFrame=(Border)materialPreview.Content;
+            CheckStudio(glassOpacity.Value>.5&&glassFrame.Background!=Brushes.Transparent&&glassFrame.BorderThickness.Left==1,
+                "Selecting glass gives the transparent stencil an immediately visible background and outline");
+            capture("36-glass-starter");
+            StudioTestChildren(d.stage).OfType<Button>().Single(x=>x.Name=="SaveStarterInGallery").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(d.BuiltInWidgetStyles().Single(x=>x.Id==glassStarter).Appearance.Material=="Стекло"&&
+                json.Deserialize<Profile>(json.Serialize(d.p)).StarterStyleOverrides[glassStarter].Material=="Стекло"&&
+                priorWidgets.SetEquals(d.p.Layout.Keys)&&WidgetColor(d.p.Layout["clock"],"background")==originalClockColor,
+                "Saving in the gallery updates the persisted starter without creating or changing desktop widgets");
+            d.editor.Close();d.p.StarterStyleOverrides.Remove(glassStarter);
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();

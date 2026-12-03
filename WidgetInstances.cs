@@ -147,6 +147,17 @@ public partial class Desk {
         var layers=preset.Kind=="custom"&&preset.Layers!=null?preset.Layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray():null;
         return CreateWidgetReplica(preset.Kind,copy,null,layers,WidgetPresetName(preset.Name));
     }
+    bool SaveStarterOverride(SavedWidgetStyle preset,Placement edited){
+        if(preset==null||edited==null||!BuiltInWidgetStyles().Any(item=>item.Id==preset.Id&&item.Kind==preset.Kind))return false;
+        if(p.StarterStyleOverrides==null)p.StarterStyleOverrides=new Dictionary<string,Placement>(StringComparer.Ordinal);
+        Placement previous;
+        bool had=p.StarterStyleOverrides.TryGetValue(preset.Id,out previous);
+        var appearance=WidgetPresetAppearance(edited);
+        p.StarterStyleOverrides[preset.Id]=appearance;
+        if(SaveProfile()||IsDesignSelfTest){preset.Appearance=appearance;return true;}
+        if(had)p.StarterStyleOverrides[preset.Id]=previous;else p.StarterStyleOverrides.Remove(preset.Id);
+        return false;
+    }
     bool ApplyWidgetPresetEdit(SavedWidgetStyle preset,Placement edited,bool personal){
         if(preset==null||edited==null)return false;
         if(!personal)return SpawnWidgetStyle(new SavedWidgetStyle{Kind=preset.Kind,Name=preset.Name,Appearance=edited,Layers=preset.Layers})!=null;
@@ -193,7 +204,12 @@ public partial class Desk {
         var hud=StarterWidgetStyle("hud","music",L("Музыкальный HUD","Music HUD"),"Consolas","Glacier",clear,0,420,116,null,"#EFF5FF","#BDD6F2",null);
         var terminal=hud.Appearance;terminal.Look.PlayerLayout="compact";terminal.Look.MusicCoverRound=0;terminal.Look.TransportStyle="square";
         terminal.StudioLyrics=false;terminal.StudioMusicGlow=false;terminal.Player=false;terminal.Volume=false;terminal.Look.WaveOn=false;
-        return new[]{stencil,white,ink,blue,hud,glass,calendarStyle};
+        var choices=new[]{stencil,white,ink,blue,hud,glass,calendarStyle};
+        if(p.StarterStyleOverrides!=null)foreach(var style in choices){
+            Placement modified;
+            if(p.StarterStyleOverrides.TryGetValue(style.Id,out modified)&&modified!=null)style.Appearance=WidgetPresetAppearance(modified);
+        }
+        return choices;
     }
     string StarterWidgetType(string kind){
         return kind=="clock"?L("Часы","Clock"):kind=="calendar"?L("Календарь","Calendar"):L("Музыка","Music");
@@ -224,15 +240,14 @@ public partial class Desk {
         header.Children.Add(StudioTitle(L("Пресеты виджетов","Widget presets"),31));
         var content=new StackPanel();
         content.Children.Add(StudioTitle(L("Готовые стили","Ready-made styles"),20));
-        content.Children.Add(GuideText(L("Настройте стиль или добавьте его сразу. Готовый оригинал не изменится.",
-            "Customize a style or add it as is. The original stays unchanged."),13,StudioMuted));
+        content.Children.Add(GuideText(L("Настройте стиль, сохраните его в своей галерее или добавьте сразу.",
+            "Customize a style, save it in your gallery or add it as is."),13,StudioMuted));
         var catalog=new WrapPanel{Margin=new Thickness(0,12,0,13)};content.Children.Add(catalog);
         content.Children.Add(StudioTitle(L("Мои пресеты","My presets"),20));
         var list=new StackPanel{Margin=new Thickness(0,12,0,0)};content.Children.Add(list);
         var scroll=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
-        var starterStyles=BuiltInWidgetStyles();
         Action refresh=null;refresh=()=>{
-            catalog.Children.Clear();foreach(var starter in starterStyles)catalog.Children.Add(StarterWidgetCard(starter,refresh));
+            catalog.Children.Clear();foreach(var starter in BuiltInWidgetStyles())catalog.Children.Add(StarterWidgetCard(starter,refresh));
             list.Children.Clear();
             foreach(var item in WidgetStylePresets().Where(x=>x!=null&&x.Appearance!=null&&!String.IsNullOrWhiteSpace(x.Kind)).Take(WidgetStyleLimit)){
                 var preset=item;var row=new DockPanel{LastChildFill=true};

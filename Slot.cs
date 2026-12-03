@@ -20,6 +20,7 @@ public class Placement { public Slot12Options Extra=new Slot12Options(); public 
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public List<SavedWidgetStyle> SavedWidgetStyles=new List<SavedWidgetStyle>();
+    public Dictionary<string,Placement> StarterStyleOverrides=new Dictionary<string,Placement>(StringComparer.Ordinal);
     public string UiLanguage = "ru"; public Dictionary<string,Dictionary<string,Slot12ModeEntry>> DesktopModes=new Dictionary<string,Dictionary<string,Slot12ModeEntry>>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
