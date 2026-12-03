@@ -681,7 +681,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.6","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.7","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -756,6 +756,12 @@ public partial class Desk {
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotPersonalWallpaperLibrary"),
                 "Personal wallpaper library opens from the wallpaper navigation without touching real user files");
             capture("27-personal-wallpapers");
+            d.ShowStudioLibrary();
+            StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="OpenSavedWidgetStyles").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Count(x=>x.Name=="StarterWidgetAdd")>=4,
+                "The widget library route exposes ready-made style presets");
+            capture("31-widget-styles");
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();

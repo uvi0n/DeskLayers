@@ -88,17 +88,30 @@ public partial class Desk {
         return chosen;
     }
     Brush ThemeWidgetInk(Placement pos){
+        if(UsesAdaptiveWallpaper(pos))return AdaptiveWallpaperPalette(pos).Ink;
         string theme=WidgetTheme(pos);
         var chosen=ColorBrush(IsSticky(theme)?"#322F33":theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
         return WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen);
     }
     Brush ThemeWidgetAccent(Placement pos){
+        if(UsesAdaptiveWallpaper(pos))return WidgetBrush(pos,"accent",AdaptiveWallpaperPalette(pos).Accent);
         string id=WidgetTheme(pos);
         var chosen=String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):
             ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
         return WidgetBrush(pos,"accent",WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen));
     }
     void CheckIndependentThemeAndMaterial(){
+        var blue=BuildBackdropPalette(ColorBrush("#1C4375").Color,ColorBrush("#2E587F").Color,.8);
+        var cream=BuildBackdropPalette(ColorBrush("#FAE3C5").Color,ColorBrush("#F3D0C0").Color,.8);
+        CheckStudio(blue.Top!=cream.Top&&blue.AccentColor!=cream.AccentColor&&
+            new[]{blue,cream}.All(c=>WidgetColorContrast(c.InkColor,c.Top)>=4.5&&WidgetColorContrast(c.InkColor,c.Bottom)>=4.5&&
+                WidgetColorContrast(c.AccentColor,c.Top)>=4.5&&WidgetColorContrast(c.AccentColor,c.Bottom)>=4.5),
+            "Wallpaper colors adapt both background stops and readable default foregrounds");
+        var adapted=new Placement{Theme="Paper",Material="Под обои"};
+        adapted.Look.Colors["accent"]="#663399";adapted.Look.Colors["text"]="#F49D3E";
+        CheckStudio(((SolidColorBrush)ThemeWidgetAccent(adapted)).Color==ColorBrush("#663399").Color&&
+            ((SolidColorBrush)WidgetBrush(adapted,"text",ThemeWidgetInk(adapted))).Color==ColorBrush("#F49D3E").Color,
+            "Wallpaper adaptation respects explicit color choices");
         var dark=new Placement{Theme="Midnight",Material="Стекло"};
         var light=new Placement{Theme="Paper",Material="Стекло"};
         var first=((SolidColorBrush)ThemeWidgetAccent(dark)).Color;

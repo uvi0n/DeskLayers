@@ -147,19 +147,76 @@ public partial class Desk {
         var layers=preset.Kind=="custom"&&preset.Layers!=null?preset.Layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray():null;
         return CreateWidgetReplica(preset.Kind,copy,null,layers,WidgetPresetName(preset.Name));
     }
+    SavedWidgetStyle StarterWidgetStyle(string id,string kind,string name,string font,string theme,string material,double radius,
+        double width,double height,string background,string ink,string accent,string border){
+        var look=new WidgetLook{Font=font};
+        foreach(var pair in new[]{new[]{"background",background},new[]{"text",ink},new[]{"accent",accent},new[]{"border",border}})
+            if(pair[1]!=null)look.Colors[pair[0]]=pair[1];
+        return new SavedWidgetStyle{Id="starter-"+id,Name=name,Kind=kind,Appearance=new Placement{Look=look,Theme=theme,
+            Material=material,MaterialRadius=radius,MaterialOpacity=.9,Width=width,Height=height,Scale=1}};
+    }
+    SavedWidgetStyle[] BuiltInWidgetStyles(){
+        const string solid="Сплошной цвет";
+        const string clear="Прозрачный";
+        var blue=StarterWidgetStyle("blue","clock",L("Синий час","Blue hour"),"Arial Black","Glacier",solid,22,282,150,"#16356A","#EAF4FF","#B3D8FF","#528BEA");
+        var white=StarterWidgetStyle("white","clock",L("Белый контур","Chalk"),"Arial Black","Glacier",clear,0,410,158,null,"#FFFFFF","#ECF4FF",null);
+        var ink=StarterWidgetStyle("ink","clock",L("Тушь","Ink"),"Arial Black","Paper",clear,0,410,158,null,"#142031","#233F59",null);
+        foreach(var clockStyle in new[]{white,ink}){
+            var typography=clockStyle.Appearance.Look;
+            typography.ClockLayout="weekday-hero";
+            typography.ElementFonts["weekday"]="Bahnschrift";
+            typography.ElementFonts["date"]="Consolas";typography.ElementFonts["time"]="Consolas";
+        }
+        var calendarStyle=StarterWidgetStyle("editorial","calendar",L("Красные выходные","Red weekends"),"Georgia","Paper",solid,13,306,318,"#FBF5EA","#302420","#9D352D","#D9B6A7");
+        var month=calendarStyle.Appearance;month.CopyCalendarGrid=true;month.CopyCalendarMonday=true;month.CopyCalendarWeekends=true;
+        month.Look.CalendarTodayMarker="outline";
+        month.Look.Colors["calendar-weekend"]="#B52D3C";month.Look.Colors["calendar-holiday"]="#B52D3C";
+        month.Look.Colors["calendar-neighbor"]="#82736B";month.Look.Colors["calendar-today-marker"]="#B52D3C";
+        var glass=StarterWidgetStyle("glass","music",L("Стеклянный альбом","Glass album"),"Segoe UI Variable","Glacier","Стекло",23,340,380,null,"#F0F6FF","#9BDBFF","#6A91BD");
+        var player=glass.Appearance;player.Look.PlayerLayout="cover";player.Look.MusicCoverRound=18;
+        player.StudioLyrics=false;player.Player=false;player.Volume=false;player.Look.WaveOn=false;
+        var hud=StarterWidgetStyle("hud","music",L("Музыкальный HUD","Music HUD"),"Consolas","Glacier",clear,0,420,116,null,"#EFF5FF","#BDD6F2",null);
+        var terminal=hud.Appearance;terminal.Look.PlayerLayout="compact";terminal.Look.MusicCoverRound=0;terminal.Look.TransportStyle="square";
+        terminal.StudioLyrics=false;terminal.StudioMusicGlow=false;terminal.Player=false;terminal.Volume=false;terminal.Look.WaveOn=false;
+        return new[]{white,ink,blue,hud,glass,calendarStyle};
+    }
+    string StarterWidgetType(string kind){
+        return kind=="clock"?L("Часы","Clock"):kind=="calendar"?L("Календарь","Calendar"):L("Музыка","Music");
+    }
+    FrameworkElement StarterWidgetCard(SavedWidgetStyle preset,Action refresh){
+        var body=new StackPanel();var style=preset.Appearance;
+        var preview=DraftPreview(preset.Kind,style,true,true,true);preview.ToolTip=null;
+        var previewBackdrop=preset.Id=="starter-ink"?new LinearGradientBrush(ColorBrush("#E3EFF6").Color,ColorBrush("#C9D0DE").Color,23):
+            new LinearGradientBrush(ColorBrush("#19273B").Color,ColorBrush("#10141E").Color,23);
+        var display=new Border{Background=previewBackdrop,CornerRadius=new CornerRadius(10),Height=140,Padding=new Thickness(9),
+            Child=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,Child=preview},ClipToBounds=true};
+        body.Children.Add(display);
+        var meta=new DockPanel{Margin=new Thickness(0,9,0,0)};
+        var add=StudioButton(L("Добавить","Add"),()=>{if(SpawnWidgetStyle(preset)!=null)refresh();},true);
+        add.Name="StarterWidgetAdd";add.IsEnabled=CanAddWidgetCopy(preset.Kind);DockPanel.SetDock(add,Dock.Right);meta.Children.Add(add);
+        var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,5,0)};
+        var title=StudioTitle(preset.Name,15);title.TextWrapping=TextWrapping.Wrap;labels.Children.Add(title);
+        labels.Children.Add(GuideText(StarterWidgetType(preset.Kind),11,StudioMuted));meta.Children.Add(labels);body.Children.Add(meta);
+        var card=StudioCard(body,10);card.Width=246;card.Margin=new Thickness(0,0,8,8);return card;
+    }
     void ShowSavedWidgetStyles(){
         if(editor!=null)editor.Close();refreshPlacementPage=null;
         var page=new DockPanel{Name="SavedWidgetStylesPage",Margin=new Thickness(25,1,14,12)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,10)};
         DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
         var back=StudioButton(L("← Библиотека","← Library"),ShowStudioLibrary);DockPanel.SetDock(back,Dock.Right);header.Children.Add(back);
-        header.Children.Add(StudioTitle(L("Мои пресеты","My presets"),31));
+        header.Children.Add(StudioTitle(L("Пресеты виджетов","Widget presets"),31));
         var content=new StackPanel();
-        content.Children.Add(GuideText(L("Оформление, которое можно добавить заново. Личные данные не копируются.",
-            "Add a saved look again without copying personal data."),13,StudioMuted));
+        content.Children.Add(StudioTitle(L("Готовые стили","Ready-made styles"),20));
+        content.Children.Add(GuideText(L("Выберите оформление и добавьте отдельный виджет.",
+            "Choose a look and add it as a separate widget."),13,StudioMuted));
+        var catalog=new WrapPanel{Margin=new Thickness(0,12,0,13)};content.Children.Add(catalog);
+        content.Children.Add(StudioTitle(L("Мои пресеты","My presets"),20));
         var list=new StackPanel{Margin=new Thickness(0,12,0,0)};content.Children.Add(list);
         var scroll=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
+        var starterStyles=BuiltInWidgetStyles();
         Action refresh=null;refresh=()=>{
+            catalog.Children.Clear();foreach(var starter in starterStyles)catalog.Children.Add(StarterWidgetCard(starter,refresh));
             list.Children.Clear();
             foreach(var item in WidgetStylePresets().Where(x=>x!=null&&x.Appearance!=null&&!String.IsNullOrWhiteSpace(x.Kind)).Take(WidgetStyleLimit)){
                 var preset=item;var row=new DockPanel{LastChildFill=true};
@@ -265,8 +322,6 @@ public partial class Desk {
             var side=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,ClipToBounds=true};body.Children.Add(side);
             var day=Metric(side,13);var calendarDate=Metric(side,13);
             Action redraw=()=>{
-                var now=DateTime.Now;
-                digits.Text=now.ToString("HH:mm");day.Text=now.ToString("dddd",widgetRussian);calendarDate.Text=now.ToString("d MMMM",widgetRussian);
                 ClockLooks(window,pos,digits,day,calendarDate);
             };
             window.SizeChanged+=(sender,args)=>redraw();replicaReadouts[id]=redraw;return true;
@@ -334,6 +389,8 @@ public partial class Desk {
         readonly System.Windows.Shapes.Path speaker;
         Brush ink,accent,transportInk,baseFill;
         BitmapSource lastArt;string layout,slot,lastLine;
+        RadialGradientBrush coverGlow;
+        bool coverPulseMoving;
         int previousLyric=-1;
         int? lastVolume;
         internal Placement Pos {get;private set;}
@@ -358,6 +415,7 @@ public partial class Desk {
             volumeSlider.PreviewMouseLeftButtonUp+=(sender,args)=>WriteVolume();
             volumeSlider.KeyUp+=(sender,args)=>{if(args.Key==Key.Left||args.Key==Key.Right||args.Key==Key.Home||args.Key==Key.End)WriteVolume();};
             cover.SizeChanged+=(sender,args)=>ClipMusicCover(cover,MusicCoverRoundPercent(Pos));
+            window.IsVisibleChanged+=(sender,args)=>SyncCoverPulse();
         }
         void WriteVolume(){if(volumeSlider.IsEnabled)desk.StoreVolume(desk.CurrentVolumeSource(),volumeSlider.Value);}
         async void Seek(){
@@ -385,7 +443,7 @@ public partial class Desk {
             SetMusicControlMargins(pos,timeline,buttons);
             if(wave!=null)wave.SetLook(pos,ink,accent);
             lyrics.SetLook(pos,ink,accent);teaser.Foreground=WidgetBrush(pos,"lyrics-next",accent);previousLyric=-1;
-            baseFill=frame.Background;lastArt=null;
+            baseFill=frame.Background;lastArt=null;ReleaseCopyGlow();
             Paint(desk.CurrentMediaSeconds());desk.SyncCurrentWaves();
         }
         internal void Paint(double seconds){
@@ -396,9 +454,10 @@ public partial class Desk {
             title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);source.Visibility=ShowIf(pos.Player);
             cover.Visibility=ShowIf(pos.Art);cover.Source=(ImageSource)desk.art??neutralMusicCover.Value;
             if(!ReferenceEquals(lastArt,desk.art)||!ReferenceEquals(frame.Background,baseFill)&&!AllowMusicGlow(pos)){
-                lastArt=desk.art;
-                frame.Background=AllowMusicGlow(pos)&&lastArt!=null?FrostMusicCopy(baseFill,lastArt,pos):baseFill;
+                lastArt=desk.art;ReleaseCopyGlow();
+                frame.Background=AllowMusicGlow(pos)&&lastArt!=null?FrostMusicCopy(baseFill,lastArt,pos,out coverGlow):baseFill;
             }
+            SyncCoverPulse();
             var controlStyle=TransportStyle(pos);
             Symbol(previous,L("Предыдущий трек","Previous track"),prevGeometry,false,controlStyle,transportInk,pos);
             Symbol(toggle,desk.playing?L("Пауза","Pause"):L("Воспроизвести","Play"),desk.playing?pauseGeometry:playGeometry,true,controlStyle,transportInk,pos);
@@ -423,11 +482,28 @@ public partial class Desk {
             mute.ToolTip=muteText;System.Windows.Automation.AutomationProperties.SetName(mute,muteText);
             PaintLyrics(seconds);
         }
-        static Brush FrostMusicCopy(Brush background,BitmapSource picture,Placement pos){
+        void ReleaseCopyGlow(){
+            if(coverGlow!=null&&coverPulseMoving)coverGlow.BeginAnimation(Brush.OpacityProperty,null);
+            coverGlow=null;coverPulseMoving=false;
+        }
+        internal void SyncCoverPulse(){
+            if(coverGlow==null)return;
+            var pos=Pos;
+            bool next=BrightCoverGlowMoves(IsBrightCoverGlow(pos)&&pos.StudioMusicArt,desk.playing&&pos.StudioMusicGlow,
+                desk.p.StudioMotion,SystemParameters.ClientAreaAnimation,!IsDesignSelfTest&&pos.Visible&&window.IsVisible&&!desk.WidgetsSuppressed);
+            if(next==coverPulseMoving)return;
+            coverPulseMoving=next;
+            if(next)coverGlow.BeginAnimation(Brush.OpacityProperty,MakeBrightHaloPulse(.58));
+            else{coverGlow.BeginAnimation(Brush.OpacityProperty,null);coverGlow.Opacity=1;}
+        }
+        static Brush FrostMusicCopy(Brush background,BitmapSource picture,Placement pos,out RadialGradientBrush glow){
+            bool bright=IsBrightCoverGlow(pos)&&pos.StudioMusicArt;
             var tint=VisualTone(picture,new Rect(0,0,1,1),Color.FromRgb(64,124,111));
-            var light=new RadialGradientBrush(Color.FromArgb(141,tint.R,tint.G,tint.B),Colors.Transparent){
-                Center=new Point(.22,.22),GradientOrigin=new Point(.18,.20),RadiusX=.90,RadiusY=1.18,Opacity=.18+.55*Bound(pos.StudioMusicLight,.15,1)};
-            return FullCardGlow(background,light);
+            double amount=MusicCoverGlowAmount(pos);
+            if(bright)tint=HaloMix(tint,Colors.White,.13);
+            glow=new RadialGradientBrush(Color.FromArgb(bright?(byte)(58+160*amount):(byte)141,tint.R,tint.G,tint.B),Color.FromArgb(0,tint.R,tint.G,tint.B)){
+                Center=new Point(.22,.22),GradientOrigin=new Point(.18,.20),RadiusX=.90,RadiusY=1.18,Opacity=bright?1:.18+.55*amount};
+            return FullCardGlow(background,glow);
         }
         void PaintLyrics(double seconds){
             var pos=Pos;var lines=desk.trackLyrics;
@@ -674,8 +750,30 @@ public partial class Desk {
         CheckStudio(!layer.Content.Contains("private")&&layer.ShortcutTarget==""&&layer.Width==175&&layer.Size==28,
             "Builder presets keep layer geometry without personal text or shortcut paths");
     }
+    void CheckBuiltInWidgetStyles(){
+        var saved=WidgetStylePresets().Count;
+        var catalog=BuiltInWidgetStyles();
+        CheckStudio(catalog.Length==6&&catalog.Select(x=>x.Id).Distinct().Count()==6&&
+            catalog.GroupBy(x=>x.Kind).Count()==3&&!catalog.Any(ForgetWidgetStyle),
+            "Six independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
+        var ink=catalog.Single(x=>x.Id=="starter-ink");var hud=catalog.Single(x=>x.Id=="starter-hud");
+        CheckStudio(ink.Appearance.Look.ClockLayout=="weekday-hero"&&MusicLayoutKey(hud.Appearance)=="compact"&&
+            MusicCoverRoundPercent(hud.Appearance)==0,"Reference-inspired clock and music presets use the intended production layout");
+        foreach(var starter in catalog){
+            var card=StarterWidgetCard(starter,()=>{});card.Measure(new Size(246,256));
+            var nodes=DraftPreviewNodes(card).ToArray();
+            CheckStudio(card.DesiredSize.Height<=256&&nodes.OfType<Viewbox>().Count()==1&&
+                nodes.OfType<Button>().Count(x=>x.Name=="StarterWidgetAdd")==1&&
+                !nodes.OfType<Button>().Any(x=>x.Name=="WidgetPresetDelete"),"Built-in preset card has a fitted production preview and only an add action");
+        }
+        string id=SpawnWidgetStyle(ink);
+        CheckStudio(id!=null&&p.Layout[id].Look.ClockLayout=="weekday-hero"&&WidgetStylePresets().Count==saved,
+            "Adding a built-in creates a widget, not a mutable entry in My presets");
+        RemoveWidgetCopy(id);
+    }
     void CheckDuplicateWidgets(){
         CheckWidgetStylePresets();
+        CheckBuiltInWidgetStyles();
         var original=p.Layout["clock"];bool originalVisible=original.Visible;
         var key=CopyWidget("clock");
         CheckStudio(key!=null&&IsWidgetCopy(key)&&WidgetKind(key)=="clock"&&tiles[key]!=tiles["clock"]&&p.Layout[key]!=original,"Second clock is a real widget with independent state");
