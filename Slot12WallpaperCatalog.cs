@@ -71,7 +71,7 @@ public partial class Desk {
     static readonly Dictionary<string,string> SlotWallRussian=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
         {"космос","space"},{"горы","mountains"},{"гора","mountain"},{"лес","forest"},{"ночь","night"},{"город","city"},
         {"океан","ocean"},{"море","sea"},{"дождь","rain"},{"снег","snow"},{"закат","sunset"},{"рассвет","sunrise"},
-        {"минимализм","minimalism"},{"пустыня","desert"},{"туман","mist"},{"звёзды","stars"},{"звезды","stars"},
+        {"минимализм","minimalism"},{"минималистичный","minimalist"},{"небо","sky"},{"неба","sky"},{"простор","open"},{"горизонт","horizon"},{"рисованные","illustration"},{"рисованный","illustration"},{"пустыня","desert"},{"туман","mist"},{"звёзды","stars"},{"звезды","stars"},
         {"абстракция","abstract"},{"синий","blue"},{"тёмный","dark"},{"темный","dark"},{"зелёный","green"},{"черный","black"},
         {"нось","night"},{"ночью","night"},{"ночной","night"},{"ночная","night"},{"токио","Tokyo"},{"сеул","Seoul"},
         {"япония","Japan"},{"луна","moon"},{"зима","winter"},{"зимой","winter"},{"зимний","winter"},{"зимняя","winter"},
@@ -132,6 +132,7 @@ public partial class Desk {
     }
     static string SlotWallQueryText(string input){
         var tokens=SlotWallTokens(input);
+        if(tokens.Contains("много")&&tokens.Contains("неба"))tokens=tokens.Where(x=>x!="много").Concat(new[]{"простор"}).ToArray();
         var translated=tokens.Select(w=>{string value;return SlotWallRussian.TryGetValue(w,out value)?value:w;}).Where(w=>w.Length>0).ToArray();
         // Keep arbitrary words, names, product models and scripts; drop only generic search filler.
         if(translated.Length==0)return String.Join(" ",tokens);

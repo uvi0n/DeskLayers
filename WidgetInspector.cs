@@ -34,7 +34,7 @@ public partial class Desk {
     }
 
     void StudioInspector(Window token,string id,ContentControl preview,Action<string> highlight,Action<string> chooseColor,
-            FrameworkElement fontSection,IDictionary<string,CheckBox> flags){
+            FrameworkElement fontSection,IDictionary<string,CheckBox> flags,Func<Placement> readDraft){
         var appearance=(StackPanel)token.Content;token.Content=null;
         var save=appearance.Children.OfType<Button>().Last();appearance.Children.Remove(save);
         save.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
@@ -109,7 +109,27 @@ public partial class Desk {
         scrollBody.Children.Add(tabBody);
         var scroll=new ScrollViewer{Name="WidgetInspectorPropertyScroll",Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var saveFooter=new StackPanel{Name="WidgetInspectorSaveFooter",Margin=new Thickness(0,12,0,0)};
-        saveFooter.Children.Add(status);saveFooter.Children.Add(save);
+        saveFooter.Children.Add(status);
+        var saveStyle=StudioButton(L("Сохранить как пресет…","Save as preset…"),()=>{});
+        saveStyle.Name="WidgetSaveAsPreset";saveStyle.Visibility=ShowIf(WidgetPresetSourceKind(id)!=null);
+        saveStyle.ToolTip=L("Сохранить оформление отдельно, не меняя виджет.","Save the appearance separately without changing this widget.");
+        var presetName=new TextBox{Name="WidgetPresetName",MaxLength=48,Margin=new Thickness(0,0,0,5),ToolTip=L("Название пресета","Preset name")};
+        var presetEditor=new StackPanel{Name="WidgetPresetNameEditor",Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,5)};
+        presetEditor.Children.Add(GuideText(L("Название пресета","Preset name"),11,StudioMuted));presetEditor.Children.Add(presetName);
+        Action savePreset=()=>{
+            var result=RememberWidgetStyle(id,presetName.Text,readDraft());
+            status.Text=result?L("Пресет сохранён в «Моих пресетах».","Preset saved in My presets."):
+                L("Не удалось сохранить. Проверь имя и лимит пресетов.","Could not save. Check the name and preset limit.");
+            status.Foreground=result?StudioMint:StudioError;status.Visibility=Visibility.Visible;
+            if(result)presetEditor.Visibility=Visibility.Collapsed;
+        };
+        var presetActions=new WrapPanel();
+        presetActions.Children.Add(StudioButton(L("Сохранить пресет","Save preset"),savePreset,true));
+        presetActions.Children.Add(StudioButton(L("Отмена","Cancel"),()=>presetEditor.Visibility=Visibility.Collapsed));
+        presetEditor.Children.Add(presetActions);
+        presetName.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){savePreset();e.Handled=true;}};
+        saveStyle.Click+=(s,e)=>{presetName.Text=DisplayName(id);presetEditor.Visibility=Visibility.Visible;presetName.Focus();presetName.SelectAll();};
+        saveFooter.Children.Add(saveStyle);saveFooter.Children.Add(presetEditor);saveFooter.Children.Add(save);
         DockPanel.SetDock(saveFooter,Dock.Bottom);props.Children.Add(saveFooter);
         props.Children.Add(scroll);
         var rightPane=StudioCard(props,14);rightPane.Name="WidgetInspectorProperties";main.Children.Add(rightPane);

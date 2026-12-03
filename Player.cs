@@ -191,7 +191,13 @@ public partial class Desk {
             if(!IsDesignSelfTest)SyncDesktop();
             if(IsUtilityWidget(kind)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
             Save();var saved=w.Tag as Action;if(saved!=null)saved();
-        }));StudioInspector(w,id,preview,highlight,chooseColor,fontSection,visibility);
+        }));StudioInspector(w,id,preview,highlight,chooseColor,fontSection,visibility,()=>{
+            redraw();
+            if(kind=="calendar"){
+                draft.CopyCalendarGrid=grid.IsChecked==true;draft.CopyCalendarMonday=monday.IsChecked==true;draft.CopyCalendarWeekends=weekends.IsChecked==true;
+            }
+            return draft;
+        });
         if(kind=="markets"){
             redrawMarketInspector=redraw;
             w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};
