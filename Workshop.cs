@@ -51,7 +51,7 @@ public partial class Desk {
     }
 
     void RestoreExtras(){foreach(var id in p.Titles.Keys.Where(k=>k.StartsWith("note-")||k.StartsWith("block-")||k.StartsWith("media-")).ToArray()){CreateTile(id,p.Layout[id]);Card(id,DisplayName(id),IsNote(id)?"✎":"⊞");}}
-    string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();Save();Filter();return id;}
+    string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true,Theme=note?(p.Titles.Keys.Count(IsNote)%2==0?Lemon:Rose):null};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();Save();Filter();return id;}
     void NewNote(){string id=CreateExtra(true,L("Заметка ","Note ")+(1+p.Titles.Keys.Count(IsNote)));tiles[id].Activate();}
     [DllImport("user32")]static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint vk);
     IntPtr HotMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){if(msg==0x312 && wp.ToInt32()==71){NewNote();handled=true;}return IntPtr.Zero;}
@@ -126,8 +126,79 @@ public partial class Desk {
         MonthPanel.Children.Add(CalendarMonth(look,today,monthOffset,p.Monday,p.Weekends,delta=>{monthOffset=Math.Max(-1200,Math.Min(1200,monthOffset+delta));RenderMonth();}));
     }
     static bool IsCalendarWeekend(DateTime day){return day.DayOfWeek==DayOfWeek.Saturday||day.DayOfWeek==DayOfWeek.Sunday;}
-    static string CalendarDateRole(DateTime date,DateTime month,DateTime today){
+    static string CalendarHolidayKey(DateTime day){return day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);}
+    static DateTime[] CalendarHolidayDates(WidgetLook look){
+        if(look==null||look.CalendarHolidays==null)return new DateTime[0];
+        var dates=new SortedSet<DateTime>();DateTime parsed;
+        foreach(string value in look.CalendarHolidays)
+            if(DateTime.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out parsed)
+                &&parsed.Year>=1900&&parsed.Year<=2100)dates.Add(parsed);
+        return dates.ToArray();
+    }
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Placement,CalendarPreviewFocus> calendarPreviewMonths=
+        new System.Runtime.CompilerServices.ConditionalWeakTable<Placement,CalendarPreviewFocus>();
+    sealed class CalendarPreviewFocus {public DateTime Date;}
+    int CalendarPreviewMonthOffset(Placement draft,DateTime today,int fallback){
+        CalendarPreviewFocus focus;
+        return calendarPreviewMonths.TryGetValue(draft,out focus)?(focus.Date.Year-today.Year)*12+focus.Date.Month-today.Month:fallback;
+    }
+    void AddCalendarHolidayOptions(StackPanel host,Placement draft,Action redraw){
+        if(draft.Look==null)draft.Look=new WidgetLook();
+        var box=new StackPanel{Name="CalendarHolidayOptions",Margin=new Thickness(0,10,0,5)};
+        host.Children.Add(box);
+        box.Children.Add(StudioTitle(L("Праздничные даты","Holiday dates"),15));
+        var hint=Label(L("Добавьте свои даты. Цвет праздников можно изменить отдельно от выходных.",
+            "Add your own dates. Holiday color is separate from weekends."),12,StudioMuted);
+        hint.TextWrapping=TextWrapping.Wrap;box.Children.Add(hint);
+        var row=new DockPanel{Margin=new Thickness(0,6,0,5)};box.Children.Add(row);
+        var pick=new DatePicker{Name="CalendarHolidayDatePicker",SelectedDate=DateTime.Today,DisplayDateStart=new DateTime(1900,1,1),
+            DisplayDateEnd=new DateTime(2100,12,31),Language=System.Windows.Markup.XmlLanguage.GetLanguage(widgetRussian.IetfLanguageTag),ToolTip=L("Выберите дату праздника","Choose a holiday date")};
+        System.Windows.Automation.AutomationProperties.SetName(pick,L("Дата праздника","Holiday date"));
+        var alert=Label("",12,StudioMuted);alert.TextWrapping=TextWrapping.Wrap;
+        var list=new ListBox{Name="CalendarHolidayList",MaxHeight=112,Margin=new Thickness(0,0,0,5)};
+        System.Windows.Automation.AutomationProperties.SetName(list,L("Добавленные праздники","Added holidays"));
+        var empty=Label(L("Праздничных дат пока нет.","No holiday dates yet."),12,StudioMuted);
+        Action refresh=()=>{
+            var dates=CalendarHolidayDates(draft.Look);
+            list.ItemsSource=dates.Select(x=>new CalendarHolidayChoice{Date=x,Text=x.ToString("d MMMM yyyy",widgetRussian)}).ToArray();
+            list.Visibility=ShowIf(dates.Length>0);empty.Visibility=ShowIf(dates.Length==0);
+        };
+        Action<DateTime> focus=date=>{
+            calendarPreviewMonths.Remove(draft);calendarPreviewMonths.Add(draft,new CalendarPreviewFocus{Date=date});redraw();
+        };
+        var add=StudioButton(L("Добавить","Add"),()=>{
+            if(!pick.SelectedDate.HasValue){alert.Text=L("Выберите дату.","Choose a date.");return;}
+            var date=pick.SelectedDate.Value.Date;var dates=CalendarHolidayDates(draft.Look);
+            if(!dates.Contains(date)){
+                draft.Look.CalendarHolidays=dates.Concat(new[]{date}).OrderBy(x=>x).Select(CalendarHolidayKey).ToList();
+                refresh();
+            }
+            alert.Text="";list.SelectedItem=list.Items.Cast<CalendarHolidayChoice>().FirstOrDefault(x=>x.Date==date);
+            focus(date);
+        });add.Name="CalendarHolidayAdd";DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);row.Children.Add(pick);
+        pick.DateValidationError+=(s,e)=>{e.ThrowException=false;alert.Text=L("Введите корректную дату или выберите её в календаре.",
+            "Enter a valid date or choose it in the calendar.");};
+        box.Children.Add(alert);box.Children.Add(empty);box.Children.Add(list);
+        var actions=new WrapPanel();box.Children.Add(actions);
+        var remove=StudioButton(L("Удалить дату","Remove date"),()=>{
+            var selected=list.SelectedItem as CalendarHolidayChoice;if(selected==null)return;
+            draft.Look.CalendarHolidays=CalendarHolidayDates(draft.Look).Where(x=>x!=selected.Date).Select(CalendarHolidayKey).ToList();
+            refresh();redraw();
+        });remove.Name="CalendarHolidayRemove";
+        var view=StudioButton(L("Найти дату в примере","Show date in preview"),()=>{var selected=list.SelectedItem as CalendarHolidayChoice;if(selected!=null)focus(selected.Date);});
+        view.Name="CalendarHolidayFind";actions.Children.Add(view);actions.Children.Add(remove);
+        var today=StudioButton(L("Текущий месяц","Current month"),()=>{calendarPreviewMonths.Remove(draft);redraw();});
+        today.Name="CalendarHolidayCurrentMonth";actions.Children.Add(today);
+        Action update=()=>view.IsEnabled=remove.IsEnabled=list.SelectedItem is CalendarHolidayChoice;
+        list.SelectionChanged+=(s,e)=>update();refresh();update();
+    }
+    sealed class CalendarHolidayChoice {
+        public DateTime Date;public string Text;
+        public override string ToString(){return Text;}
+    }
+    static string CalendarDateRole(DateTime date,DateTime month,DateTime today,bool isHoliday){
         if(date.Month!=month.Month||date.Year!=month.Year)return "calendar-neighbor";
+        if(isHoliday)return "calendar-holiday";
         if(date.Date==today.Date)return "calendar-today";
         return IsCalendarWeekend(date)?"calendar-weekend":"calendar-weekday";
     }
@@ -140,6 +211,10 @@ public partial class Desk {
         string explicitColor=WidgetColor(look,"unified-ink")??WidgetColor(look,role);
         if(explicitColor==null&&role=="calendar-today")
             explicitColor=WidgetColor(look,isWeekend?"calendar-weekend":"calendar-weekday");
+        if(explicitColor==null&&role=="calendar-holiday"){
+            bool light=WidgetTheme(look)=="Paper"||WidgetTheme(look)=="Sorbet";
+            return ColorBrush(light?"#765527":"#FFD17A");
+        }
         if(explicitColor==null)explicitColor=WidgetColor(look,"days");
         if(explicitColor!=null)return ColorBrush(explicitColor);
         return isWeekend&&highlightWeekends?CalendarWeekendThemeInk(look):WidgetBrush(look,"text",ThemeWidgetInk(look));
@@ -165,15 +240,20 @@ public partial class Desk {
             var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(navigate==null?MarkDraftRole(caption,"month-nav accent"):caption);
         }
         var grid=new UniformGrid{Columns=7};host.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(monday?6:0))%7));
+        var holidays=new HashSet<DateTime>(CalendarHolidayDates(look.Look));
         for(int i=0;i<49;i++){
             bool heading=i<7;if(heading&&!WidgetPart(look,"weekdays"))continue;
             var d=start.AddDays(heading?i:i-7);bool isWeekend=IsCalendarWeekend(d);
-            string role=heading?"weekdays":CalendarDateRole(d,month,today);
+            string role=heading?"weekdays":CalendarDateRole(d,month,today,holidays.Contains(d.Date));
             var tint=heading?WidgetBrush(look,"weekdays",isWeekend&&weekends?CalendarWeekendThemeInk(look):accent):
                 CalendarDateInk(look,role,isWeekend,weekends);
             var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,tint);t.TextAlignment=TextAlignment.Center;
             if(role=="calendar-neighbor"&&(WidgetColor(look,role)==null||WidgetColor(look,"unified-ink")!=null))t.Opacity=.56;
             var cell=new Border{Margin=new Thickness(1,0,1,1),CornerRadius=new CornerRadius(5),Child=t};
+            if(role=="calendar-holiday"){
+                cell.ToolTip=L("Праздник","Holiday")+" · "+d.ToString("D",widgetRussian);
+                System.Windows.Automation.AutomationProperties.SetName(cell,(string)cell.ToolTip);
+            }
             if(!heading&&d.Date==today.Date){var shade=((SolidColorBrush)accent).Color;cell.Background=new SolidColorBrush(Color.FromArgb(52,shade.R,shade.G,shade.B));t.FontWeight=FontWeights.Bold;}
             grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")):cell);
         }

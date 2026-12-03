@@ -61,14 +61,14 @@ public partial class Desk {
     }
     string WidgetTheme(Placement pos){return String.IsNullOrEmpty(pos.Theme)?p.Theme:pos.Theme;}
     Brush ThemeWidgetInk(Placement pos){
-        if(pos.Material=="Под обои"||pos.Material=="Стекло")return Brushes.White;
+        if(pos.Material=="Под обои"||pos.Material=="Стекло"||(pos.Material=="Сплошной цвет"&&pos.FollowsLibrarySurface))return Brushes.White;
         string theme=WidgetTheme(pos);
         if(IsSticky(theme))return ColorBrush("#322F33");
         return ColorBrush(theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
     }
     Brush ThemeWidgetAccent(Placement pos){
         string id=WidgetTheme(pos);var def=ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
-        if(pos.Material=="Под обои"||pos.Material=="Стекло")def=ColorBrush("#D7E9FF");
+        if(pos.Material=="Под обои"||pos.Material=="Стекло"||(pos.Material=="Сплошной цвет"&&pos.FollowsLibrarySurface))def=ColorBrush("#D7E9FF");
         return WidgetBrush(pos,"accent",String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):def);
     }
 }

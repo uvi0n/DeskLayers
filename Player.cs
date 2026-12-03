@@ -57,9 +57,23 @@ public partial class Desk {
         ThemeCards(box,theme);
         box.Children.Add(Label(L("Фон","Background"),14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
-        Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=Equals(chip.Tag,materials.SelectedItem)?StudioSelected:StudioPanel;};
-        foreach(string value in MaterialValues){string mode=value;var chip=StudioButton(MaterialCaption(value),()=>materials.SelectedItem=mode);chip.Tag=mode;modeRow.Children.Add(chip);}
-        materials.SelectionChanged+=(s,e)=>recolor();recolor();
+        bool settingInheritedMaterial=false;
+        Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=(draft.FollowsLibrarySurface?Equals(chip.Tag,"library"):Equals(chip.Tag,materials.SelectedItem))?StudioSelected:StudioPanel;};
+        if(HasLibrarySurfaceStyle(p)&&!IsNote(id)){
+            var follow=StudioButton(L("Как в библиотеке","Use shared style"),()=>{
+                settingInheritedMaterial=true;draft.FollowsLibrarySurface=true;
+                try{materials.SelectedItem=DefaultSurfaceFor(p,id)??"Тема";}
+                finally{settingInheritedMaterial=false;}
+                recolor();if(redraw!=null)redraw();
+            });
+            follow.Name="WidgetFollowLibraryStyle";follow.Tag="library";modeRow.Children.Add(follow);
+        }
+        foreach(string value in MaterialValues){
+            string mode=value;var chip=StudioButton(MaterialCaption(value),()=>{
+                draft.FollowsLibrarySurface=false;materials.SelectedItem=mode;recolor();if(redraw!=null)redraw();
+            });chip.Tag=mode;modeRow.Children.Add(chip);
+        }
+        materials.SelectionChanged+=(s,e)=>{if(!settingInheritedMaterial)draft.FollowsLibrarySurface=false;recolor();};recolor();
         var paintPanel=new StackPanel();
         var primaryColor=new TextBox{Text=WidgetColor(draft,"background")??"",ToolTip=L("#RRGGBB; пусто — графитовый","#RRGGBB; blank uses graphite"),Margin=new Thickness(0,0,0,7)};
         paintPanel.Children.Add(primaryColor);
@@ -67,7 +81,7 @@ public partial class Desk {
         box.Children.Add(colorPicker);
         var palate=new StackPanel();paintPanel.Children.Add(palate);colorPicker.Expanded+=(s,e)=>{if(palate.Children.Count==0)StudioColorPicker(palate,primaryColor);};
         primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");if(redraw!=null)redraw();return;}
-            value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;
+            value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;draft.FollowsLibrarySurface=false;recolor();
             if(!Equals(materials.SelectedItem,"Сплошной цвет"))materials.SelectedItem="Сплошной цвет";else if(redraw!=null)redraw();
         };
         var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);
@@ -86,6 +100,7 @@ public partial class Desk {
         var calendarOptions=id=="calendar"?elements:new StackPanel();
         if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
+        if(id=="calendar")AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});
         if(id=="markets")AddMarketOptions(elements,draft,()=>redraw());
         if(id=="pulse")AddPulseOptions(elements,draft,()=>redraw());
         if(id=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
@@ -149,7 +164,7 @@ public partial class Desk {
                 var activeTasks=(pos.Tasks??new TodayTasksOptions()).Copy();
                 pos.Tasks=(draft.Tasks??new TodayTasksOptions()).Copy();pos.Tasks.Items=activeTasks.Items;
             }
-            pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
+            pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.FollowsLibrarySurface=draft.FollowsLibrarySurface;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
             if(IsUtilityWidget(id)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}

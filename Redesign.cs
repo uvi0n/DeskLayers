@@ -94,6 +94,9 @@ public partial class Desk {
         var quick=StudioButton(L("Быстрый старт","Quick Start"),()=>ShowWelcome(false));quick.Name="StudioQuickStart";
         quick.ToolTip=L("Открыть короткий гид по Slot","Open the Slot quick guide");quick.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(quick,Dock.Right);header.Children.Add(quick);
+        var sharedStyle=StudioButton(L("Общий стиль виджетов","Shared widget style"),ShowLibraryWidgetStyles);
+        sharedStyle.Name="OpenLibraryWidgetStyle";sharedStyle.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(sharedStyle,Dock.Right);header.Children.Add(sharedStyle);
         section=StudioTitle(SectionName("Библиотека"),31);header.Children.Add(section);
         var tagline=Label(L("Виджеты для рабочего стола","Desktop widgets"),14,StudioMuted);tagline.Margin=new Thickness(0,3,0,15);DockPanel.SetDock(tagline,Dock.Top);view.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);

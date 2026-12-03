@@ -108,6 +108,7 @@ public partial class Desk {
     }
     TextBlock Metric(StackPanel stack,double size){var t=Label("",size,white);stack.Children.Add(t);return t;}
     void CreateTile(string id,Placement pos) {
+        AdoptLibrarySurface(p,id,pos);
         var w=new Window {Title=DisplayName(id),Language=Language,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
         var starting=StudioStartingSize(id);
         var knownSize=new Size(pos.Width>0?pos.Width:starting.Width,pos.Height>0?pos.Height:starting.Height);
