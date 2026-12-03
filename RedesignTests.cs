@@ -612,7 +612,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.1","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.2","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
