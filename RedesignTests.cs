@@ -624,7 +624,7 @@ public partial class Desk {
             var motion=StudioTestChildren(settings).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
             motion.IsChecked=false;StudioTestClick(settings,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.stage.Children.Count==2,"Settings saves without closing");
             StudioTestClick(settings,"Дополнительно");
-            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную")),"GitHub and manual download buttons");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>b.Name=="DownloadSlotUpdate"&&!b.IsEnabled),"GitHub links plus safe in-app manual update control");
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");
