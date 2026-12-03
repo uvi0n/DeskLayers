@@ -37,7 +37,7 @@ jobs:
           $env:SLOT_AUDIO_DLL = (Resolve-Path 'native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll').Path
           ./build.ps1
           $version = [Reflection.AssemblyName]::GetAssemblyName($env:DESKLAYERS_BUILD_OUTPUT).Version
-          if ($version -ne [version]'1.2.2.0') { throw "Unexpected build version: $version" }
+          if ($version -ne [version]'1.2.3.0') { throw "Unexpected build version: $version" }
       - name: Verify the updater leaves an old Slot intact on a bad checksum
         shell: pwsh
         run: |
@@ -45,9 +45,9 @@ jobs:
           $oldDir = Join-Path $env:RUNNER_TEMP 'slot-updater-fixture'
           New-Item -ItemType Directory $oldDir -Force | Out-Null
           $legacy = Join-Path $oldDir 'Slot.exe'
-          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.1/Slot.exe -o $legacy
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.2/Slot.exe -o $legacy
           if ($LASTEXITCODE) { throw 'Unable to retrieve previous release fixture' }
-          $original = 'f418b9ed5bb2186538b0a835dae6ec450f4b1a0a2cbc492a98af76c14830a855'
+          $original = '5a19f6f9f47a9d2cc6e6c3e66bbf8d4475fa0accbec670a5bec6f1716dc2fd6d'
           if ((Get-FileHash $legacy).Hash -ne $original) { throw 'Previous release SHA mismatch' }
           $negative = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $legacy + '"'),'exit',('0' * 64)) -WindowStyle Hidden -PassThru
           if (!$negative.WaitForExit(30000) -or $negative.ExitCode -ne 0) { throw 'Updater failed to exit after invalid checksum' }
@@ -57,7 +57,7 @@ jobs:
           if (!$positive.WaitForExit(30000) -or $positive.ExitCode -ne 0) { throw 'Updater helper did not exit cleanly' }
           if ((Get-FileHash $legacy).Hash -ne (Get-FileHash $bin).Hash) { throw 'Old Slot was not replaced by the verified update' }
           if (@(Get-Process Slot -ErrorAction SilentlyContinue | Where-Object Path -EQ $legacy).Count -ne 0) { throw 'Exit installation unexpectedly reopened Slot' }
-          'PASS installed over 1.2.1 without reopening' | Add-Content checks/update-smoke.txt
+          'PASS installed over 1.2.2 without reopening' | Add-Content checks/update-smoke.txt
           Get-Content checks/update-smoke.txt
       - name: Verify the silent automatic handoff
         shell: pwsh
@@ -66,8 +66,8 @@ jobs:
           $auto = Join-Path $env:RUNNER_TEMP 'slot-auto-handoff'
           New-Item -ItemType Directory $auto -Force | Out-Null
           $previous = Join-Path $auto 'Slot.exe'
-          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.1/Slot.exe -o $previous
-          if ($LASTEXITCODE -or (Get-FileHash $previous).Hash -ne 'f418b9ed5bb2186538b0a835dae6ec450f4b1a0a2cbc492a98af76c14830a855') { throw 'Official 1.2.1 fixture mismatch' }
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.2/Slot.exe -o $previous
+          if ($LASTEXITCODE -or (Get-FileHash $previous).Hash -ne '5a19f6f9f47a9d2cc6e6c3e66bbf8d4475fa0accbec670a5bec6f1716dc2fd6d') { throw 'Official 1.2.2 fixture mismatch' }
           $runner = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $previous + '"'),'auto',(Get-FileHash $bin).Hash) -WindowStyle Hidden -PassThru
           if (!$runner.WaitForExit(30000) -or $runner.ExitCode -ne 0) { throw 'Automatic installer did not exit' }
           if ((Get-FileHash $previous).Hash -ne (Get-FileHash $bin).Hash) { throw 'Automatic mode did not swap the verified executable' }

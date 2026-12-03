@@ -14,6 +14,36 @@ public partial class Desk {
         yield return root;
         foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())foreach(var node in StudioTestChildren(child))yield return node;
     }
+    static void CheckDesktopMapScaledVisual(){
+        Func<FrameworkElement,int,int,Rect> findMarker=(element,width,height)=>{
+            var target=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+            target.Render(element);
+            var pixels=new byte[width*height*4];target.CopyPixels(pixels,width*4,0);
+            int left=width,top=height,right=-1,bottom=-1;
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int i=(y*width+x)*4;
+                if(pixels[i+2]<220||pixels[i+1]>20||pixels[i]>20||pixels[i+3]<240)continue;
+                left=Math.Min(left,x);top=Math.Min(top,y);right=Math.Max(right,x);bottom=Math.Max(bottom,y);
+            }
+            return right<left?Rect.Empty:new Rect(left,top,right-left+1,bottom-top+1);
+        };
+        foreach(double scale in new[]{.8,1.3}){
+            var face=new Canvas{Width=100,Height=60};
+            var marker=new Border{Width=21,Height=12,Background=Brushes.Red};
+            Canvas.SetLeft(marker,61);Canvas.SetTop(marker,25);face.Children.Add(marker);
+            var clock=new Border{Child=face,LayoutTransform=new ScaleTransform(scale,scale)};
+            var desktop=new Grid();desktop.Children.Add(clock);
+            int width=(int)Math.Round(100*scale),height=(int)Math.Round(60*scale);var fixture=new Size(width,height);
+            desktop.Measure(fixture);desktop.Arrange(new Rect(new Point(),fixture));desktop.UpdateLayout();
+            var viewbox=DesktopMapSourceViewbox(clock,fixture);
+            var preview=new Border{Background=new VisualBrush(clock){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=viewbox,Stretch=Stretch.Fill}};
+            preview.Measure(fixture);preview.Arrange(new Rect(new Point(),fixture));preview.UpdateLayout();
+            var expected=findMarker(desktop,width,height);var shown=findMarker(preview,width,height);
+            CheckStudio(!expected.IsEmpty&&!shown.IsEmpty&&Math.Abs(expected.X-shown.X)<=1&&Math.Abs(expected.Y-shown.Y)<=1&&
+                Math.Abs(expected.Width-shown.Width)<=1&&Math.Abs(expected.Height-shown.Height)<=1,
+                "Desktop map matches scaled widget pixels at "+scale+": desktop="+expected+" map="+shown);
+        }
+    }
     static void CheckStudio(bool condition,string label){if(!condition)throw new InvalidOperationException(label);}
     static void StudioTestClick(DependencyObject root,string label){
         var b=StudioTestChildren(root).OfType<Button>().FirstOrDefault(candidate=>Equals(candidate.Content,label));
@@ -565,7 +595,7 @@ public partial class Desk {
             d.layoutDraft.Clear();
             log.Add("PASS layout staging, discard, apply, lock and negative monitor coordinates");
             log.Add("PASS named presets, duplicate name guard and safe restore");
-            d.CheckDesktopGrid();
+            d.CheckDesktopGrid();CheckDesktopMapScaledVisual();log.Add("PASS clock pixels match desktop at custom scales below and above 100%");
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
             d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckIndependentThemeAndMaterial();
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
@@ -612,7 +642,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.2","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.3","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

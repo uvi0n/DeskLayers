@@ -339,6 +339,13 @@ public partial class Desk {
     }
     static readonly Lazy<ControlTemplate> DesktopMapButton=new Lazy<ControlTemplate>(()=>(ControlTemplate)System.Windows.Markup.XamlReader.Parse(
         "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Grid Background='Transparent' ClipToBounds='True'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Stretch'/><Border Name='edge' IsHitTestVisible='False' BorderThickness='1.5' BorderBrush='{TemplateBinding BorderBrush}' Opacity='0'/></Grid><ControlTemplate.Triggers><Trigger Property='Selector.IsSelected' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='Opacity' Value='0.8'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger></ControlTemplate.Triggers></ControlTemplate>"));
+    static Rect DesktopMapSourceViewbox(FrameworkElement source,Size fallback){
+        var rendered=source.RenderSize;
+        if(rendered.Width<=0||rendered.Height<=0)return new Rect(new Point(),fallback);
+        // VisualBrush renders the source's layout transform, but RenderSize is in local coordinates.
+        // Match the transformed frame so a custom widget scale isn't applied a second time on the map.
+        return source.LayoutTransform.TransformBounds(new Rect(new Point(),rendered));
+    }
     void PaintDesktopMapWidget(Button button,string id,Canvas map,Rect area){
         var size=LayoutTileSize(id);var tile=tiles[id];var source=(Border)tile.Content;
         if(!tile.IsVisible&&(source.RenderSize.Width<=0||source.RenderSize.Height<=0)){
@@ -347,7 +354,7 @@ public partial class Desk {
         }
         var preview=(Border)button.Content;var live=preview.Background as VisualBrush;
         if(live==null){live=new VisualBrush(source){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Stretch=Stretch.Fill};preview.Background=live;}
-        var viewport=new Rect(new Point(),source.RenderSize.Width>0&&source.RenderSize.Height>0?source.RenderSize:size);
+        var viewport=DesktopMapSourceViewbox(source,size);
         if(live.Viewbox!=viewport)live.Viewbox=viewport;
         var bounds=DesktopMapWidgetBounds(area,new Size(map.Width,map.Height),LayoutTilePoint(id),size);
         button.Width=bounds.Width;button.Height=bounds.Height;
