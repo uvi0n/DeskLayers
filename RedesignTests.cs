@@ -686,6 +686,9 @@ public partial class Desk {
             explicitStyle.Theme=null;d.ApplyTheme();
             log.Add("PASS settings version, all seven app themes and inherited/independent widget appearance");
             var expanded=StudioTestChildren(settings).OfType<Expander>().Single(x=>Equals(x.Header,"Свой цвет"));expanded.IsExpanded=true;measure();
+            expanded.ApplyTemplate();
+            var expanderHeader=(ToggleButton)expanded.Template.FindName("StudioExpanderHeader",expanded);
+            CheckStudio(expanderHeader!=null&&expanderHeader.IsChecked==true,"Settings expanders use the themed keyboard-accessible header");
             var colorSample=StudioTestChildren(settings).OfType<Button>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="Увеличить образец цвета");
             CheckStudio(colorSample.MinHeight==70,"Default color sample size");colorSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CheckStudio(colorSample.MinHeight==108,"Color sample expands");capture("10-colors");

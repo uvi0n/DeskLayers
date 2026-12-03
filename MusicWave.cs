@@ -793,7 +793,8 @@ public partial class Desk {
         var reverse=Option(details,L("Отразить по горизонтали","Mirror horizontally"),look.WaveReverse);
         reverse.Checked+=(sender,args)=>{look.WaveReverse=true;redraw();};
         reverse.Unchecked+=(sender,args)=>{look.WaveReverse=false;redraw();};
-        var reset=new Button{Name="MusicWaveReset",Content=L("Сбросить настройки волн","Reset wave settings"),HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,8,0,0)};
+        var reset=StudioButton(L("Сбросить настройки волн","Reset wave settings"),()=>{});
+        reset.Name="MusicWaveReset";reset.HorizontalAlignment=HorizontalAlignment.Left;reset.Margin=new Thickness(0,8,0,0);
         reset.Click+=(sender,args)=>{
             var defaults=new WidgetLook();
             look.WaveStyle=defaults.WaveStyle;look.WaveSlot=defaults.WaveSlot;look.WavePalette=defaults.WavePalette;look.WaveReverse=defaults.WaveReverse;look.WaveAudioReactive=defaults.WaveAudioReactive;
