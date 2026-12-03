@@ -394,6 +394,10 @@ public partial class Desk {
             var drawer=d.stage.Children[1];
             var pinned=StudioTestChildren(drawer).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
             CheckStudio(!StudioTestChildren(drawer).OfType<ScrollViewer>().Any(scroll=>StudioTestChildren(scroll).Contains(pinned)),"Widget preview is outside settings scroll");
+            var saveFooter=StudioTestChildren(drawer).OfType<StackPanel>().Single(x=>x.Name=="WidgetInspectorSaveFooter");
+            var editorSave=saveFooter.Children.OfType<Button>().Single(x=>x.Name=="WidgetInspectorSave");
+            CheckStudio(DockPanel.GetDock(saveFooter)==Dock.Bottom&&!StudioTestChildren(drawer).OfType<ScrollViewer>()
+                .Any(v=>StudioTestChildren(v).Contains(editorSave)),"Widget editor save is pinned below the settings, outside the settings scroll");
             var options=StudioTestChildren(drawer).OfType<ComboBox>().First(box=>Object.ReferenceEquals(box.ItemsSource,MaterialValues));
             options.SelectedItem="Стекло";measure();capture("02-widget");
             StudioTestClick(drawer,"Добавить на рабочий стол");
@@ -562,6 +566,7 @@ public partial class Desk {
             log.Add("PASS named presets, duplicate name guard and safe restore");
             d.CheckDesktopGrid();
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
+            d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckIndependentThemeAndMaterial();
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
@@ -638,7 +643,7 @@ public partial class Desk {
             d.OpenWallpaper12Tab(2);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
             capture("24-live-wallpapers");
-            d.CheckSlotPersonalWallpapers(fakeNotes);d.OpenWallpaper12Tab(3);measure();
+            d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckSlotPersonalWallpapers(fakeNotes);d.OpenWallpaper12Tab(3);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotPersonalWallpaperLibrary"),
                 "Personal wallpaper library opens from the wallpaper navigation without touching real user files");
             capture("27-personal-wallpapers");

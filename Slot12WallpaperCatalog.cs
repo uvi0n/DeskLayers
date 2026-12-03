@@ -572,6 +572,8 @@ public partial class Desk {
         head.Children.Add(GuideText(L("Готовые обои Slot в 4K работают без сети. Онлайн-подборки и поиск показывают работы с проверяемыми источником и лицензией.","Slot's 4K collection works offline. Online collections and search show images with verifiable sources and licensing."),12,StudioMuted));
         var collections=new WrapPanel{Margin=new Thickness(0,7,0,2)};head.Children.Add(collections);
         var filters=new WrapPanel{Margin=new Thickness(0,7,0,4)};head.Children.Add(filters);
+        var targetMonitor=StaticWallpaperMonitorPicker("SlotOnlineWallpaperMonitor");
+        filters.Children.Add(targetMonitor);
         var input=new TextBox{Name="WallpaperCatalogSearch",MinWidth=185,MaxLength=150,MinHeight=32,Margin=new Thickness(0,0,6,0),
             ToolTip=L("Например: горы, ночной город","For example: mountains, city at night")};filters.Children.Add(input);
         Func<string[],ComboBox> select=values=>{var box=new ComboBox{ItemsSource=values,SelectedIndex=0,MinHeight=32,Margin=new Thickness(0,0,5,0)};filters.Children.Add(box);return box;};
@@ -644,6 +646,7 @@ public partial class Desk {
         var more=StudioButton(L("Ещё обои","More wallpapers"),()=>{var task=run(true);GC.KeepAlive(task);});more.IsEnabled=false;filters.Children.Add(more);
         Func<SlotWallItem,Task> apply=async item=>{
             if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||applying)return;
+            string monitorId=SelectedStaticWallpaperMonitor(targetMonitor);
             applying=true;status.Text=L("Проверяю оригинал…","Checking the original…");
             using(var token=new CancellationTokenSource(TimeSpan.FromSeconds(40))){
                 try{
@@ -659,7 +662,7 @@ public partial class Desk {
                         image=DecodeSlotWall(raw,7680,fresh.Width,fresh.Height);
                     }
                     if(image==null||fullscreenPaused)throw new IOException("Wallpaper cannot be applied now.");
-                    var result=await DesktopWallpaperInstall.ApplyBitmapAsync(image);
+                    var result=await DesktopWallpaperInstall.ApplyBitmapAsync(image,monitorId);
                     status.Text=WallpaperInstallMessage(result,false);
                 }catch(Exception e){
                     if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;

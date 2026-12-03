@@ -88,19 +88,114 @@ public partial class Desk {
         if(edge.Guide.HasValue)return edge.Offset;
         return DesktopPositionInRange(originPosition+edge.Offset,originPosition+min,originPosition+max,virtualOrigin,step,snapGrid)-originPosition;
     }
-    static Rect[] DesktopMonitorRects(Rect area){
+    struct DesktopDisplay {
+        public readonly Rect Bounds,Work;
+        public DesktopDisplay(Rect bounds,Rect work){Bounds=bounds;Work=work;}
+    }
+    static DesktopDisplay[] GetDesktopDisplays(Rect area){
         try{
-            var screens=System.Windows.Forms.Screen.AllScreens.Select(screen=>screen.Bounds).ToArray();
+            var screens=System.Windows.Forms.Screen.AllScreens.Select(s=>new{Bounds=s.Bounds,Work=s.WorkingArea}).ToArray();
             if(screens.Length>0){
-                int left=screens.Min(x=>x.Left),top=screens.Min(x=>x.Top);
-                int right=screens.Max(x=>x.Right),bottom=screens.Max(x=>x.Bottom);
+                int left=screens.Min(x=>x.Bounds.Left),top=screens.Min(x=>x.Bounds.Top);
+                int right=screens.Max(x=>x.Bounds.Right),bottom=screens.Max(x=>x.Bounds.Bottom);
                 if(right>left&&bottom>top){
                     double x=area.Width/(right-left),y=area.Height/(bottom-top);
-                    return screens.Select(screen=>new Rect(area.Left+(screen.Left-left)*x,area.Top+(screen.Top-top)*y,screen.Width*x,screen.Height*y)).ToArray();
+                    Func<System.Drawing.Rectangle,Rect> convert=r=>new Rect(area.Left+(r.Left-left)*x,area.Top+(r.Top-top)*y,r.Width*x,r.Height*y);
+                    return screens.Select(screen=>{
+                        var bounds=convert(screen.Bounds);var work=Rect.Intersect(bounds,convert(screen.Work));
+                        return new DesktopDisplay(bounds,work.IsEmpty||work.Width<1||work.Height<1?bounds:work);
+                    }).ToArray();
                 }
             }
         }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
-        return new[]{area};
+        return new[]{new DesktopDisplay(area,area)};
+    }
+    static Rect[] DesktopMonitorRects(Rect area){return GetDesktopDisplays(area).Select(d=>d.Bounds).ToArray();}
+    static bool FiniteDesktopPoint(Point at){return !Double.IsNaN(at.X)&&!Double.IsInfinity(at.X)&&!Double.IsNaN(at.Y)&&!Double.IsInfinity(at.Y);}
+    static bool DesktopHomeVisible(Point home,Size size,DesktopDisplay[] displays){
+        if(!FiniteDesktopPoint(home))return false;
+        var box=new Rect(home,size);
+        return displays.Any(d=>{
+            var seen=Rect.Intersect(box,d.Bounds);
+            return !seen.IsEmpty&&seen.Width+.01>=Math.Min(36,Math.Min(size.Width,d.Bounds.Width))
+                &&seen.Height+.01>=Math.Min(36,Math.Min(size.Height,d.Bounds.Height));
+        });
+    }
+    static double DesktopDistance(Point a,Point b){double x=a.X-b.X,y=a.Y-b.Y;return x*x+y*y;}
+    static Point ProjectIntoWork(Point point,Size size,Rect area){
+        return new Point(Bound(point.X,area.Left,Math.Max(area.Left,area.Right-size.Width)),
+            Bound(point.Y,area.Top,Math.Max(area.Top,area.Bottom-size.Height)));
+    }
+    static Point TemporaryDesktopWidgetPosition(Point home,Size size,DesktopDisplay[] displays,IEnumerable<Rect> occupied){
+        if(DesktopHomeVisible(home,size,displays))return home;
+        if(!FiniteDesktopPoint(home))home=displays[0].Work.TopLeft;
+        var center=home+new Vector(size.Width*.5,size.Height*.5);
+        var work=displays.OrderBy(d=>DesktopDistance(center,ProjectIntoWork(center,new Size(0,0),d.Bounds))).First().Work;
+        var initial=ProjectIntoWork(home,size,work);
+        var occupiedHere=occupied.Where(x=>x.IntersectsWith(work)).ToArray();
+        // Keep surviving widgets in place. Find a nearby free slot if several cards land on the same display edge.
+        var xs=new List<double>{initial.X,work.Left,work.Right-size.Width};
+        var ys=new List<double>{initial.Y,work.Top,work.Bottom-size.Height};
+        foreach(var box in occupiedHere){
+            xs.Add(box.Left-size.Width-10);xs.Add(box.Right+10);
+            ys.Add(box.Top-size.Height-10);ys.Add(box.Bottom+10);
+        }
+        var best=initial;double overlap=Double.PositiveInfinity,distance=Double.PositiveInfinity;
+        foreach(double x in xs.Distinct())foreach(double y in ys.Distinct()){
+            var at=ProjectIntoWork(new Point(x,y),size,work);
+            var proposed=new Rect(at,size);
+            double covered=0;
+            foreach(var box in occupiedHere){
+                var cross=Rect.Intersect(proposed,box);if(!cross.IsEmpty)covered+=cross.Width*cross.Height;
+                if(covered>overlap)break;
+            }
+            double distanceHere=DesktopDistance(at,initial);
+            if(covered<overlap||(covered==overlap&&distanceHere<distance)){
+                best=at;overlap=covered;distance=distanceHere;
+            }
+        }
+        return best;
+    }
+    Point LiveDisplayWidgetPosition(Size size,Point home){
+        return TemporaryDesktopWidgetPosition(home,size,GetDesktopDisplays(RealLayoutBounds()),new Rect[0]);
+    }
+    DispatcherTimer displayLayoutTimer;
+    void StartDisplayLayoutWatch(){
+        if(IsDesignSelfTest||displayLayoutTimer!=null)return;
+        displayLayoutTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(300)};
+        displayLayoutTimer.Tick+=(s,e)=>{if(Mouse.Captured!=null)return;displayLayoutTimer.Stop();RefreshDisplayWidgetPositions(true);};
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged+=QueueDisplayLayoutRefresh;
+        Closed+=(s,e)=>StopDisplayLayoutWatch();
+        RefreshDisplayWidgetPositions(false);
+    }
+    void StopDisplayLayoutWatch(){
+        if(displayLayoutTimer==null)return;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=QueueDisplayLayoutRefresh;
+        displayLayoutTimer.Stop();displayLayoutTimer=null;
+    }
+    void QueueDisplayLayoutRefresh(object sender,EventArgs args){
+        if(Dispatcher.HasShutdownStarted)return;
+        Dispatcher.BeginInvoke(new Action(()=>{
+            if(quitting||displayLayoutTimer==null)return;
+            displayLayoutTimer.Stop();displayLayoutTimer.Start();
+        }),DispatcherPriority.Background);
+    }
+    void RefreshDisplayWidgetPositions(bool refreshMap){
+        var displays=GetDesktopDisplays(RealLayoutBounds());
+        var tracked=tiles.Where(x=>p.Layout.ContainsKey(x.Key)).Select(x=>new{
+            Tile=x.Value,Home=new Point(p.Layout[x.Key].X,p.Layout[x.Key].Y),
+            Size=LayoutLiveTileSize(x.Key),Visible=p.Layout[x.Key].Visible
+        }).ToArray();
+        var occupied=tracked.Where(x=>x.Visible&&DesktopHomeVisible(x.Home,x.Size,displays)).Select(x=>new Rect(x.Home,x.Size)).ToList();
+        foreach(var item in tracked.OrderByDescending(x=>x.Visible).ThenBy(x=>x.Home.Y).ThenBy(x=>x.Home.X)){
+            bool atHome=DesktopHomeVisible(item.Home,item.Size,displays);
+            var next=atHome?item.Home:TemporaryDesktopWidgetPosition(item.Home,item.Size,displays,occupied);
+            if(Math.Abs(item.Tile.Left-next.X)>.01||Double.IsNaN(item.Tile.Left))item.Tile.Left=next.X;
+            if(Math.Abs(item.Tile.Top-next.Y)>.01||Double.IsNaN(item.Tile.Top))item.Tile.Top=next.Y;
+            if(item.Visible&&!atHome)occupied.Add(new Rect(next,item.Size));
+        }
+        // Rebuild the map's captured coordinate area after the monitor topology changes; keep drafts.
+        if(refreshMap&&refreshPlacementPage!=null&&studioSection=="Мои виджеты"&&editor==null)ShowStudioPlacements();
     }
     Point? MoveDesktopSelection(string anchor,Dictionary<string,Point> original,Rect area,Vector offset,
         Rect[] monitors,double horizontalPixelsPerUnit,double verticalPixelsPerUnit){
@@ -203,9 +298,38 @@ public partial class Desk {
         scroll.Unloaded+=(sender,args)=>{space=false;finish();};
         return scroll;
     }
+    static int DesktopGridCommandMinimum(string command){return command=="snap"?1:command=="space-x"||command=="space-y"?3:2;}
+    static Point[] DistributeDesktopSpacing(Rect area,Rect[] widgets,bool horizontal){
+        if(widgets.Length<3)return null;
+        var order=Enumerable.Range(0,widgets.Length).OrderBy(i=>horizontal?widgets[i].Left:widgets[i].Top).ToArray();
+        double begin=horizontal?area.Left:area.Top,end=horizontal?area.Right:area.Bottom;
+        double needed=widgets.Sum(b=>horizontal?b.Width:b.Height);
+        if(needed>end-begin)return null;
+        double first=horizontal?widgets[order[0]].Left:widgets[order[0]].Top;
+        double last=widgets.Max(box=>horizontal?box.Right:box.Bottom);
+        // Hold both outside edges when possible. For an overlapping group expand only as much as needed.
+        double extent=Bound(last-first,needed,end-begin);
+        double start=Bound(first,begin,end-extent);
+        double gap=(extent-needed)/(order.Length-1);
+        var result=new Point[widgets.Length];
+        foreach(int i in order){
+            var box=widgets[i];
+            result[i]=horizontal?new Point(start,box.Top):new Point(box.Left,start);
+            start+=(horizontal?box.Width:box.Height)+gap;
+        }
+        return result;
+    }
     int ApplyDesktopGridCommand(string command,Rect area){
         string[] group=layoutSelection.Where(DesktopWidgetCanArrange).ToArray();
-        if(group.Length<(command=="snap"?1:2))return 0;
+        if(group.Length<DesktopGridCommandMinimum(command))return 0;
+        if(command=="space-x"||command=="space-y"){
+            bool across=command=="space-x";
+            var points=DistributeDesktopSpacing(area,group.Select(id=>new Rect(LayoutTilePoint(id),LayoutTileSize(id))).ToArray(),across);
+            if(points==null)return 0;
+            // Do not quantize one widget at a time; it would break equal visual gaps.
+            for(int i=0;i<points.Length;i++)SetLayoutDraft(group[i],points[i]);
+            return group.Length;
+        }
         var leader=LayoutTilePoint(group[0]);var leaderSize=LayoutTileSize(group[0]);
         bool horizontal=command=="left"||command=="width";
         bool position=command=="left"||command=="top";
@@ -260,6 +384,26 @@ public partial class Desk {
             Viewport=new Rect(0,0,map.Width,map.Height),ViewportUnits=BrushMappingMode.Absolute};
         drawing.Freeze();return drawing;
     }
+    static void CheckDesktopDisplayRestore(){
+        var left=new DesktopDisplay(new Rect(-1280,-240,1280,960),new Rect(-1280,-240,1280,920));
+        var right=new DesktopDisplay(new Rect(0,0,1920,1080),new Rect(0,0,1920,1032));
+        var upper=new DesktopDisplay(new Rect(1600,-900,900,900),new Rect(1600,-900,900,880));
+        var connected=new[]{left,right,upper};
+        var remaining=new[]{right,upper};
+        var home=new Point(-900,150);var size=new Size(220,100);var durable=new Point(0,150);
+        var blocker=new Rect(durable,size);
+        var rescued=TemporaryDesktopWidgetPosition(home,size,remaining,new[]{blocker});
+        CheckStudio(right.Work.Contains(new Rect(rescued,size))&&!new Rect(rescued,size).IntersectsWith(blocker),
+            "A disconnected negative-coordinate monitor relocates its widget temporarily into a free work-area slot");
+        CheckStudio(TemporaryDesktopWidgetPosition(durable,size,remaining,new[]{new Rect(rescued,size)})==durable&&
+            TemporaryDesktopWidgetPosition(home,size,connected,new[]{blocker})==home,
+            "Surviving screen locations stay put and reconnecting returns the widget to its saved home");
+        var inGap=new Point(750,-450);var tucked=new Point(-184,-298);
+        CheckStudio(!DesktopHomeVisible(inGap,size,connected)&&
+            DesktopHomeVisible(TemporaryDesktopWidgetPosition(inGap,size,connected,new Rect[0]),size,connected)&&
+            DesktopHomeVisible(tucked,size,connected),
+            "L-shaped monitor gaps do not count as a screen while a reachable tucked widget stays put");
+    }
     void CheckDesktopGrid(){
         ShowStudioPlacements();
         var dock=StudioTestChildren(studioContent).OfType<Border>().Single(x=>x.Name=="DesktopMapSidebar");
@@ -301,6 +445,19 @@ public partial class Desk {
         var remote=NearestDesktopEdge(moving,new[]{new Rect(-784,300,60,55)},53,0,-200,300,7,7,true);
         CheckStudio(remote.Guide==null,"Unrelated widget edges far away on the other axis do not magnetize");
         var area=new Rect(-1280,-160,3200,1320);
+        CheckDesktopDisplayRestore();
+        var spacing=new[]{new Rect(50,20,110,40),new Rect(-900,10,120,60),new Rect(420,210,90,75)};
+        var spaced=DistributeDesktopSpacing(area,spacing,true);
+        CheckStudio(spaced!=null&&spaced[1].X==-900&&Math.Abs(spaced[2].X-420)<.0001&&spaced[0].Y==20&&
+            Math.Abs((spaced[0].X-spaced[1].X-spacing[1].Width)-(spaced[2].X-spaced[0].X-spacing[0].Width))<.0001,
+            "Distribution keeps outside edges and makes visual gaps identical for unequal widths, without moving the other axis");
+        var vertical=DistributeDesktopSpacing(area,spacing,false);
+        CheckStudio(vertical!=null&&vertical[1].Y==10&&Math.Abs(vertical[2].Y-210)<.0001&&vertical[0].X==50&&
+            Math.Abs((vertical[0].Y-vertical[1].Y-spacing[1].Height)-(vertical[2].Y-vertical[0].Y-spacing[0].Height))<.0001,
+            "Vertical distribution preserves X and equalizes gaps among differently sized widgets");
+        CheckStudio(DistributeDesktopSpacing(new Rect(0,0,90,50),spacing,true)==null&&DesktopGridCommandMinimum("space-y")==3,
+            "Distribution refuses impossible spans or fewer than three widgets");
+
         var at=GridSnappedPoint(new Point(-877,-101),area,16);
         CheckStudio(at==new Point(-880,-96),"Desktop magnet measures from the negative virtual origin");
         var first=p.Layout["clock"];var second=p.Layout["weather"];

@@ -38,7 +38,8 @@ public partial class Desk {
         var appearance=(StackPanel)token.Content;token.Content=null;
         var save=appearance.Children.OfType<Button>().Last();appearance.Children.Remove(save);
         save.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
-        save.Background=StudioMint;save.Foreground=StudioOnAccent;save.MinHeight=40;save.Margin=new Thickness(10,0,0,0);save.FontWeight=FontWeights.SemiBold;
+        save.Name="WidgetInspectorSave";save.Background=StudioMint;save.Foreground=StudioOnAccent;
+        save.MinHeight=40;save.Margin=new Thickness(0);save.HorizontalAlignment=HorizontalAlignment.Stretch;save.FontWeight=FontWeights.SemiBold;
         var shade=new Grid{Name="WidgetInspectorWorkspace",Background=StudioBase};
         var shell=new DockPanel{Margin=new Thickness(12)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12),LastChildFill=true};
@@ -57,7 +58,7 @@ public partial class Desk {
         minimize.ToolTip=L("Свернуть окно","Minimize window");
         System.Windows.Automation.AutomationProperties.SetName(minimize,(string)minimize.ToolTip);
         DockPanel.SetDock(minimize,Dock.Right);header.Children.Add(minimize);
-        DockPanel.SetDock(save,Dock.Right);header.Children.Add(save);var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);
+        var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);
         var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Background=Brushes.Transparent};
         nameBox.MouseLeftButtonDown+=(sender,args)=>{
             if(args.ClickCount==2){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;args.Handled=true;}
@@ -67,9 +68,8 @@ public partial class Desk {
         nameBox.Children.Add(Label(L("РЕДАКТОР ВИДЖЕТА","WIDGET EDITOR"),10,StudioMuted));
         var title=StudioTitle(IconFor(id)+"  "+DisplayName(id),20);title.TextTrimming=TextTrimming.CharacterEllipsis;
         nameBox.Children.Add(title);header.Children.Add(nameBox);
-        var status=Label("",12,StudioMint);status.Margin=new Thickness(4,4,0,0);
-        DockPanel.SetDock(status,Dock.Bottom);shell.Children.Add(status);
-        token.Tag=(Action)delegate{save.Content=L("Сохранить","Save");status.Text=L("Сохранено","Saved");};
+        var status=Label("",12,StudioMint);status.Margin=new Thickness(0,0,0,7);status.Visibility=Visibility.Collapsed;
+        token.Tag=(Action)delegate{save.Content=L("Сохранить","Save");status.Text=L("Сохранено","Saved");status.Visibility=Visibility.Visible;};
 
         var main=new Grid{Name="WidgetInspectorPanes"};
         var first=new ColumnDefinition();var middle=new ColumnDefinition();var last=new ColumnDefinition();
@@ -105,6 +105,9 @@ public partial class Desk {
         var tabBody=new ContentControl{Name="WidgetInspectorActiveTab",HorizontalContentAlignment=HorizontalAlignment.Stretch};
         scrollBody.Children.Add(tabBody);
         var scroll=new ScrollViewer{Name="WidgetInspectorPropertyScroll",Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var saveFooter=new StackPanel{Name="WidgetInspectorSaveFooter",Margin=new Thickness(0,12,0,0)};
+        saveFooter.Children.Add(status);saveFooter.Children.Add(save);
+        DockPanel.SetDock(saveFooter,Dock.Bottom);props.Children.Add(saveFooter);
         props.Children.Add(scroll);
         var rightPane=StudioCard(props,14);rightPane.Name="WidgetInspectorProperties";main.Children.Add(rightPane);
 

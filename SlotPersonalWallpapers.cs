@@ -192,6 +192,7 @@ public partial class Desk {
         var art=new Image{Name="SlotPersonalImage",Stretch=Stretch.Uniform,Height=252,Margin=new Thickness(0,8,0,8)};
         body.Children.Add(new Border{Background=StudioRail,CornerRadius=new CornerRadius(8),Child=art});
         var tools=new WrapPanel{Margin=new Thickness(0,7,0,0)};body.Children.Add(tools);
+        var targetMonitor=StaticWallpaperMonitorPicker("SlotPersonalWallpaperMonitor");tools.Children.Add(targetMonitor);
         bool changing=false, closed=false;int revision=0;
         var stop=new CancellationTokenSource();
         CancellationToken token=stop.Token;
@@ -251,7 +252,7 @@ public partial class Desk {
             var entry=selected();if(changing||closed||entry==null||IsDesignSelfTest||IsDesignPreview)return;
             changing=true;sync();report(L("Устанавливаю обои…","Applying wallpaper…"),false);
             try{
-                var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(SlotPersonalPath(folder,entry.Key));
+                var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(SlotPersonalPath(folder,entry.Key),SelectedStaticWallpaperMonitor(targetMonitor));
                 report(WallpaperInstallMessage(result,false),!result.Success);
             }catch(Exception error){if(!SlotPersonalFailure(error))throw;report(L("Не удалось установить обои.","Couldn't apply wallpaper."),true);}
             finally{changing=false;if(!closed)sync();}

@@ -229,6 +229,7 @@ public partial class Desk {
             case DesktopWallpaperInstallStatus.WallpaperEngineUnverified:return L("Не удалось подтвердить, что Wallpaper Engine применил обои.","Couldn't confirm that Wallpaper Engine applied the wallpaper.");
             case DesktopWallpaperInstallStatus.WallpaperEngineRejected:return L("Wallpaper Engine не принял этот проект.","Wallpaper Engine couldn't open this project.");
             case DesktopWallpaperInstallStatus.LocalStorageError:return L("Не удалось сохранить файл обоев.","Couldn't save the wallpaper file.");
+            case DesktopWallpaperInstallStatus.MonitorUnavailable:return L("Экран отключён. Выбери подключённый экран.","The selected display is disconnected. Choose a connected display.");
             case DesktopWallpaperInstallStatus.Busy:return L("Сначала дождись установки предыдущих обоев.","Wait for the previous wallpaper to finish applying.");
             default:return L("Windows не разрешила сменить фон.","Windows didn't let Slot change the wallpaper.");
         }
@@ -253,7 +254,7 @@ public partial class Desk {
     }
     FrameworkElement Wallpaper12Navigation(int active){
         var bar=new WrapPanel{Margin=new Thickness(0,8,0,10)};
-        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine"),L("Мои обои","My wallpapers")};
+        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine"),L("Мои обои","My wallpapers"),L("Расписание и история","Schedule and history")};
         for(int i=0;i<titles.Length;i++){
             int index=i;
             var button=StudioButton(titles[i],()=>OpenWallpaper12Tab(index),index==active);
@@ -269,7 +270,7 @@ public partial class Desk {
         var header=new StackPanel();
         header.Children.Add(StudioTitle(L("Библиотека обоев","Wallpaper library"),31));
         header.Children.Add(Wallpaper12Navigation(index));DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
-        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():index==2?BuildSlot12LiveWallpaper():BuildSlotPersonalWallpapers());
+        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():index==2?BuildSlot12LiveWallpaper():index==3?BuildSlotPersonalWallpapers():BuildSlotWallpaperRoutines());
         SetStudioSection("Обои",page);
     }
     void ShowWallpaperLibrary(){
@@ -297,13 +298,20 @@ public partial class Desk {
             }catch(Exception){notification.Foreground=StudioError;notification.Text=L("Не удалось установить обои.","Couldn't apply wallpaper.");}
             finally{changingWallpaper=false;}
         };
-        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyStaticArtworkAsync(WallpaperCardBrush(spec)),false);
+        var targetMonitor=StaticWallpaperMonitorPicker("SlotBuiltInWallpaperMonitor");localActions.Children.Add(targetMonitor);
+        Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyStaticArtworkAsync(
+            WallpaperCardBrush(spec),SelectedStaticWallpaperMonitor(targetMonitor)),false);
         Action<WallpaperCardSpec> installMotion=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
             DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),1920,1080),spec.TintC),true);
         var localPhoto=StudioButton(L("Установить своё фото…","Set your own image…"),async ()=>{
             if(IsDesignSelfTest)return;
             var input=new OpenFileDialog{Title=L("Изображение рабочего стола","Desktop wallpaper image"),Filter=L("Изображения|*.png;*.jpg;*.jpeg;*.bmp","Images|*.png;*.jpg;*.jpeg;*.bmp")};
-            if(input.ShowDialog(this)==true)await run(()=>DesktopWallpaperInstall.ApplyLocalImageAsync(input.FileName),false);
+            if(input.ShowDialog(this)==true)await run(async ()=>{
+                var monitor=SelectedStaticWallpaperMonitor(targetMonitor);
+                var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(input.FileName,monitor);
+                if(monitor==null)RememberSlotWallpaperResult(result,input.FileName,null);
+                return result;
+            },false);
         });
         localPhoto.Name="WallpaperLocalPhoto";localActions.Children.Add(localPhoto);
         var savedPhotos=StudioButton(L("Добавить в мои обои…","Add to my wallpapers…"),()=>OpenWallpaper12Tab(3));
@@ -353,7 +361,7 @@ public partial class Desk {
                     motion.Name="WallpaperDetailAnimateApply";motion.ToolTip=L("Wallpaper Engine должен быть запущен","Wallpaper Engine must be running");foot.Children.Add(motion);
                 }
                 desktop.Name="WallpaperDetailDesktopApply";foot.Children.Add(desktop);
-                foot.Children.Add(StudioButton(L("Только на схему","Map only"),()=>SetLibraryWallpaper(spec)));
+                foot.Children.Add(StudioButton(L("Примерить с виджетами","Preview with widgets"),()=>SetLibraryWallpaper(spec)));
             }
             if(spec.Category=="animated"){
                 var state=Label(p.StudioMotion&&SystemParameters.ClientAreaAnimation?L("Живой предпросмотр","Live preview"):

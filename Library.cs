@@ -62,12 +62,12 @@ public partial class Desk {
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
-            StartFullscreenWatch();UpdateSuppressedWindows();
+            StartFullscreenWatch();StartDisplayLayoutWatch();StartSlotWallpaperRoutines();UpdateSuppressedWindows();
             if(!background) OpenLibrary();
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
+    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopSlotWallpaperRoutines();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
@@ -114,7 +114,7 @@ public partial class Desk {
         var w=new Window {Title=DisplayName(id),Language=Language,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,SizeToContent=SizeToContent.WidthAndHeight,AllowsTransparency=true,Background=Brushes.Transparent};
         var starting=StudioStartingSize(id);
         var knownSize=new Size(pos.Width>0?pos.Width:starting.Width,pos.Height>0?pos.Height:starting.Height);
-        var savedPosition=LimitTilePosition(RealLayoutBounds(),knownSize,new Point(pos.X,pos.Y));
+        var savedPosition=LiveDisplayWidgetPosition(knownSize,new Point(pos.X,pos.Y));
         w.Left=savedPosition.X;w.Top=savedPosition.Y;
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         string kind=WidgetKind(id);

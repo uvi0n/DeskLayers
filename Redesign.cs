@@ -532,7 +532,9 @@ public partial class Desk {
             new[]{"left",L("По левому краю","Align left"),L("Выровнять по левому краю первого выбранного","Align to the first selected widget’s left edge")},
             new[]{"top",L("По верхнему краю","Align top"),L("Выровнять по верхнему краю первого выбранного","Align to the first selected widget’s top edge")},
             new[]{"width",L("Равная ширина","Equal widths"),L("Сделать ширину одинаковой","Make selected widgets equally wide")},
-            new[]{"height",L("Равная высота","Equal heights"),L("Сделать высоту одинаковой","Make selected widgets equally tall")}
+            new[]{"height",L("Равная высота","Equal heights"),L("Сделать высоту одинаковой","Make selected widgets equally tall")},
+            new[]{"space-x",L("Равные интервалы ↔","Equal gaps ↔"),L("Распределить по горизонтали","Distribute horizontally")},
+            new[]{"space-y",L("Равные интервалы ↕","Equal gaps ↕"),L("Распределить по вертикали","Distribute vertically")}
         }){
             string command=item[0];
             var tool=StudioButton(item[1],()=>{ApplyDesktopGridCommand(command,area);updateSelection();});
@@ -557,6 +559,7 @@ public partial class Desk {
         sourceActions.Children.Add(StudioButton(L("Без фона","Neutral"),()=>{layoutWallpaperDraft=p.StudioNeutralLayout?null:NeutralLayoutKey;draw();}));
         controls.Children.Add(sourceActions);
         controls.Children.Add(StudioButton(L("Библиотека обоев","Wallpaper library"),ShowWallpaperLibrary));
+        controls.Children.Add(BuildWallpaperFitPanel(()=>{if(draw!=null)draw();}));
         presetBox.Children.Add(StudioTitle(L("Мои пресеты","My presets"),17));
         var presetHelp=Label(L("Сохраняются текущие размеры и позиции, включая изменения на схеме.","Saves the current sizes and positions, including changes on the map."),11,StudioMuted);
         presetHelp.TextWrapping=TextWrapping.Wrap;presetBox.Children.Add(presetHelp);
@@ -664,6 +667,7 @@ public partial class Desk {
         };
         presetSelector.SelectionChanged+=(sender,args)=>enablePresetActions();
         enablePresetActions();presetBox.Children.Add(management);presetBox.Children.Add(presetMessage);
+        presetBox.Children.Add(BuildPortableSetupPanel(()=>{if(draw!=null)draw();}));
         var viewport=CreateDesktopMapViewport(map,mapSize,scale=>{mapVisualScale=scale;paintGrid();zoomControls();},out setZoom);
         var frame=StudioCard(viewport,8);frame.ClipToBounds=true;page.Children.Add(frame);
         var monitorRects=DesktopMonitorRects(area);
@@ -671,7 +675,7 @@ public partial class Desk {
         Action status=()=>{
             int changes=DesktopDraftCount(),selected=layoutSelection.Count;
             apply.IsEnabled=cancel.IsEnabled=changes>0;pickAll.IsEnabled=tiles.Keys.Any(DesktopWidgetCanArrange);unselect.IsEnabled=selected>0;
-            foreach(var pair in buttons)pair.Value.IsEnabled=selected>=(pair.Key=="snap"?1:2);
+            foreach(var pair in buttons)pair.Value.IsEnabled=selected>=DesktopGridCommandMinimum(pair.Key);
             string mapHint=L("Ctrl + колесо: масштаб · средняя кнопка или пробел + перетаскивание: панорама",
                 "Ctrl + wheel: zoom · middle mouse or Space + drag: pan");
             string hint=(selected>0?L("Выбрано: ","Selected: ")+selected+L(" · первый: "," · first: ")+DisplayName(layoutSelection[0])+". ":
