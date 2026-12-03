@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public bool FollowsLibrarySurface; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string UiLanguage = "ru";
@@ -30,6 +30,7 @@ public class Profile {
     public bool WeatherConditionChecked;
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
     public List<string> RecentAccents=new List<string>();
+    public string DefaultWidgetMaterial;
     public bool PauseOnFullscreen=true;
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
     public string StudioSelectedWallpaper="";
@@ -80,7 +81,7 @@ public partial class Desk : Window {
     static Profile ReadProfile(string profilePath){
         bool hasProfile=File.Exists(profilePath)||File.Exists(profilePath+".bak");
         foreach(string path in new[]{profilePath,profilePath+".bak"})try{var loaded=json.Deserialize<Profile>(File.ReadAllText(path));if(loaded!=null)return loaded;}catch(IOException){}catch(ArgumentException){}catch(InvalidOperationException){}
-        return new Profile{StudioWelcomePending=!hasProfile,FreshInstall=!hasProfile};
+        return new Profile{StudioWelcomePending=!hasProfile,FreshInstall=!hasProfile,DefaultWidgetMaterial=hasProfile?null:"Стекло"};
     }
     bool SaveProfile() {
         if(IsDesignSelfTest)return false;
@@ -91,9 +92,11 @@ public partial class Desk : Window {
     }
     void Save(){SaveProfile();}
     static Placement InitialPlacement(Profile settings,string id,int index,bool preview){
-        return new Placement{X=settings.X+(index/3)*245,Y=settings.Y+(index%3)*130,
+        var pos=new Placement{X=settings.X+(index/3)*245,Y=settings.Y+(index%3)*130,
             Visible=!settings.StudioWelcomePending&&(id=="music"||(id=="clock"&&settings.Clock)||(id=="weather"&&settings.Weather)),
             StudioAutoLyrics=id=="music"&&settings.FreshInstall&&!preview};
+        if(settings.FreshInstall&&IsNote(id))pos.Theme=id=="sketchnote"?Rose:Lemon;
+        AdoptLibrarySurface(settings,id,pos);return pos;
     }
     static bool ShouldProvisionStartup(Profile settings,bool preview){return settings.FreshInstall&&!preview;}
     void ProvisionFirstRunStartup(){

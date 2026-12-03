@@ -106,6 +106,35 @@ public partial class Desk {
         CheckStudio(matches("#FFAEAA",CalendarDateInk(dark,"calendar-weekend",true,true))&&
             ((SolidColorBrush)CalendarDateInk(dark,"calendar-weekend",true,false)).Color==((SolidColorBrush)ThemeWidgetInk(dark)).Color,
             "The existing weekend toggle still controls automatic tint");
+        var holidayDraft=new Placement{Theme="Graphite"};
+        holidayDraft.Look.Colors["calendar-weekend"]="#FF595E";
+        holidayDraft.Look.Colors["calendar-holiday"]="#34B9A5";
+        holidayDraft.Look.CalendarHolidays.AddRange(new[]{"2026-12-05","2026-12-08","2026-12-08","not-a-date","2026-11-30"});
+        CheckStudio(CalendarHolidayDates(holidayDraft.Look).Length==3&&
+            CalendarDateRole(dec,dec,dec,true)=="calendar-holiday"&&
+            CalendarDateRole(new DateTime(2026,11,30),dec,dec,true)=="calendar-neighbor",
+            "Holiday dates are validated, unique, and override weekend or today color only in their own month");
+        var holidayGrid=CalendarMonth(holidayDraft,dec,0,true,true,null);
+        var holidayCells=DraftPreviewNodes(holidayGrid).OfType<Border>().Where(x=>DraftMatchesRole(x,"calendar-holiday")).ToArray();
+        CheckStudio(holidayCells.Length==2&&holidayCells.All(x=>DraftRole(x).StartsWith("calendar-holiday ",StringComparison.Ordinal)
+            &&matches("#34B9A5",((TextBlock)x.Child).Foreground))&&holidayCells.Any(x=>x.Background!=null),
+            "Holiday cells select the holiday color and preserve today's separate background marker");
+        CheckStudio(matches("#FF595E",CalendarDateInk(holidayDraft,"calendar-weekend",true,true)),
+            "A distinct holiday color never changes ordinary weekend dates");
+        var panel=new StackPanel();int redrawCount=0;
+        var copy=new Placement{Look=holidayDraft.Look.Copy()};AddCalendarHolidayOptions(panel,copy,()=>redrawCount++);
+        var picker=DraftPreviewNodes(panel).OfType<DatePicker>().Single();picker.SelectedDate=new DateTime(2027,1,1);
+        var add=DraftPreviewNodes(panel).OfType<Button>().Single(x=>x.Name=="CalendarHolidayAdd");
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(CalendarHolidayDates(copy.Look).Length==4&&CalendarHolidayDates(holidayDraft.Look).Length==3
+            &&CalendarPreviewMonthOffset(copy,dec,0)==1&&redrawCount==2,"Holiday editor stages unique dates and locates their month in the preview");
+        var remove=DraftPreviewNodes(panel).OfType<Button>().Single(x=>x.Name=="CalendarHolidayRemove");
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(!CalendarHolidayDates(copy.Look).Contains(new DateTime(2027,1,1))&&redrawCount==3,"The selected holiday can be removed from the draft");
+        var current=DraftPreviewNodes(panel).OfType<Button>().Single(x=>x.Name=="CalendarHolidayCurrentMonth");
+        current.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(CalendarPreviewMonthOffset(copy,dec,0)==0&&redrawCount==4,"Holiday editor returns to the original preview month");
     }
     const string ClockPreviewSampleTime="18:48";
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
@@ -160,7 +189,7 @@ public partial class Desk {
         }
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(MarkDraftRole(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)),"heading text"));
-            if(month)body.Children.Add(CalendarMonth(draft,DateTime.Today,monthOffset,monday,weekends,null));
+            if(month){var today=DateTime.Today;body.Children.Add(CalendarMonth(draft,today,CalendarPreviewMonthOffset(draft,today,monthOffset),monday,weekends,null));}
         }
         else if(id=="clock"){
             bool time=WidgetPart(draft,"time"),day=WidgetPart(draft,"weekday"),showDate=WidgetPart(draft,"date");
