@@ -388,6 +388,7 @@ public partial class Desk {
             CheckStudio(BestLyricsHit(new[]{albumHit},"Track","Band","Album",0)==albumHit&&BestLyricsHit(new[]{albumHit},"Track","Band","Other",0)==null&&
                 BestLyricsHit(new[]{albumHit,ambiguous},"Track","Band","Album",0)==null,"Incomplete Windows metadata requires unambiguous exact album");
             log.Add("PASS widget font, per-element colors and clock resize");
+            d.CheckCompactWidgetCard();
             log.Add("PASS gallery and search");
             d.p.Layout["weather"].Visible=false;d.EditWidget("weather");measure();
             CheckStudio(d.stage.Children.Count==2&&!d.home.IsEnabled,"Inspector opened");
