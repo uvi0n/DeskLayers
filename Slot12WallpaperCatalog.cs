@@ -594,11 +594,20 @@ public partial class Desk {
         head.Children.Add(StudioTitle(L("Каталог обоев","Wallpaper catalog"),24));
         head.Children.Add(GuideText(L("Готовые обои Slot в 4K работают без сети. Онлайн-подборки и поиск показывают работы с проверяемыми источником и лицензией.","Slot's 4K collection works offline. Online collections and search show images with verifiable sources and licensing."),12,StudioMuted));
         var collections=new WrapPanel{Margin=new Thickness(0,7,0,2)};head.Children.Add(collections);
-        var filters=new WrapPanel{Margin=new Thickness(0,7,0,4)};head.Children.Add(filters);
+        var searchRow=new DockPanel{Margin=new Thickness(0,7,0,4),LastChildFill=true};head.Children.Add(searchRow);
+        var searchActions=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(searchActions,Dock.Right);searchRow.Children.Add(searchActions);
+        var details=new StackPanel{Visibility=Visibility.Collapsed};head.Children.Add(details);
+        var filters=new WrapPanel{Margin=new Thickness(0,1,0,4)};details.Children.Add(filters);
         var targetMonitor=StaticWallpaperMonitorPicker("SlotOnlineWallpaperMonitor");
         filters.Children.Add(targetMonitor);
-        var input=new TextBox{Name="WallpaperCatalogSearch",MinWidth=185,MaxLength=150,MinHeight=32,Margin=new Thickness(0,0,6,0),
-            ToolTip=L("Например: горы, ночной город","For example: mountains, city at night")};filters.Children.Add(input);
+        var input=new TextBox{Name="WallpaperCatalogSearch",MinWidth=185,MaxLength=150,MinHeight=34,Margin=new Thickness(0,0,7,0),
+            VerticalContentAlignment=VerticalAlignment.Center,ToolTip=L("Например: лес или ночной город","For example: forest or city at night")};
+        var searchShell=new Grid();
+        var watermark=Label(L("Поиск обоев…","Search wallpapers…"),13,StudioMuted);
+        watermark.Margin=new Thickness(12,0,10,0);watermark.VerticalAlignment=VerticalAlignment.Center;watermark.IsHitTestVisible=false;
+        searchShell.Children.Add(input);searchShell.Children.Add(watermark);searchRow.Children.Add(searchShell);
+        System.Windows.Automation.AutomationProperties.SetName(input,L("Поиск обоев","Search wallpapers"));
+        input.TextChanged+=(s,e)=>watermark.Visibility=ShowIf(input.Text.Length==0);
         Func<string[],ComboBox> select=values=>{var box=new ComboBox{ItemsSource=values,SelectedIndex=0,MinHeight=32,Margin=new Thickness(0,0,5,0)};filters.Children.Add(box);return box;};
         var source=select(new[]{L("Коллекция Slot","Slot collection"),"Wikimedia Commons",L("Избранное","Favorites"),L("Музей Чикаго","Chicago art museum"),L("Обзор Wikimedia","Discover Wikimedia"),L("Фотообои Wikimedia","Wikimedia photo wallpapers")});
         source.Name="SlotWallpaperCatalogSource";
@@ -619,7 +628,7 @@ public partial class Desk {
             sourceLink.ToolTip=L("Откроется сайт источника. Скачивание и импорт вручную.","Open the source website; download and import manually.");
             references.Children.Add(sourceLink);
         }
-        head.Children.Add(references);
+        details.Children.Add(references);
         var status=GuideText("",12,StudioMuted);head.Children.Add(status);
         var tiles=new WrapPanel();var scroll=new ScrollViewer{Content=tiles,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
         var favorites=ReadSlotWallFavorites();var rows=new List<SlotWallGridItem>();var items=new List<SlotWallItem>();
@@ -675,8 +684,18 @@ public partial class Desk {
             selectTopic.ToolTip=L("Открыть онлайн-подборку Wikimedia Commons","Browse this Wikimedia Commons collection");
             collections.Children.Add(selectTopic);
         }
-        var search=StudioButton(L("Найти","Search"),startSearch,true);filters.Children.Add(search);
-        var more=StudioButton(L("Ещё обои","More wallpapers"),()=>{var task=run(true);GC.KeepAlive(task);});more.IsEnabled=false;filters.Children.Add(more);
+        var search=StudioButton(L("Найти","Search"),startSearch,true);searchActions.Children.Add(search);
+        var filterToggle=StudioButton(L("Фильтры","Filters"),()=>{});filterToggle.Name="WallpaperCatalogFilters";
+        filterToggle.Click+=(s,e)=>{
+            bool opened=details.Visibility!=Visibility.Visible;
+            details.Visibility=ShowIf(opened);filterToggle.Background=opened?StudioSelected:StudioPanel;
+            System.Windows.Automation.AutomationProperties.SetItemStatus(filterToggle,opened?L("Открыты","Expanded"):L("Свёрнуты","Collapsed"));
+        };searchActions.Children.Add(filterToggle);
+        var more=StudioButton(L("Ещё обои","More wallpapers"),()=>{var task=run(true);GC.KeepAlive(task);});
+        more.IsEnabled=false;DockPanel.SetDock(more,Dock.Right);
+        var resultBar=new DockPanel{Margin=new Thickness(0,0,0,5)};
+        head.Children.Remove(status);head.Children.Add(resultBar);
+        status.VerticalAlignment=VerticalAlignment.Center;resultBar.Children.Add(more);resultBar.Children.Add(status);
         Func<SlotWallItem,Task> apply=async item=>{
             if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||applying)return;
             string monitorId=SelectedStaticWallpaperMonitor(targetMonitor);
