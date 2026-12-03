@@ -11,7 +11,7 @@ public sealed class WidgetLook {
     public int LyricLines=2;
     public bool LyricKeepAll=true;
     public double MusicControlGap=6;
-    public bool WaveOn=false,WaveReverse=false;
+    public bool WaveOn=false,WaveReverse=false,WaveAudioReactive=false;
     public string WaveStyle="mirror",WaveSlot="right";
     public double WaveWidth=75,WaveHeight=33,WaveX=0,WaveY=0,WaveDensity=30,WaveOpacity=85,WaveGain=1.35,WaveSmooth=46;
     public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0;
@@ -21,7 +21,7 @@ public sealed class WidgetLook {
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public List<string> CalendarHolidays=new List<string>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>())};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>())};
     }
 }
 public partial class Desk {

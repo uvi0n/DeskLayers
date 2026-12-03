@@ -6,11 +6,15 @@ using System.Windows.Threading;
 
 public partial class Desk {
     static readonly string[] WaveStyles={"mirror","bars","pixels","line","dots","smooth","silhouette","dot-mirror"};
-    static readonly string[] SimpleWaveStyles={"smooth","mirror","bars","dots"};
     static readonly string[] WaveSlots={"right","left","top","track","controls","bottom"};
     MusicWave liveWave;
     SessionPeaks waveSource;
     DispatcherTimer waveTimer;
+    MusicWave watchedWave;
+    string wavePlayerSource;
+    readonly System.Diagnostics.Stopwatch decorativeClock=new System.Diagnostics.Stopwatch();
+    enum WaveRunMode { Off, Still, Decorative, Audio }
+    WaveRunMode waveRunMode;
 
     static int WaveChoice(string value,string[] options){return Math.Max(0,Array.IndexOf(options,value));}
     static string MusicWaveSlot(Placement pos){return pos.Look.WaveOn?WaveSlots[WaveChoice(pos.Look.WaveSlot,WaveSlots)]:"off";}
@@ -20,12 +24,12 @@ public partial class Desk {
         readonly double[] phase=new double[48];
         readonly bool preview;
         int style,count,quietSpectrumFrames;
-        bool frequencyMode;
+        bool frequencyMode,audioReactive,decorativeFrame;
         double gain,release,widthFraction,x,y,priorEnergy,pulse,shapeTravel;
         bool side,flip;
         Brush ink,edge;
         public MusicWave(bool demo){preview=demo;Name="MusicVisualizer";IsHitTestVisible=false;ClipToBounds=true;
-            // The settings preview is illustrative. Live positions are always stationary frequency bands.
+            // Positions remain stationary; decorative and measured sound modes vary only level.
             for(int i=0;i<levels.Length;i++)phase[i]=((i*53+7)%97)*.0648;
             SetMode(false);
         }
@@ -42,7 +46,7 @@ public partial class Desk {
             count=(int)LyricSetting(look.WaveDensity,30,12,48);
             gain=LyricSetting(look.WaveGain,1.35,.5,3);
             release=LyricSetting(look.WaveSmooth,46,0,95)/100;
-            flip=look.WaveReverse;SetMode(frequencyMode);
+            flip=look.WaveReverse;audioReactive=look.WaveAudioReactive;SetMode(frequencyMode);
             Opacity=LyricSetting(look.WaveOpacity,85,10,100)/100;
             var primary=WidgetColor(pos,"wave-ink");var secondary=WidgetColor(pos,"wave-accent");
             ink=primary==null?fallbackInk:ColorBrush(primary);
@@ -51,14 +55,29 @@ public partial class Desk {
         }
         void SetMode(bool spectrum){
             frequencyMode=spectrum;
-            var state=preview?L("Пример визуализатора","Sample visualizer"):
+            var state=preview?L("Пример волн","Wave preview"):
+                !audioReactive?L("Декоративные волны","Decorative waves"):
                 spectrum?(flip?L("Частоты: басы справа","Frequency spectrum: lows on the right"):L("Частоты: басы слева","Frequency spectrum: lows on the left")):
-                L("Визуализатор: только громкость","Audio visualizer: volume only");
-            System.Windows.Automation.AutomationProperties.SetName(this,state);ToolTip=state;
+                L("Волны от звука плеера","Player audio waves");
+            System.Windows.Automation.AutomationProperties.SetName(this,state);
         }
         public void Clear(){
-            quietSpectrumFrames=0;priorEnergy=pulse=shapeTravel=0;
+            quietSpectrumFrames=0;priorEnergy=pulse=shapeTravel=0;decorativeFrame=false;
             Array.Clear(levels,0,levels.Length);SetMode(false);InvalidateVisual();
+        }
+        public void AdvanceDecorative(double elapsed){
+            // Two traveling envelopes and a gentle pulse make bars read as a wave without shifting any columns.
+            double time=elapsed,motion=1.28-release*.60;
+            decorativeFrame=true;
+            for(int i=0;i<count;i++){
+                double t=i/(double)Math.Max(1,count-1);
+                double broad=.5+.5*Math.Sin(t*10-time*2*motion);
+                double ripple=.5+.5*Math.Sin(t*22+time*3*motion+Math.Sin(t*11+time*motion)*.93);
+                double breath=.5+.5*Math.Sin(t*5-time*1.35*motion);
+                double target=.13+.87*ShapeAt(i)*(.14+.46*broad+.29*ripple+.11*breath);
+                levels[i]=Math.Max(.04,Math.Min(1,target*(.77+gain*.17)));
+            }
+            InvalidateVisual();
         }
         internal bool HasFrequencyBands{get{return frequencyMode;}}
         double ShapeAt(int i){
@@ -121,7 +140,7 @@ public partial class Desk {
         }
         internal double SampleAt(int i){
             int index=flip?count-1-i:i;
-            return preview?ShapeAt(index)*(.56+.40*Math.Sin(phase[index])):levels[index];
+            return preview&&!decorativeFrame?ShapeAt(index)*(.56+.40*Math.Sin(phase[index])):levels[index];
         }
         void TraceWave(StreamGeometryContext path,double start,double step,double half,double amplitude,bool invert,bool backwards){
             int direction=backwards?-1:1, index=backwards?count-1:0;
@@ -189,16 +208,20 @@ public partial class Desk {
     void CheckMusicWaves(){
         var pos=p.Layout["music"];var original=pos.Look.Copy();var draft=pos.Draft();
         try{
-            CheckStudio(!json.Deserialize<Placement>("{}").Look.WaveOn&&WavePreview(draft)==null,"Audio waves are off for older profiles");
+            var legacy=json.Deserialize<Placement>("{}").Look;
+            CheckStudio(!legacy.WaveOn&&!legacy.WaveAudioReactive&&WavePreview(draft)==null,"Waves stay off for older profiles unless enabled, and audio is opt-in");
             var editor=new StackPanel();int redraws=0;AddMusicVisualizerOptions(editor,draft,()=>redraws++);
             var style=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveStyle");
             var advanced=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<Expander>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveAdvanced");
-            CheckStudio(style.Items.Count==4&&!advanced.IsExpanded,"Compact wave settings include stationary bars; fine controls are collapsed");
+            CheckStudio(style.Items.Count==WaveStyles.Length&&!advanced.IsExpanded,"All wave styles are directly selectable; fine controls are collapsed");
             System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<CheckBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveEnabled").IsChecked=true;
             System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveSlot").SelectedIndex=1;
             System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<TextBox>(StudioTestChildren(editor)),v=>v.Name=="WaveAccentColor").Text="rgb(31, 120, 229)";
             CheckStudio(redraws==3&&draft.Look.WaveOn&&draft.Look.WaveSlot=="left"&&WidgetColor(draft,"wave-accent")=="#1F78E5"&&!pos.Look.WaveOn,
                 "Wave settings update only the draft; RGB accent is accepted");
+            var audio=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<CheckBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveAudioReactive");
+            CheckStudio(audio.IsChecked==false,"Enabled waves do not request audio capture by default");
+            audio.IsChecked=true;CheckStudio(draft.Look.WaveAudioReactive&&redraws==4,"Sound reaction is opt-in and updates the draft");
             var drawing=(MusicWave)WavePreview(draft);drawing.Measure(new Size(100,50));drawing.Arrange(new Rect(0,0,100,50));
             var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(100,50,96,96,PixelFormats.Pbgra32);
             foreach(string shape in WaveStyles){
@@ -218,20 +241,44 @@ public partial class Desk {
             for(int i=0;i<rise.Length;i++)CheckStudio(liveWave.SampleAt(i)<rise[i],"Quiet playback lowers the same columns");
             liveWave.Clear();CheckStudio(liveWave.SampleAt((int)pos.Look.WaveDensity-1)==0,"Stopping playback clears the meter");
             var saved=json.Deserialize<Placement>(json.Serialize(pos.Draft()));
-            CheckStudio(saved.Look.WaveOn&&saved.Look.WaveSlot=="bottom"&&saved.Look.WaveStyle=="dot-mirror"&&WidgetColor(saved,"wave-accent")=="#1F78E5","Wave choices survive persistence");
+            CheckStudio(saved.Look.WaveOn&&saved.Look.WaveAudioReactive&&saved.Look.WaveSlot=="bottom"&&saved.Look.WaveStyle=="dot-mirror"&&WidgetColor(saved,"wave-accent")=="#1F78E5","Wave choices survive persistence");
             draft.Look.Colors["text"]="#332211";draft.Look.WaveSmooth=90;draft.Look.WaveY=-70;
             var reset=System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<Button>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveReset");
             reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var defaults=new WidgetLook();
             CheckStudio(draft.Look.WaveOn&&draft.Look.WaveSlot==defaults.WaveSlot&&draft.Look.WaveStyle==defaults.WaveStyle&&draft.Look.WaveY==0&&
-                draft.Look.WaveSmooth==defaults.WaveSmooth&&!draft.Look.Colors.ContainsKey("wave-accent")&&draft.Look.Colors["text"]=="#332211",
+                draft.Look.WaveSmooth==defaults.WaveSmooth&&!draft.Look.WaveAudioReactive&&!draft.Look.Colors.ContainsKey("wave-accent")&&draft.Look.Colors["text"]=="#332211",
                 "Wave reset only restores the visualizer");
             CheckStudio(System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveSlot").SelectedIndex==0&&
                 !System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<Expander>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveAdvanced").IsExpanded,"Wave reset refreshes simple controls and closes Advanced");
+            CheckDecorativeWaveMotion(draft);
             CheckLiveWaveMotion(draft);
             CheckPlaybackSpectrum(liveWave);
             CheckStudio(SessionPeaks.MatchesName("Spotify","SPOTIFY.exe")&&!SessionPeaks.MatchesName("Game","SPOTIFY.exe"),"Meter matches only the selected app");
         }finally{pos.Look=original;PaintVisualizerLook(pos);ApplyMusicLayout(pos);}
+    }
+
+    void CheckDecorativeWaveMotion(Placement baseLook){
+        var look=baseLook.Draft();look.Look.WaveSlot="bottom";look.Look.WaveAudioReactive=false;
+        var drawing=new MusicWave(false);var size=new Size(220,36);
+        var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(220,36,96,96,PixelFormats.Pbgra32);
+        Func<double,byte[]> snapshot=seconds=>{
+            drawing.AdvanceDecorative(seconds);drawing.Measure(size);drawing.Arrange(new Rect(new Point(),size));
+            bitmap.Clear();bitmap.Render(drawing);var image=new byte[220*36*4];bitmap.CopyPixels(image,220*4,0);return image;
+        };
+        foreach(string shape in WaveStyles){
+            look.Look.WaveStyle=shape;
+            drawing.SetLook(look,ThemeWidgetInk(look),ThemeWidgetAccent(look));
+            var a=snapshot(.84);var b=snapshot(1.71);
+            int changed=0;for(int i=0;i<a.Length;i+=4)if(a[i+3]!=b[i+3])changed++;
+            CheckStudio(changed>12&&!drawing.HasFrequencyBands,"Decorative drawing visibly animates without any audio data: "+shape);
+        }
+        CheckStudio(SelectWaveMode(true,true,false,false,false,false,true)==WaveRunMode.Decorative
+            &&SelectWaveMode(true,true,false,true,true,false,true)==WaveRunMode.Decorative,
+            "Decorative waves run with no player and never select sound capture");
+        CheckStudio(SelectWaveMode(true,true,false,false,false,false,false)==WaveRunMode.Still
+            &&SelectWaveMode(true,true,true,true,true,false,false)==WaveRunMode.Still,
+            "Reduced motion prevents decorative motion and audio analysis");
     }
 
     void CheckLiveWaveMotion(Placement baseLook){
@@ -306,39 +353,96 @@ public partial class Desk {
         CheckStudio(!live.HasFrequencyBands&&live.SampleAt(0)>0,"Silent capture falls back after three measured frames");
         live.Clear();live.Advance(0,silent);
         CheckStudio(live.SampleAt(0)==0,"No sound is never faked");
-        CheckStudio(ShouldReadWave(true,true,true,false)&&!ShouldReadWave(true,true,true,true)&&
-            !ShouldReadWave(true,true,false,false)&&!ShouldReadWave(true,false,true,false),"Fullscreen, focus, pause and invisible widgets stop audio analysis");
+        CheckStudio(SelectWaveMode(true,true,true,true,true,false,true)==WaveRunMode.Audio
+            &&SelectWaveMode(true,true,true,true,true,true,true)==WaveRunMode.Off
+            &&SelectWaveMode(true,true,false,true,true,true,true)==WaveRunMode.Off
+            &&SelectWaveMode(true,true,true,false,true,false,true)==WaveRunMode.Still
+            &&SelectWaveMode(true,true,true,true,false,false,true)==WaveRunMode.Still
+            &&SelectWaveMode(true,false,true,true,true,false,true)==WaveRunMode.Off,
+            "Fullscreen, focus and invisible widgets stop all motion, and paused or source-less players stop audio analysis");
     }
 
-    void PaintVisualizerLook(Placement pos){if(liveWave!=null)liveWave.SetLook(pos,ThemeWidgetInk(pos),ThemeWidgetAccent(pos));}
+    void PaintVisualizerLook(Placement pos){
+        if(liveWave==null)return;
+        liveWave.SetLook(pos,ThemeWidgetInk(pos),ThemeWidgetAccent(pos));
+        if(!IsDesignSelfTest&&watchedWave!=liveWave){
+            if(watchedWave==null){
+                SystemParameters.StaticPropertyChanged+=WaveMotionPreferenceChanged;
+                Closed+=(s,e)=>{SystemParameters.StaticPropertyChanged-=WaveMotionPreferenceChanged;StopWaveCapture();if(waveTimer!=null)waveTimer.Stop();};
+            }else watchedWave.IsVisibleChanged-=WaveVisibilityChanged;
+            watchedWave=liveWave;watchedWave.IsVisibleChanged+=WaveVisibilityChanged;
+        }
+        SyncWaveRuntime(pos);
+        if(waveRunMode==WaveRunMode.Still){
+            if(pos.Look.WaveAudioReactive)liveWave.Clear();
+            else liveWave.AdvanceDecorative(.84);
+        }
+    }
+    void WaveVisibilityChanged(object sender,DependencyPropertyChangedEventArgs args){
+        SyncWaveRuntime(p.Layout["music"]);
+    }
+    void WaveMotionPreferenceChanged(object sender,System.ComponentModel.PropertyChangedEventArgs args){
+        if(args.PropertyName=="ClientAreaAnimation"||String.IsNullOrEmpty(args.PropertyName))
+            Dispatcher.BeginInvoke(new Action(()=>{if(!quitting)SyncWaveRuntime(p.Layout["music"]);}));
+    }
     FrameworkElement WavePreview(Placement draft){
         if(!draft.Look.WaveOn)return null;
-        var wave=new MusicWave(true);wave.SetLook(draft,ThemeWidgetInk(draft),ThemeWidgetAccent(draft));return wave;
-    }
-    static bool ShouldReadWave(bool enabled,bool visible,bool active,bool suppressed){
-        return enabled&&visible&&active&&!suppressed;
-    }
-    void RefreshMusicVisualizer(Placement pos,string source){
-        if(liveWave==null)return;
-        bool on=ShouldReadWave(pos.Look.WaveOn,pos.Visible,playing,WidgetsSuppressed)&&!IsDesignSelfTest;
-        if(!on)source=null;
-        if(waveSource!=null&&!String.Equals(waveSource.Source,source,StringComparison.OrdinalIgnoreCase)){
-            waveSource.Stop();waveSource=null;if(waveTimer!=null)waveTimer.Stop();liveWave.Clear();
+        var wave=new MusicWave(true);wave.SetLook(draft,ThemeWidgetInk(draft),ThemeWidgetAccent(draft));
+        if(!IsDesignSelfTest&&SystemParameters.ClientAreaAnimation){
+            DispatcherTimer timer=null;var previewClock=new System.Diagnostics.Stopwatch();
+            wave.Loaded+=(s,e)=>{
+                if(timer!=null)return;
+                previewClock.Start();
+                timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(42)};
+                timer.Tick+=(o,a)=>{
+                    if(!wave.IsVisible||WidgetsSuppressed||!SystemParameters.ClientAreaAnimation)return;
+                    wave.AdvanceDecorative(previewClock.Elapsed.TotalSeconds+.84);
+                };timer.Start();
+            };
+            wave.Unloaded+=(s,e)=>{if(timer!=null){timer.Stop();timer=null;}previewClock.Stop();};
         }
-        if(String.IsNullOrEmpty(source))return;
+        return wave;
+    }
+    static WaveRunMode SelectWaveMode(bool enabled,bool visible,bool audio,bool playing,bool hasSource,bool suppressed,bool motion){
+        if(!enabled||!visible||suppressed)return WaveRunMode.Off;
+        if(!motion)return WaveRunMode.Still;
+        return !audio?WaveRunMode.Decorative:playing&&hasSource?WaveRunMode.Audio:WaveRunMode.Still;
+    }
+    WaveRunMode DesiredWaveMode(Placement music){
+        return SelectWaveMode(music.Look.WaveOn,music.Visible&&liveWave.IsVisible,music.Look.WaveAudioReactive,playing,!String.IsNullOrEmpty(wavePlayerSource),
+            quitting||WidgetsSuppressed||IsDesignSelfTest,SystemParameters.ClientAreaAnimation);
+    }
+    void StopWaveCapture(){if(waveSource!=null){waveSource.Stop();waveSource=null;}}
+    void RefreshMusicVisualizer(Placement pos,string source){
+        wavePlayerSource=source;SyncWaveRuntime(pos);
+    }
+    void SyncWaveRuntime(Placement pos){
+        if(liveWave==null)return;
+        var mode=DesiredWaveMode(pos);
+        bool changing=mode!=waveRunMode;
+        bool switchingAudio=mode==WaveRunMode.Audio&&(waveSource==null||!String.Equals(waveSource.Source,wavePlayerSource,StringComparison.OrdinalIgnoreCase));
+        if(changing||switchingAudio){
+            liveWave.Clear();waveRunMode=mode;
+            if(mode==WaveRunMode.Decorative){
+                decorativeClock.Restart();
+                liveWave.AdvanceDecorative(.84);
+            }else{
+                decorativeClock.Stop();
+                if(mode==WaveRunMode.Still&&!pos.Look.WaveAudioReactive)liveWave.AdvanceDecorative(.84);
+            }
+        }
+        if(mode!=WaveRunMode.Audio||switchingAudio)StopWaveCapture();
+        if(mode==WaveRunMode.Off||mode==WaveRunMode.Still){if(waveTimer!=null)waveTimer.Stop();return;}
+        if(switchingAudio)waveSource=new SessionPeaks(wavePlayerSource);
         if(waveTimer==null){
-            waveTimer=new DispatcherTimer(DispatcherPriority.Background);
-            waveTimer.Tick+=(sender,args)=>{
-                var selected=waveSource;if(selected==null)return;
+            waveTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(33)};
+            waveTimer.Tick+=(s,e)=>{
                 var music=p.Layout["music"];
-                if(!ShouldReadWave(music.Look.WaveOn,music.Visible,playing,WidgetsSuppressed)){RefreshMusicVisualizer(music,null);return;}
-                liveWave.Advance(selected.Level,selected.Spectrum);
+                if(DesiredWaveMode(music)!=waveRunMode){SyncWaveRuntime(music);return;}
+                if(waveRunMode==WaveRunMode.Decorative)liveWave.AdvanceDecorative(decorativeClock.Elapsed.TotalSeconds+.84);
+                else if(waveRunMode==WaveRunMode.Audio&&waveSource!=null)liveWave.Advance(waveSource.Level,waveSource.Spectrum);
             };
         }
-        // Turning off UI transitions must not silently disable an explicitly enabled audio meter.
-        var interval=TimeSpan.FromMilliseconds(p.StudioMotion&&SystemParameters.ClientAreaAnimation?33:70);
-        if(waveTimer.Interval!=interval)waveTimer.Interval=interval;
-        if(waveSource==null)waveSource=new SessionPeaks(source);
         if(!waveTimer.IsEnabled)waveTimer.Start();
     }
     void AddWaveColor(Panel box,Placement draft,string key,string title,Brush fallback,Action redraw){
@@ -371,7 +475,7 @@ public partial class Desk {
     }
     void AddMusicVisualizerOptions(StackPanel box,Placement draft,Action redraw){
         var look=draft.Look;
-        var on=Option(box,L("Показывать визуализатор","Show audio visualizer"),look.WaveOn);on.Name="MusicWaveEnabled";
+        var on=Option(box,L("Показывать волны","Show waves"),look.WaveOn);on.Name="MusicWaveEnabled";
         var content=new StackPanel();box.Children.Add(content);content.Visibility=ShowIf(look.WaveOn);
         Action onToggle=()=>{look.WaveOn=on.IsChecked==true;content.Visibility=ShowIf(look.WaveOn);redraw();};
         on.Checked+=(sender,args)=>onToggle();on.Unchecked+=(sender,args)=>onToggle();
@@ -379,16 +483,12 @@ public partial class Desk {
     }
     void PopulateMusicVisualizerOptions(StackPanel content,Placement draft,Action redraw){
         var look=draft.Look;
-        var hint=Label(L("Двигается только от звука плеера. Если частоты недоступны, показывает громкость.",
-            "Moves only with player audio. Shows volume when frequency data is unavailable."),12,StudioMuted);
+        var hint=Label(L("Волны двигаются даже без музыки. Реакцию на звук можно включить ниже.",
+            "Waves move even without music. Enable sound reaction in Advanced if desired."),12,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;hint.Margin=new Thickness(0,0,0,10);content.Children.Add(hint);
-        string[] styles=SimpleWaveStyles;
-        string[] labels={L("Плавная линия","Smooth line"),L("Зеркальная волна","Mirrored wave"),L("Столбики","Bars"),L("Точки","Dots")};
-        if(Array.IndexOf(WaveStyles,look.WaveStyle)>=0&&Array.IndexOf(styles,look.WaveStyle)<0){
-            styles=new[]{styles[0],styles[1],styles[2],styles[3],look.WaveStyle};
-            labels=new[]{labels[0],labels[1],labels[2],labels[3],L("Мой сохранённый стиль","My saved style")};
-        }
-        WaveChoicePicker(content,"MusicWaveStyle",L("Стиль","Style"),styles,labels,look.WaveStyle,v=>{
+        string[] labels={L("Зеркальная волна","Mirrored wave"),L("Столбики","Bars"),L("Пиксели","Pixels"),L("Ломаная линия","Zigzag line"),
+            L("Точки","Dots"),L("Плавная линия","Smooth line"),L("Силуэт","Silhouette"),L("Зеркальные точки","Mirrored dots")};
+        WaveChoicePicker(content,"MusicWaveStyle",L("Стиль","Style"),WaveStyles,labels,look.WaveStyle,v=>{
             if(look.WaveStyle==v)return;look.WaveStyle=v;redraw();
         });
         WaveChoicePicker(content,"MusicWaveSlot",L("Расположение","Placement"),WaveSlots,
@@ -397,6 +497,12 @@ public partial class Desk {
         var details=new StackPanel();
         var advanced=new Expander{Name="MusicWaveAdvanced",Header=L("Дополнительно","Advanced"),Content=details,Margin=new Thickness(0,2,0,0),Foreground=StudioMuted};
         content.Children.Add(advanced);
+        var audio=Option(details,L("Реагировать на звук","React to player audio"),look.WaveAudioReactive);
+        audio.Name="MusicWaveAudioReactive";
+        audio.ToolTip=L("Волны повторяют звук выбранного плеера. Без музыки они замирают.",
+            "Waves follow the selected player's audio and rest when nothing is playing.");
+        audio.Checked+=(s,e)=>{look.WaveAudioReactive=true;redraw();};
+        audio.Unchecked+=(s,e)=>{look.WaveAudioReactive=false;redraw();};
         AddWaveColor(details,draft,"wave-ink",L("Основной цвет","Main color"),ThemeWidgetInk(draft),redraw);
         AddWaveColor(details,draft,"wave-accent",L("Цвет акцента","Accent color"),ThemeWidgetAccent(draft),redraw);
         Action<string,string,double,double,double,double,Action<double>> slider=(name,label,min,max,tick,value,save)=>
@@ -407,7 +513,7 @@ public partial class Desk {
         slider("WaveVertical",L("Смещение по вертикали","Vertical offset"),-100,100,1,look.WaveY,x=>look.WaveY=x);
         slider("WaveDensity",L("Плотность","Density"),12,48,1,look.WaveDensity,x=>look.WaveDensity=x);
         slider("WaveOpacity",L("Непрозрачность","Opacity"),10,100,1,look.WaveOpacity,x=>look.WaveOpacity=x);
-        slider("WaveGain",L("Чувствительность","Sensitivity"),.5,3,.05,look.WaveGain,x=>look.WaveGain=x);
+        slider("WaveGain",L("Амплитуда","Amplitude"),.5,3,.05,look.WaveGain,x=>look.WaveGain=x);
         slider("WaveSmoothing",L("Плавность","Smoothing"),0,95,1,look.WaveSmooth,x=>look.WaveSmooth=x);
         var reverse=Option(details,L("Отразить по горизонтали","Mirror horizontally"),look.WaveReverse);
         reverse.Checked+=(sender,args)=>{look.WaveReverse=true;redraw();};
@@ -415,7 +521,7 @@ public partial class Desk {
         var reset=new Button{Name="MusicWaveReset",Content=L("Сбросить настройки волн","Reset wave settings"),HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,8,0,0)};
         reset.Click+=(sender,args)=>{
             var defaults=new WidgetLook();
-            look.WaveStyle=defaults.WaveStyle;look.WaveSlot=defaults.WaveSlot;look.WaveReverse=defaults.WaveReverse;
+            look.WaveStyle=defaults.WaveStyle;look.WaveSlot=defaults.WaveSlot;look.WaveReverse=defaults.WaveReverse;look.WaveAudioReactive=defaults.WaveAudioReactive;
             look.WaveWidth=defaults.WaveWidth;look.WaveHeight=defaults.WaveHeight;look.WaveX=defaults.WaveX;look.WaveY=defaults.WaveY;
             look.WaveDensity=defaults.WaveDensity;look.WaveOpacity=defaults.WaveOpacity;look.WaveGain=defaults.WaveGain;look.WaveSmooth=defaults.WaveSmooth;
             look.Colors.Remove("wave-ink");look.Colors.Remove("wave-accent");
