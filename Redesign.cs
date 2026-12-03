@@ -433,60 +433,19 @@ public partial class Desk {
         };
         refreshPlacementPage=draw;SetStudioSection("Мои виджеты",page);draw();
     }
-    void StudioInspector(Window token,string id,FrameworkElement preview,Action<bool> colorPreview){
-        var box=(StackPanel)token.Content;token.Content=null;
-        var cta=box.Children.OfType<Button>().Last();box.Children.Remove(cta);cta.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");cta.Background=StudioMint;cta.Foreground=StudioOnAccent;cta.Height=44;cta.FontWeight=FontWeights.SemiBold;
-        var sheet=new DockPanel{Margin=new Thickness(18)};var titleRow=new DockPanel{Margin=new Thickness(0,0,0,10)};DockPanel.SetDock(titleRow,Dock.Top);sheet.Children.Add(titleRow);
-        var close=StudioButton("×",token.Close);close.ToolTip=L("Закрыть без изменений","Close without saving");DockPanel.SetDock(close,Dock.Right);titleRow.Children.Add(close);titleRow.Children.Add(StudioTitle(L("Настройка виджета","Customize widget"),23));
-        var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);sheet.Children.Add(footer);
-        var state=Label("",12,StudioMint);footer.Children.Add(state);footer.Children.Add(cta);
-        token.Tag=(Action)delegate{cta.Content=L("Сохранить","Save");state.Text=L("Сохранено","Saved");};
-        var pinned=new StackPanel();DockPanel.SetDock(pinned,Dock.Top);sheet.Children.Add(pinned);
-        var scrollBody=new StackPanel();pinned.Children.Add(StudioTitle(IconFor(id)+"   "+DisplayName(id),18));pinned.Children.Add(Label(L("Предпросмотр","Preview"),13,StudioMuted));
-        var background=new Border{Name="PinnedWidgetPreview",Height=170,CornerRadius=new CornerRadius(12),ClipToBounds=true,Background=StudioNeutral,Margin=new Thickness(0,3,0,14),Child=new Viewbox{StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(14),Child=preview}};
-        pinned.Children.Add(background);foreach(var label in box.Children.OfType<TextBlock>())label.Foreground=StudioMuted;
-        box.Margin=new Thickness(0,0,0,8);
-        var scroll=new ScrollViewer{Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        var captions=new[]{
-            new{Key="widget-typography",Caption=id=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
-            new{Key="widget-elements",Caption=IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
-            new{Key="music-controls",Caption=L("Кнопки","Controls")},
-            new{Key="music-lyrics",Caption=L("Текст песни","Lyrics")},
-            new{Key="music-effects",Caption=L("Подсветка","Lighting")},
-            new{Key="music-wave",Caption=L("Волны","Waves")}
-        };
-        var panels=box.Children.OfType<StackPanel>().Where(panel=>captions.Any(tab=>Equals(tab.Key,panel.Tag))).ToDictionary(panel=>(string)panel.Tag);
-        foreach(var panel in panels.Values){box.Children.Remove(panel);panel.Margin=new Thickness(0,0,0,8);}
-        var tabs=new WrapPanel{Name="WidgetInspectorTabs",Margin=new Thickness(0,0,0,10)};
-        var tabBody=new ContentControl{Name="WidgetInspectorActiveTab"};
-        Action<StackPanel> select=panel=>{
-            if(!ReferenceEquals(tabBody.Content,panel)){tabBody.Content=panel;scroll.ScrollToTop();}
-            colorPreview(Equals(panel.Tag,"widget-typography"));
-            foreach(Button choice in tabs.Children){
-                bool active=ReferenceEquals(choice.Tag,panel);
-                choice.Background=active?StudioSelected:StudioPanel;choice.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
-                System.Windows.Automation.AutomationProperties.SetItemStatus(choice,active?L("Открыто","Selected"):"");
-            }
-        };
-        Action<string,StackPanel> add=(caption,panel)=>{
-            var choice=StudioButton(caption,()=>select(panel));
-            choice.Tag=panel;choice.Padding=new Thickness(10,5,10,5);tabs.Children.Add(choice);
-        };
-        add(L("Оформление","Appearance"),box);
-        foreach(var tab in captions){
-            StackPanel panel;
-            if(panels.TryGetValue(tab.Key,out panel)&&panel.Children.Count>0)add(tab.Caption,panel);
-        }
-        pinned.Children.Add(tabs);scrollBody.Children.Add(tabBody);select(box);
-        sheet.Children.Add(scroll);
-        var shade=new Grid{Background=ColorBrush("#6D10151C")};var surface=StudioCard(sheet,0);surface.HorizontalAlignment=HorizontalAlignment.Right;surface.Margin=new Thickness(8,10,10,10);
-        Action resize=()=>{surface.Width=Math.Max(320,Math.Min(620,stage.ActualWidth*.50));background.Height=Math.Max(82,Math.Min(182,stage.ActualHeight*.24));};
-        SizeChangedEventHandler change=(s,e)=>resize();stage.SizeChanged+=change;resize();shade.Children.Add(surface);MountStudioModal(shade,token,surface,26);
-        token.Closed+=(s,e)=>stage.SizeChanged-=change;
-    }
     void MountStudioModal(Grid shade,Window token,FrameworkElement panel,double shift){
         AddBlankDismiss(shade,token);
-        KeyEventHandler escape=(s,e)=>{if(e.Key==Key.Escape){e.Handled=true;token.Close();}};
+        KeyEventHandler escape=(s,e)=>{
+            if(e.Key!=Key.Escape)return;
+            var at=Keyboard.FocusedElement as DependencyObject;
+            while(at!=null){
+                var combo=at as ComboBox;
+                if(combo==null&&at is ComboBoxItem)combo=ItemsControl.ItemsControlFromItemContainer(at) as ComboBox;
+                if(combo!=null&&combo.IsDropDownOpen){combo.IsDropDownOpen=false;e.Handled=true;return;}
+                at=at is Visual?VisualTreeHelper.GetParent(at):LogicalTreeHelper.GetParent(at);
+            }
+            e.Handled=true;token.Close();
+        };
         PreviewKeyDown+=escape;stage.Children.Add(shade);home.IsEnabled=false;AnimateStudio(panel,shift);
         token.Closed+=(s,e)=>{PreviewKeyDown-=escape;stage.Children.Remove(shade);home.IsEnabled=true;};
     }

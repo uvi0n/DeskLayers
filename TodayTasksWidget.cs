@@ -220,21 +220,21 @@ public partial class Desk {
         var options=TodayTaskSettings(draft);
         var body=new StackPanel{Width=240};
         var title=StudioTitle(TodayTaskTitle(options),17);
-        title.Foreground=TodayTaskInk(draft,"heading",ThemeWidgetInk(draft));body.Children.Add(title);
+        title.Foreground=TodayTaskInk(draft,"heading",ThemeWidgetInk(draft));body.Children.Add(MarkDraftRole(title,"heading text"));
         if(options.ShowProgress){
             var count=Label(TodayTaskCount(options)+" "+L("выполнено","completed"),11,TodayTaskInk(draft,"tasks-progress",ThemeWidgetAccent(draft)));
-            body.Children.Add(count);
-            body.Children.Add(new ProgressBar{Minimum=0,Maximum=Math.Max(1,CountTasks(options)),Value=DoneTasks(options),Height=3,Margin=new Thickness(0,0,0,6),
-                Foreground=TodayTaskInk(draft,"tasks-progress",ThemeWidgetAccent(draft))});
+            body.Children.Add(MarkDraftRole(count,"tasks-progress accent"));
+            body.Children.Add(MarkDraftRole(new ProgressBar{Minimum=0,Maximum=Math.Max(1,CountTasks(options)),Value=DoneTasks(options),Height=3,Margin=new Thickness(0,0,0,6),
+                Foreground=TodayTaskInk(draft,"tasks-progress",ThemeWidgetAccent(draft))},"tasks-progress accent"));
         }
-        body.Children.Add(Label(L("＋ Новая задача…","＋ New task…"),11,ThemeWidgetAccent(draft)));
+        body.Children.Add(MarkDraftRole(Label(L("＋ Новая задача…","＋ New task…"),11,ThemeWidgetAccent(draft)),"accent"));
         var shown=options.Items.Where(item=>item!=null&&(options.ShowCompleted||!item.Done)).Take(6).ToArray();
         if(shown.Length==0){
             var empty=Label(CountTasks(options)==0?L("Список пуст","No tasks yet"):L("Все задачи выполнены","All tasks complete"),11,ThemeWidgetAccent(draft));
-            empty.Margin=new Thickness(0,5,0,0);body.Children.Add(empty);
+            empty.Margin=new Thickness(0,5,0,0);body.Children.Add(MarkDraftRole(empty,"accent"));
         }else foreach(var item in shown){
             var label=Label((item.Done?"☑  ":"☐  ")+(item.Text??""),12,item.Done?TodayTaskInk(draft,"tasks-completed",ThemeWidgetAccent(draft)):TodayTaskInk(draft,"tasks-text",ThemeWidgetInk(draft)));
-            label.TextWrapping=TextWrapping.Wrap;label.MaxHeight=37;body.Children.Add(label);
+            label.TextWrapping=TextWrapping.Wrap;label.MaxHeight=37;body.Children.Add(MarkDraftRole(label,item.Done?"tasks-completed accent":"tasks-text text"));
         }
         return body;
     }
@@ -255,6 +255,11 @@ public partial class Desk {
     }
     void CheckTodayTasksWidget(){
         var tile=p.Layout["tasks"];var old=tile.Tasks;var oldDeleted=todayTaskDeleted;
+        var sample=new Placement();TodayTaskSettings(sample).Items.Add(new TodayTaskItem{Text="Active"});
+        TodayTaskSettings(sample).Items.Add(new TodayTaskItem{Text="Complete",Done=true});
+        var roles=StudioTestChildren(TodayTasksWidgetPreview(sample)).OfType<FrameworkElement>().Select(DraftRole).ToArray();
+        CheckStudio(roles.Contains("tasks-text text")&&roles.Contains("tasks-completed accent")&&roles.Contains("tasks-progress accent"),
+            "Task preview assigns distinct colors to active tasks, completed tasks and progress");
         try{
             todayTaskDeleted=null;tile.Tasks=new TodayTasksOptions();PaintTodayTasksWidget(tile);
             todayTaskEntry.Text="   Test checklist item   ";todayTaskAdd.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+
+public partial class Desk {
+
+    static string DraftPickRoleAt(FrameworkElement view,Point at,FrameworkElement space){
+        if(view==null||space==null)return null;
+        string best=null;double area=Double.PositiveInfinity;
+        foreach(var element in DraftPreviewNodes(view)){
+            string roles=DraftRole(element);
+            if(roles.Length==0||element.RenderSize.Width<=0||element.RenderSize.Height<=0)continue;
+            var text=element as TextBlock;
+            if(text!=null&&String.IsNullOrWhiteSpace(text.Text))continue;
+            Rect bounds;
+            try{
+                bounds=element.TransformToVisual(space).TransformBounds(new Rect(element.RenderSize));
+                if(text!=null&&text.TextAlignment==TextAlignment.Left&&text.TextWrapping==TextWrapping.NoWrap&&text.Text.IndexOf('\n')<0){
+                    var metrics=new FormattedText(text.Text,UiCulture,text.FlowDirection,new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),
+                        text.FontSize,Brushes.Transparent,VisualTreeHelper.GetDpi(text).PixelsPerDip);
+                    if(metrics.Width>0)bounds.Width=Math.Min(bounds.Width,metrics.Width*bounds.Width/element.RenderSize.Width);
+                }
+            }catch(InvalidOperationException){continue;}catch(ArgumentException){continue;}
+            if(!bounds.Contains(at))continue;
+            var size=bounds.Width*bounds.Height;
+            if(size<=area){best=roles.Split(' ')[0];area=size;}
+        }
+        return best=="border"?"background":best;
+    }
+
+    void StudioInspector(Window token,string id,ContentControl preview,Action<string> highlight,Action<string> chooseColor,
+            FrameworkElement fontSection,IDictionary<string,CheckBox> flags){
+        var appearance=(StackPanel)token.Content;token.Content=null;
+        var save=appearance.Children.OfType<Button>().Last();appearance.Children.Remove(save);
+        save.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
+        save.Background=StudioMint;save.Foreground=StudioOnAccent;save.MinHeight=40;save.Margin=new Thickness(10,0,0,0);save.FontWeight=FontWeights.SemiBold;
+        var shade=new Grid{Name="WidgetInspectorWorkspace",Background=StudioBase};
+        var shell=new DockPanel{Margin=new Thickness(12)};
+        var header=new DockPanel{Margin=new Thickness(0,0,0,12),LastChildFill=true};
+        DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
+        var back=StudioButton(L("← Назад","← Back"),token.Close);
+        back.Margin=new Thickness(0,0,13,0);back.ToolTip=L("Закрыть редактор (Esc)","Close the editor (Esc)");
+        DockPanel.SetDock(back,Dock.Left);header.Children.Add(back);
+        var close=StudioButton("×",token.Close);
+        System.Windows.Automation.AutomationProperties.SetName(close,L("Закрыть редактор","Close editor"));
+        DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+        DockPanel.SetDock(save,Dock.Right);header.Children.Add(save);
+        var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        nameBox.Children.Add(Label(L("РЕДАКТОР ВИДЖЕТА","WIDGET EDITOR"),10,StudioMuted));
+        var title=StudioTitle(IconFor(id)+"  "+DisplayName(id),20);title.TextTrimming=TextTrimming.CharacterEllipsis;
+        nameBox.Children.Add(title);header.Children.Add(nameBox);
+        var status=Label("",12,StudioMint);status.Margin=new Thickness(4,4,0,0);
+        DockPanel.SetDock(status,Dock.Bottom);shell.Children.Add(status);
+        token.Tag=(Action)delegate{save.Content=L("Сохранить","Save");status.Text=L("Сохранено","Saved");};
+
+        var main=new Grid{Name="WidgetInspectorPanes"};
+        var first=new ColumnDefinition();var middle=new ColumnDefinition();var last=new ColumnDefinition();
+        main.ColumnDefinitions.Add(first);main.ColumnDefinitions.Add(middle);main.ColumnDefinitions.Add(last);
+        var top=new RowDefinition();var bottom=new RowDefinition();
+        main.RowDefinitions.Add(top);main.RowDefinitions.Add(bottom);shell.Children.Add(main);
+
+        var tabs=new WrapPanel{Name="WidgetInspectorTabs",Orientation=Orientation.Vertical};
+        var nav=new DockPanel();
+        var navHeading=StudioTitle(L("Разделы","Sections"),14);navHeading.Margin=new Thickness(4,0,0,7);
+        DockPanel.SetDock(navHeading,Dock.Top);nav.Children.Add(navHeading);
+        nav.Children.Add(new ScrollViewer{Content=tabs,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        var leftPane=StudioCard(nav,11);leftPane.Name="WidgetInspectorNavigation";main.Children.Add(leftPane);
+
+        var canvas=new DockPanel();
+        var previewHeader=new StackPanel{Margin=new Thickness(0,0,0,8)};
+        previewHeader.Children.Add(StudioTitle(L("Предпросмотр","Preview"),16));
+        previewHeader.Children.Add(GuideText(L("Нажми на элемент, чтобы настроить его.","Click an element to edit it."),12,StudioMuted));
+        DockPanel.SetDock(previewHeader,Dock.Top);canvas.Children.Add(previewHeader);
+        var background=new Border{Name="PinnedWidgetPreview",CornerRadius=new CornerRadius(11),Background=StudioNeutral,ClipToBounds=true,
+            Child=new Viewbox{Stretch=Stretch.Uniform,MaxWidth=740,MaxHeight=520,Margin=new Thickness(19),Child=preview}};
+        canvas.Children.Add(background);
+        var centerPane=StudioCard(canvas,13);main.Children.Add(centerPane);
+
+        var props=new DockPanel();
+        var propHead=new StackPanel{Margin=new Thickness(0,0,0,9)};
+        var kicker=Label(L("НАСТРОЙКИ","SETTINGS"),10,StudioMuted);propHead.Children.Add(kicker);
+        var propTitle=StudioTitle("",17);propTitle.TextWrapping=TextWrapping.Wrap;propHead.Children.Add(propTitle);
+        DockPanel.SetDock(propHead,Dock.Top);props.Children.Add(propHead);
+        var scrollBody=new StackPanel();
+        var context=new StackPanel{Name="WidgetInspectorElementContext",Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,8)};
+        scrollBody.Children.Add(context);
+        var tabBody=new ContentControl{Name="WidgetInspectorActiveTab",HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        scrollBody.Children.Add(tabBody);
+        var scroll=new ScrollViewer{Name="WidgetInspectorPropertyScroll",Content=scrollBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        props.Children.Add(scroll);
+        var rightPane=StudioCard(props,14);rightPane.Name="WidgetInspectorProperties";main.Children.Add(rightPane);
+
+        var panels=appearance.Children.OfType<StackPanel>().Where(x=>x.Tag is string).ToDictionary(x=>(string)x.Tag);
+        foreach(var panel in panels.Values){appearance.Children.Remove(panel);panel.Margin=new Thickness(0,0,0,6);}
+        appearance.Margin=new Thickness(0);
+        panels["appearance"]=appearance;
+        var labels=new Dictionary<string,string>{
+            {"appearance",L("Оформление","Appearance")},{"widget-size",L("Размер и положение","Size and position")},
+            {"widget-elements",IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
+            {"widget-typography",id=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
+            {"music-layout",L("Компоновка","Layout")},{"music-cover",L("Обложка","Album art")},
+            {"music-controls",L("Кнопки","Controls")},{"music-lyrics",L("Текст песни","Lyrics")},
+            {"music-effects",L("Подсветка","Lighting")},{"music-wave",L("Волны","Waves")}
+        };
+        var order=new[]{"appearance","widget-size","widget-elements","widget-typography","music-layout","music-cover","music-controls","music-lyrics","music-effects","music-wave"};
+        var names=VisualColors(id).Concat(VisualParts(id)).GroupBy(x=>x[0]).ToDictionary(x=>x.Key,x=>x.First()[1]);
+        var roleRoutes=new Dictionary<string,string>{
+            {"background","appearance"},{"album-art","music-cover"},{"waves","music-wave"},{"player-controls","music-controls"},{"player-volume","music-controls"},
+            {"note-toolbar","widget-elements"},{"note-fold","widget-elements"},{"media-content","widget-elements"},
+            {"media-placeholder","widget-elements"},{"media-error","widget-elements"},{"content","widget-elements"}
+        };
+        var specialTitles=new Dictionary<string,string>{
+            {"background",L("Фон и рамка","Background and border")},{"album-art",L("Обложка","Album art")},
+            {"timestamps",L("Отметки времени","Timestamps")},{"waves",L("Визуализатор звука","Audio visualizer")},{"player-controls",L("Кнопки воспроизведения","Playback buttons")},
+            {"player-volume",L("Громкость","Volume")}
+        };
+        var quickRoutes=new Dictionary<string,string>{
+            {"timeline","music-controls"},{"timestamps","music-controls"},{"lyrics","music-lyrics"},{"lyrics-next","music-lyrics"},{"launcher-label","widget-elements"},
+            {"launcher-icon","widget-elements"},{"tasks-text","widget-elements"},{"tasks-completed","widget-elements"},{"tasks-progress","widget-elements"}
+        };
+        string activeTab=null, activeElement=null;bool pickingColor=false;
+        Action<string,string> select=(key,element)=>{
+            StackPanel panel;if(!panels.TryGetValue(key,out panel))return;
+            activeTab=key;activeElement=element;
+            if(!ReferenceEquals(tabBody.Content,panel))tabBody.Content=panel;
+            fontSection.Visibility=ShowIf(element==null||key!="widget-typography");
+            context.Children.Clear();context.Visibility=ShowIf(element!=null);
+            kicker.Text=element==null?L("НАСТРОЙКИ","SETTINGS"):L("ВЫБРАННЫЙ ЭЛЕМЕНТ","SELECTED ELEMENT");
+            string label;
+            propTitle.Text=element!=null&&(specialTitles.TryGetValue(element,out label)||names.TryGetValue(element,out label))?label:labels[key];
+
+            if(element!=null){
+                CheckBox option;
+                if(flags.TryGetValue(element,out option)&&!panel.Children.Contains(option)){
+                    var check=Option(context,L("Показывать элемент","Show this element"),option.IsChecked==true);
+                    check.Name="InspectorPreviewElementVisibility";
+                    check.SetBinding(CheckBox.IsCheckedProperty,new Binding("IsChecked"){Source=option,Mode=BindingMode.TwoWay});
+                }
+                string route;
+                if(quickRoutes.TryGetValue(element,out route)&&route!=key&&panels.ContainsKey(route)){
+                    var go=StudioButton(labels[route]+"  →",()=>{((Action<string>)preview.Tag)("section:"+route);});
+                    go.HorizontalAlignment=HorizontalAlignment.Left;context.Children.Add(go);
+                }
+            }
+            foreach(Button choice in tabs.Children){
+                bool selected=Equals(choice.Tag,activeTab);
+                choice.Background=selected?StudioSelected:StudioPanel;choice.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(choice,selected?L("Открыто","Selected"):"");
+            }
+            scroll.ScrollToTop();
+            highlight(element??(key=="widget-typography"?"text":null));
+        };
+        Action<string> activate=element=>{
+            if(String.IsNullOrEmpty(element))return;
+            if(element.StartsWith("color:")){
+                string color=element.Substring(6);
+                if(!pickingColor&&activeTab=="widget-typography"&&activeElement!=null)select("widget-typography",color);
+                else highlight(color);
+                return;
+            }
+            if(element.StartsWith("section:")){select(element.Substring(8),null);return;}
+            string section;
+            if(roleRoutes.TryGetValue(element,out section)&&panels.ContainsKey(section)){select(section,element);return;}
+            select("widget-typography",element);
+            pickingColor=true;try{chooseColor(element=="timestamps"?"timeline":element);}finally{pickingColor=false;}
+            highlight(element);
+        };
+        preview.Tag=activate;
+        preview.Cursor=Cursors.Hand;
+        preview.PreviewMouseLeftButtonDown+=(sender,args)=>{
+            var role=DraftPickRoleAt(preview.Content as FrameworkElement,args.GetPosition(preview),preview);
+            if(role!=null){args.Handled=true;activate(role);}
+        };
+        foreach(string key in order){
+            StackPanel panel;
+            if(!panels.TryGetValue(key,out panel)||panel.Children.Count==0)continue;
+            var choice=StudioButton(labels[key],()=>select(key,null));
+            choice.Tag=key;choice.Padding=new Thickness(10,5,10,5);choice.HorizontalContentAlignment=HorizontalAlignment.Left;choice.Margin=new Thickness(0,0,5,5);
+            tabs.Children.Add(choice);
+        }
+        select("appearance",null);
+
+        Action reflow=()=>{
+            double width=stage.ActualWidth;
+            bool narrow=width>0&&width<800, stacked=width>0&&width<585;
+            first.Width=narrow?new GridLength(0):new GridLength(172);
+            last.Width=stacked?new GridLength(0):new GridLength(narrow?270:Math.Min(414,Math.Max(310,width*.28)));
+            middle.Width=new GridLength(1,GridUnitType.Star);
+            top.Height=narrow?GridLength.Auto:new GridLength(1,GridUnitType.Star);bottom.Height=new GridLength(narrow?1:0,narrow?GridUnitType.Star:GridUnitType.Pixel);
+            Grid.SetColumn(leftPane,narrow?1:0);Grid.SetColumnSpan(leftPane,narrow&&!stacked?2:1);Grid.SetRow(leftPane,0);
+            leftPane.Margin=narrow?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
+            tabs.Orientation=Orientation.Horizontal;
+            tabs.ItemWidth=narrow?Double.NaN:137;
+            if(narrow)tabs.Width=Double.NaN;else tabs.Width=137;
+            navHeading.Visibility=ShowIf(!narrow);
+            Grid.SetColumn(centerPane,1);Grid.SetRow(centerPane,narrow?1:0);centerPane.Margin=stacked?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
+            Grid.SetColumn(rightPane,stacked?1:2);Grid.SetRow(rightPane,narrow?1:0);
+            if(stacked&&main.RowDefinitions.Count==2)main.RowDefinitions.Add(new RowDefinition());
+            if(main.RowDefinitions.Count>2)main.RowDefinitions[2].Height=new GridLength(stacked?1:0,stacked?GridUnitType.Star:GridUnitType.Pixel);
+            if(stacked){bottom.Height=new GridLength(1,GridUnitType.Star);Grid.SetRow(rightPane,2);}
+        };
+        SizeChangedEventHandler sizeChange=(sender,args)=>reflow();stage.SizeChanged+=sizeChange;reflow();
+        var priorState=WindowState;bool expand=!IsDesignPreview&&!IsDesignSelfTest&&IsVisible&&priorState==WindowState.Normal;
+        shade.Children.Add(shell);MountStudioModal(shade,token,shell,0);
+        if(expand)WindowState=WindowState.Maximized;
+        token.Closed+=(sender,args)=>{stage.SizeChanged-=sizeChange;if(expand&&WindowState==WindowState.Maximized)WindowState=priorState;};
+        KeyEventHandler shortcut=(sender,args)=>{
+            if(args.Key!=Key.S||Keyboard.Modifiers!=ModifierKeys.Control)return;
+            args.Handled=true;
+            save.Focus();
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        PreviewKeyDown+=shortcut;token.Closed+=(sender,args)=>PreviewKeyDown-=shortcut;
+        if(!IsDesignSelfTest)back.Focus();
+    }
+}

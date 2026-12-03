@@ -184,6 +184,28 @@ public partial class Desk {
             var untouched=d.p.Layout["clock"];var draftLook=untouched.Draft();draftLook.Look.Parts["weekday"]=false;
             CheckStudio(WidgetPart(untouched,"weekday"),"Appearance edits do not mutate saved record");
             d.EditWidget("clock");measure();var appearance=d.stage.Children[1];
+            d.CheckStudioSelect();
+            var stagePanes=StudioTestChildren(appearance).OfType<Grid>().Single(x=>x.Name=="WidgetInspectorPanes");
+            var editorLeft=StudioTestChildren(appearance).OfType<Border>().Single(x=>x.Name=="WidgetInspectorNavigation");
+            var editorRight=StudioTestChildren(appearance).OfType<Border>().Single(x=>x.Name=="WidgetInspectorProperties");
+            var previewRoot=(ContentControl)((Viewbox)StudioTestChildren(appearance).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview").Child).Child;
+            var draftView=(FrameworkElement)previewRoot.Content;
+            var chosenDigits=DraftPreviewNodes(draftView).Single(x=>DraftRole(x).StartsWith("time "));
+            var digitPoint=chosenDigits.TranslatePoint(new Point(5,chosenDigits.ActualHeight*.5),previewRoot);
+            string picked=DraftPickRoleAt(draftView,digitPoint,previewRoot);
+            CheckStudio(picked=="time"&&Grid.GetColumn(editorLeft)==0&&Grid.GetColumn(editorRight)==2&&stagePanes.ActualHeight>500,
+                "The full widget workspace renders sections, main preview and settings side by side; clicking digits identifies Time");
+            ((Action<string>)previewRoot.Tag)(picked);measure();
+            var pickedRole=StudioTestChildren(editorRight).OfType<ComboBox>().Single(x=>x.Name=="WidgetColorRole");
+            CheckStudio(pickedRole.SelectedItem.Equals(VisualColors("clock").Single(x=>x[0]=="time")[1])&&
+                StudioTestChildren(editorRight).OfType<CheckBox>().Any(x=>x.Name=="InspectorPreviewElementVisibility")&&
+                StudioTestChildren(previewRoot).OfType<Grid>().Any(x=>x.Name=="HighlightedPinnedPreview"),
+                "Selecting a preview element highlights it and loads its color and visibility in the right pane");
+            capture("18-clock-full-inspector");
+            d.stage.Measure(new Size(710,450));d.stage.Arrange(new Rect(0,0,710,450));d.stage.UpdateLayout();
+            CheckStudio(Grid.GetColumn(editorLeft)==1&&Grid.GetRow(editorRight)==1,"Compact viewport moves sections on top, keeping preview beside settings");
+            measure();
+
             StudioTestClick(appearance,"Элементы");
             var part=StudioTestChildren(appearance).OfType<CheckBox>().Single(item=>Equals(item.Content,"День недели"));part.IsChecked=false;
             StudioTestClick(appearance,"Шрифт и цвета");
@@ -431,6 +453,23 @@ public partial class Desk {
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
             d.CheckMusicWaves();
+            var playerLook=d.p.Layout["music"];var originalPlayerLook=playerLook.Look.Copy();playerLook.Look.WaveOn=true;
+            d.EditWidget("music");measure();var playerEditor=(Grid)d.stage.Children[1];
+            var playerPreview=(ContentControl)((Viewbox)StudioTestChildren(playerEditor).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview").Child).Child;
+            var demo=DraftPreviewNodes((FrameworkElement)playerPreview.Content).Single(x=>DraftRole(x)=="waves");
+            var point=demo.TranslatePoint(new Point(demo.ActualWidth*.5,demo.ActualHeight*.5),playerPreview);
+            string playerRole=DraftPickRoleAt((FrameworkElement)playerPreview.Content,point,playerPreview);
+            CheckStudio(playerRole=="waves","Clicking the wave visual selects its custom settings");
+            ((Action<string>)playerPreview.Tag)(playerRole);measure();capture("19-music-full-inspector");
+            var waveStyle=StudioTestChildren(playerEditor).OfType<ComboBox>().Single(x=>x.Name=="MusicWaveStyle");
+            var wavePlacement=StudioTestChildren(playerEditor).OfType<ComboBox>().Single(x=>x.Name=="MusicWaveSlot");
+            foreach(var menu in new[]{waveStyle,wavePlacement}){
+                menu.ApplyTemplate();
+                CheckStudio(menu.Template.FindName("SelectSurface",menu) is Border&&menu.Template.FindName("PART_Popup",menu) is Popup,
+                    "The source Wave selectors use Slot styling and keep native dropdown behavior");
+            }
+            StudioTestOutside(playerEditor);playerLook.Look=originalPlayerLook;
+            log.Add("PASS full-size editor, responsive panes, selectable preview elements and themed wave selectors");
             log.Add("PASS audio visualizer editor, eight rendered styles, six slots, stationary columns, reset and persistence");
             CheckStudio(IsSlotUpdateFile("slot.exe")&&IsSlotUpdateFile("DeskLayers.exe")&&!IsSlotUpdateFile("unrelated.exe")&&
                 CanReplaceSlotAssembly(new AssemblyName("DeskLayers, Version=0.10.22.0"),new AssemblyName("Slot, Version=0.10.23.0"))&&
@@ -503,7 +542,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.32","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="0.10.33","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

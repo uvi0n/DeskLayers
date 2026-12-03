@@ -97,9 +97,9 @@ public partial class Desk {
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
             if(draft.Artist)details.Children.Add(MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent"));
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
-            var coverPreview=draft.Art?DraftCover(draft,MusicCoverSize(playLayout),0):null;
+            var coverPreview=draft.Art?MarkDraftRole(DraftCover(draft,MusicCoverSize(playLayout),0),"album-art"):null;
             var barPreview=MarkDraftRole(MusicTimelinePreview(draft,timelineInk),"timeline accent");
-            var buttonPreview=draft.Controls?MarkDraftRole(TransportPreview(TransportStyle(draft),transportInk,draft),"transport text"):null;
+            var buttonPreview=draft.Controls?MarkDraftRole(TransportPreview(TransportStyle(draft),transportInk,draft),"player-controls transport text"):null;
             var lyrics=draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null;
             if(lyrics!=null)foreach(var part in DraftPreviewNodes(lyrics).ToArray()){
                 if(part.Name=="CurrentLyricRow")MarkDraftRole(part,"lyrics text");
@@ -109,12 +109,12 @@ public partial class Desk {
             PlaceMusicParts(body,playLayout,coverPreview,details,
                 draft.Player?MarkDraftRole(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)),"player-name accent"):null,
                 barPreview,buttonPreview,
-                draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"transport text"):null,
-                lyrics,WavePreview(draft),MusicWaveSlot(draft));
-        }else if(id=="pulse")body.Children.Add(MarkDraftRole(PulseWidgetPreview(draft),"text accent"));
-        else if(id=="launcher")body.Children.Add(MarkDraftRole(LauncherWidgetPreview(draft),"text accent"));
-        else if(id=="tasks")body.Children.Add(MarkDraftRole(TodayTasksWidgetPreview(draft),"text accent"));
-        else if(id=="battery")body.Children.Add(MarkDraftRole(BatteryWidgetPreview(draft),"text accent"));
+                draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
+                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft));
+        }else if(id=="pulse")body.Children.Add(PulseWidgetPreview(draft));
+        else if(id=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
+        else if(id=="tasks")body.Children.Add(TodayTasksWidgetPreview(draft));
+        else if(id=="battery")body.Children.Add(BatteryWidgetPreview(draft));
         else if(id=="markets"){
             var marketPreview=(StackPanel)MarketsWidgetPreview(draft);body.Children.Add(marketPreview);
             foreach(var node in DraftPreviewNodes(marketPreview).ToArray()){
@@ -126,13 +126,14 @@ public partial class Desk {
             if(header.Length>1)MarkDraftRole(header[1],"market-status accent");
         }
         else if(IsMedia(id)){
-            var media=MediaSurface(id,300,draft);body.Children.Add(media);
+            var media=MediaSurface(id,300,draft);body.Children.Add(MarkDraftRole(media,"media-content"));
             var placeholder=((Panel)media).Children.OfType<Border>().FirstOrDefault();
             if(placeholder!=null&&placeholder.Child is Panel){
+                MarkDraftRole(placeholder,"media-placeholder");
                 var labels=((Panel)placeholder.Child).Children.OfType<TextBlock>().ToArray();
-                for(int i=0;i<labels.Length;i++)MarkDraftRole(labels[i],i==1?"text":"accent");
+                for(int i=0;i<labels.Length;i++)MarkDraftRole(labels[i],i==1?"media-placeholder text":"media-placeholder accent");
             }
-            foreach(var message in ((Panel)media).Children.OfType<TextBlock>())MarkDraftRole(message,"text");
+            foreach(var message in ((Panel)media).Children.OfType<TextBlock>())MarkDraftRole(message,"media-error text");
         }
         else if(id=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(MarkDraftRole(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)),"heading text"));
@@ -165,14 +166,14 @@ public partial class Desk {
             var noteInk=WidgetBrush(draft,"note-text",ink);
             if(WidgetPart(draft,"note-toolbar")){var row=new WrapPanel();foreach(string mark in new[]{"↶","↷","B","I","U","☷","⋯"}){
                 var button=NoteTool(mark,mark,null);button.Foreground=noteInk;button.Background=Brushes.Transparent;button.IsHitTestVisible=false;row.Children.Add(button);}
-                body.Children.Add(row);}
+                body.Children.Add(MarkDraftRole(row,"note-toolbar"));}
             if(WidgetPart(draft,"note-text"))body.Children.Add(MarkDraftRole(Label(L("На сегодня\n\n□  Завершить макет","Today\n\n□  Finish the mockup"),18,noteInk),"note-text text"));
             if(id=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(MarkDraftRole(new System.Windows.Shapes.Path{
                 Data=Geometry.Parse("M2,18 Q15,1 30,12 T66,10 T112,12"),Stroke=WidgetBrush(draft,"note-ink",ColorBrush("#6280D9")),StrokeThickness=2,Margin=new Thickness(2,3,0,0)},"note-ink"));
         }
         else if(p.StudioBlocks.ContainsKey(id)){
-            body.Width=420;var layout=StudioLayoutView(p.StudioBlocks[id],draft);body.Children.Add(layout);
-            foreach(var cell in layout.Children.OfType<Border>())if(cell.Child is TextBlock||cell.Child is System.Windows.Shapes.Ellipse||cell.Child is Border)MarkDraftRole((FrameworkElement)cell.Child,"text");
+            body.Width=420;var layout=StudioLayoutView(p.StudioBlocks[id],draft);body.Children.Add(MarkDraftRole(layout,"content"));
+            foreach(var cell in layout.Children.OfType<Border>())if(cell.Child is TextBlock||cell.Child is System.Windows.Shapes.Ellipse||cell.Child is Border)MarkDraftRole((FrameworkElement)cell.Child,"content text");
         }
         else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(MarkDraftRole(Label(t.Text,t.FontSize,ink),"text"));
         double scale=draft.Scale>0?draft.Scale:p.Scale;

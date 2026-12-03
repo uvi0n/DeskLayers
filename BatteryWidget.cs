@@ -240,7 +240,7 @@ public partial class Desk {
         var accent=WidgetBrush(pos,"accent",ThemeWidgetAccent(pos));
         if(rows.Length==0){
             var empty=Label(L("Нет данных о заряде","No battery readings"),12,foreground);
-            empty.TextWrapping=TextWrapping.Wrap;host.Children.Add(empty);
+            empty.TextWrapping=TextWrapping.Wrap;host.Children.Add(isPreview?MarkDraftRole(empty,"text"):empty);
         }else{
             var wrap=new WrapPanel();
             foreach(var d in rows){
@@ -250,14 +250,14 @@ public partial class Desk {
                 System.Windows.Automation.AutomationProperties.SetName(item,d.Name+" "+value);
                 if(opts.ShowIcons){
                     var glyph=Label(BatteryGlyph(d.Kind),14,accent);
-                    glyph.FontFamily=new FontFamily("Segoe MDL2 Assets");glyph.VerticalAlignment=VerticalAlignment.Center;glyph.Margin=new Thickness(0,0,5,0);item.Children.Add(glyph);
+                    glyph.FontFamily=new FontFamily("Segoe MDL2 Assets");glyph.VerticalAlignment=VerticalAlignment.Center;glyph.Margin=new Thickness(0,0,5,0);item.Children.Add(isPreview?MarkDraftRole(glyph,"accent"):glyph);
                 }
                 if(opts.ShowNames){
                     var label=Label(d.Name,11,foreground);label.TextTrimming=TextTrimming.CharacterEllipsis;label.MaxWidth=95;label.VerticalAlignment=VerticalAlignment.Center;
-                    label.Margin=new Thickness(0,0,5,0);item.Children.Add(label);
+                    label.Margin=new Thickness(0,0,5,0);item.Children.Add(isPreview?MarkDraftRole(label,"text"):label);
                 }
                 var pc=Label(value+(d.Charging?" \u26A1":""),16,foreground);pc.FontWeight=FontWeights.SemiBold;pc.VerticalAlignment=VerticalAlignment.Center;
-                item.Children.Add(pc);wrap.Children.Add(item);
+                item.Children.Add(isPreview?MarkDraftRole(pc,"text"):pc);wrap.Children.Add(item);
             }
             host.Children.Add(wrap);
         }
@@ -265,7 +265,7 @@ public partial class Desk {
             var status=isPreview?L("Пример","Preview"):rows.Length==0
                 ?(opts.UseCompanion?L("BatteryHub / Windows · нет подходящих устройств","BatteryHub / Windows · no matching devices"):L("Windows · BatteryHub выключен","Windows · BatteryHub disabled"))
                 :String.Join(" + ",rows.Select(x=>x.Source).Distinct());
-            var cap=Label(status,9,foreground);cap.Opacity=.65;cap.Margin=new Thickness(0,4,0,0);cap.TextWrapping=TextWrapping.Wrap;host.Children.Add(cap);
+            var cap=Label(status,9,foreground);cap.Opacity=.65;cap.Margin=new Thickness(0,4,0,0);cap.TextWrapping=TextWrapping.Wrap;host.Children.Add(isPreview?MarkDraftRole(cap,"text"):cap);
         }
     }
     void AddBatteryOptions(StackPanel box,Placement draft,Action redraw){
@@ -320,6 +320,8 @@ public partial class Desk {
         var draft=new Placement();draft.Battery.Filter="headset";draft.Battery.ShowNames=true;
         var model=json.Deserialize<BatteryOptions>(json.Serialize(draft.Battery.Copy()));
         var preview=BatteryWidgetPreview(draft);
+        var parts=StudioTestChildren(preview).OfType<TextBlock>().ToArray();
+        CheckStudio(parts.Any(x=>x.Text=="22%"&&DraftRole(x)=="text")&&parts.Any(x=>x.Text==BatteryGlyph("headset")&&DraftRole(x)=="accent"),"Battery preview percentage and icon select the actual text and accent colors");
         CheckStudio(!model.UseCompanion&&model.ShowNames&&model.Filter=="headset"&&StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="22%")&&!StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="85%"),"Battery filter applies to preview and companion access stays opt-in");
     }
 }
