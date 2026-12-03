@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -84,6 +84,7 @@ public partial class Desk {
         }
     }
     async void CheckUpdate(){
+        if(fullscreenPaused){if(p.AutoUpdate)updateBlockedByFullscreen=true;return;}
         if(updateAttempt!=null||!p.AutoUpdate||quitting)return;
         var attempt=new CancellationTokenSource(TimeSpan.FromMinutes(15));updateAttempt=attempt;
         string temporary=null;
@@ -104,7 +105,7 @@ public partial class Desk {
             using(var payload=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None,UpdateChunkBytes,true)){
                 digest=await ReadUpdateResponseAsync(repository+"v"+ver.ToString(3)+"/Slot.exe",payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token);
             }
-            if(!String.Equals(digest,release.sha256,StringComparison.OrdinalIgnoreCase)||!p.AutoUpdate||quitting)return;
+            if(!String.Equals(digest,release.sha256,StringComparison.OrdinalIgnoreCase)||!p.AutoUpdate||quitting||fullscreenPaused)return;
             attempt.Token.ThrowIfCancellationRequested();
             var assembly=AssemblyName.GetAssemblyName(temporary);
             if(assembly.Name!="Slot"||assembly.Version!=ver)return;

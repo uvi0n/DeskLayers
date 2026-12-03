@@ -5,6 +5,7 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Xml;
@@ -68,23 +69,28 @@ sealed class MarketBook {
             return true;
         }catch(OverflowException){result=0;return false;}
     }
-    public Task RefreshAsync(){
+    public Task RefreshAsync(CancellationToken cancel){
         lock(gate){
             if(inFlight!=null&&!inFlight.IsCompleted)return inFlight;
             var now=DateTimeOffset.UtcNow;
             bool needFiat=now>=nextFiat,needCrypto=now>=nextCrypto;
             if(!needFiat&&!needCrypto)return Task.FromResult(0);
-            inFlight=Task.WhenAll(needFiat?ReadFiat(now):Task.FromResult(0),needCrypto?ReadCrypto():Task.FromResult(0));
+            inFlight=Task.WhenAll(needFiat?ReadFiat(now,cancel):Task.FromResult(0),needCrypto?ReadCrypto(cancel):Task.FromResult(0));
             return inFlight;
         }
     }
-    async Task ReadFiat(DateTimeOffset now){
+    async Task ReadFiat(DateTimeOffset now,CancellationToken cancel){
         Quotes fresh=null;
         try{
             var date=now.ToOffset(MoscowOffset).Date;
-            var bytes=await http.GetByteArrayAsync(FiatUrl+date.ToString("dd'/'MM'/'yyyy",CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            byte[] bytes;
+            using(var reply=await http.GetAsync(FiatUrl+date.ToString("dd'/'MM'/'yyyy",CultureInfo.InvariantCulture),cancel).ConfigureAwait(false)){
+                reply.EnsureSuccessStatusCode();cancel.ThrowIfCancellationRequested();
+                bytes=await reply.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            }
             using(var stream=new MemoryStream(bytes,false))fresh=ParseFiat(stream,date);
         }catch(HttpRequestException){}catch(TaskCanceledException){}catch(XmlException){}
+        if(cancel.IsCancellationRequested)return;
         lock(gate){
             if(fresh!=null&&(fiat==null||fresh.At>=fiat.At))fiat=fresh;
             var checkedAt=DateTimeOffset.UtcNow;
@@ -95,12 +101,17 @@ sealed class MarketBook {
             }
         }
     }
-    async Task ReadCrypto(){
+    async Task ReadCrypto(CancellationToken cancel){
         Quotes fresh=null;
         try{
-            var json=await http.GetStringAsync(CryptoUrl).ConfigureAwait(false);
+            string json;
+            using(var reply=await http.GetAsync(CryptoUrl,cancel).ConfigureAwait(false)){
+                reply.EnsureSuccessStatusCode();cancel.ThrowIfCancellationRequested();
+                json=await reply.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
             fresh=ParseCrypto(json,DateTimeOffset.UtcNow);
         }catch(HttpRequestException){}catch(TaskCanceledException){}catch(ArgumentException){}catch(InvalidOperationException){}
+        if(cancel.IsCancellationRequested)return;
         lock(gate){
             if(fresh!=null)crypto=fresh;
             nextCrypto=DateTimeOffset.UtcNow.AddSeconds(fresh==null?45:55);

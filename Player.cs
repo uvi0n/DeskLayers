@@ -189,13 +189,14 @@ public partial class Desk {
     void TimelineChanged(GlobalSystemMediaTransportControlsSession s,TimelinePropertiesChangedEventArgs e){QueueMediaUpdate(s);}
     static Visibility ShowIf(bool on){return on?Visibility.Visible:Visibility.Collapsed;}
     void UpdatePlayer(){
+        if(fullscreenPaused||quitting)return;
         var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
         timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
         // Reserve room for elapsed/duration so proportional digits cannot move the bar on every tick.
         timeline.ColumnDefinitions[0].MinWidth=pos.Time?32:0;timeline.ColumnDefinitions[2].MinWidth=pos.Time?32:0;endTime.TextAlignment=TextAlignment.Right;
         var sourceSession=session;
-        UpdateVolumePolling(sourceSession!=null&&!studioFocus&&pos.Visible&&pos.Volume);
+        UpdateVolumePolling(sourceSession!=null&&!WidgetsSuppressed&&pos.Visible&&pos.Volume);
         if(sourceSession==null){
             previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
             RefreshMusicVisualizer(pos,null);
@@ -216,7 +217,7 @@ public partial class Desk {
         PaintTime();
         var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics?1000:LyricStyle(pos)=="karaoke"?90:160);
         if(progress.Interval!=refresh)progress.Interval=refresh;
-        bool needsProgress=playing&&(pos.Time||pos.TrackBar||pos.StudioLyrics)&&pos.Visible&&!studioFocus;
+        bool needsProgress=playing&&(pos.Time||pos.TrackBar||pos.StudioLyrics)&&pos.Visible&&!WidgetsSuppressed;
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
         RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();

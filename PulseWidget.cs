@@ -102,7 +102,7 @@ public partial class Desk {
         group.Unloaded+=delegate{if(repaintPulseInspector==repaint)repaintPulseInspector=null;};
     }
     void RefreshPulseReadings(){
-        if(quitting||IsDesignSelfTest||pulseSampling||System.Diagnostics.Stopwatch.GetTimestamp()<nextPulseSample)return;
+        if(quitting||fullscreenPaused||IsDesignSelfTest||pulseSampling||System.Diagnostics.Stopwatch.GetTimestamp()<nextPulseSample)return;
         nextPulseSample=System.Diagnostics.Stopwatch.GetTimestamp()+2*System.Diagnostics.Stopwatch.Frequency;
         pulseSampling=true;
         ThreadPool.QueueUserWorkItem(delegate{
@@ -111,7 +111,7 @@ public partial class Desk {
             if(Dispatcher.HasShutdownStarted||Dispatcher.HasShutdownFinished)return;
             Dispatcher.BeginInvoke(new Action(delegate{
                 pulseSampling=false;
-                if(quitting)return;
+                if(quitting||fullscreenPaused)return;
                 bool changed=false;
                 for(int i=0;i<4;i++)if(next[i].HasValue!=pulseSnapshot[i].HasValue||
                     (next[i].HasValue&&Math.Round(next[i].Value)!=Math.Round(pulseSnapshot[i].Value))){changed=true;break;}

@@ -30,6 +30,7 @@ public class Profile {
     public bool WeatherConditionChecked;
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
     public List<string> RecentAccents=new List<string>();
+    public bool PauseOnFullscreen=true;
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
     public string StudioSelectedWallpaper="";
     public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();
@@ -130,7 +131,7 @@ public partial class Desk : Window {
             "Unreadable old profile is not mistaken for a fresh install");
     }
     async Task Connect() {
-        if(quitting||connectingMedia||manager!=null)return;
+        if(quitting||fullscreenPaused||connectingMedia||manager!=null)return;
         connectingMedia=true;mediaRetry.Stop();mediaRetry.Tick-=RetryMedia;mediaRetry.Tick+=RetryMedia;
         try{
             manager=await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
@@ -141,7 +142,7 @@ public partial class Desk : Window {
             }
         }catch(Exception){}
         finally{
-            connectingMedia=false;if(manager==null&&!quitting)mediaRetry.Start();
+            connectingMedia=false;if(manager==null&&!quitting&&!fullscreenPaused)mediaRetry.Start();
         }
     }
     void RetryMedia(object sender,EventArgs args){if(quitting){mediaRetry.Stop();return;}Connect();}
@@ -151,7 +152,7 @@ public partial class Desk : Window {
         catch(Exception){return false;}
     }
     void Bind() {
-        if(manager==null||quitting)return;
+        if(manager==null||quitting||fullscreenPaused)return;
         var preferred=manager.GetCurrentSession();
         if(!IsLiveMedia(preferred)){
             var active=manager.GetSessions().Where(IsLiveMedia).Take(2).ToArray();
@@ -182,6 +183,7 @@ public partial class Desk : Window {
         }catch(Exception){return null;}
     }
     async void RefreshTrack(){
+        if(fullscreenPaused||quitting)return;
         int request=++revision;var source=session;readingTrack=true;
         try{
             if(source==null){
@@ -300,7 +302,7 @@ public partial class Desk : Window {
         PaintOpenUtilityBuilder();
     }
     void RefreshSystemWidgetDemand(){
-        if(IsDesignSelfTest||quitting)return;
+        if(IsDesignSelfTest||quitting||fullscreenPaused)return;
         bool needPulse=(!studioFocus&&(UtilityWidgetVisible("pulse")||UtilityBlockIsOnDesktop(b=>PulseBuilderMetric(b.Content)!=null)))||
             (IsVisible&&OpenUtilityBuilderNeeds("pulse"));
         bool needBattery=(!studioFocus&&(UtilityWidgetVisible("battery")||UtilityBlockIsOnDesktop(b=>b.Content=="Заряд устройства")))||
@@ -333,7 +335,7 @@ public partial class Desk : Window {
         if(redrawMarketInspector!=null)redrawMarketInspector();
     }
     async void RequestMarketRefresh(bool force=false){
-        if(IsDesignSelfTest||quitting)return;
+        if(IsDesignSelfTest||quitting||fullscreenPaused)return;
         if(marketRefreshTimer==null){
             marketRefreshTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(60)};
             marketRefreshTimer.Tick+=(sender,args)=>{
@@ -347,26 +349,33 @@ public partial class Desk : Window {
         var now=DateTime.UtcNow;
         if(marketRefreshRunning||(now<nextMarketRefresh&&(!force||now<nextMarketRefresh.AddSeconds(-50))))return;
         marketRefreshRunning=true;nextMarketRefresh=now.AddSeconds(60);
-        try{await marketBook.RefreshAsync();}
+        var work=BackgroundWorkToken;
+        try{await marketBook.RefreshAsync(work);}
+        catch(OperationCanceledException){}
         catch(Exception ex){System.Diagnostics.Trace.TraceWarning("Market rates: "+ex.Message);}
-        finally{marketRefreshRunning=false;RefreshMarketViews();}
+        finally{marketRefreshRunning=false;if(!fullscreenPaused&&!work.IsCancellationRequested)RefreshMarketViews();else nextMarketRefresh=DateTime.MinValue;}
     }
     void Tick() {
-        minute.Stop(); if(studioFocus)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
+        minute.Stop(); if(WidgetsSuppressed)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
         if(HasMarketsOnDesktop())RequestMarketRefresh();
         RefreshSystemWidgetDemand();
         minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
-        if(fetching||IsDesignSelfTest)return;fetching=true;int id=locationRequest;
+        if(fetching||IsDesignSelfTest||fullscreenPaused)return;fetching=true;int id=locationRequest;var work=BackgroundWorkToken;
         try{
             string url=String.Format(CultureInfo.InvariantCulture,"https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,weather_code,is_day",p.Latitude,p.Longitude);
-            var data=json.DeserializeObject(await http.GetStringAsync(url)) as Dictionary<string,object>;
+            Dictionary<string,object> data;
+            using(var reply=await http.GetAsync(url,work)){
+                reply.EnsureSuccessStatusCode();work.ThrowIfCancellationRequested();
+                data=json.DeserializeObject(await reply.Content.ReadAsStringAsync()) as Dictionary<string,object>;
+            }
+            work.ThrowIfCancellationRequested();
             if(id!=locationRequest)return;
             double temp;int? code;bool? day;
             if(!TryCurrentWeather(data,out temp,out code,out day))throw new FormatException("Unexpected Open-Meteo current weather response");
             p.Forecast=temp.ToString("0.#",UiCulture)+" °C";p.WeatherCode=code;p.WeatherIsDay=day;p.WeatherConditionChecked=true;p.Updated=DateTime.UtcNow;retry=DateTime.MinValue;Save();UpdateWeatherFields();
-        }catch(Exception){if(id==locationRequest){retry=DateTime.UtcNow.AddMinutes(5);UpdateWeatherFields();}}
+        }catch(Exception){if(!work.IsCancellationRequested&&id==locationRequest&&!fullscreenPaused){retry=DateTime.UtcNow.AddMinutes(5);UpdateWeatherFields();}}
         finally{fetching=false;}
     }
     void OpenDeskLink(string url){
@@ -424,6 +433,10 @@ public partial class Desk : Window {
         themes.SelectionChanged+=(sender,args)=>{string custom;accent.Text=p.ThemeAccents.TryGetValue((string)themes.SelectedItem,out custom)?custom:"";};
         motion.Children.Add(StudioTitle(L("Плавные переходы","Smooth transitions"),21));motion.Children.Add(Label(L("Мягкое появление страниц и панели настройки.","Fade and slide between pages and settings."),13,StudioMuted));
         var transitions=Option(motion,L("Анимировать переходы","Animate transitions"),p.StudioMotion);
+        var fullscreen=Option(motion,L("Пауза Slot в полноэкранном режиме","Pause Slot in full screen"),p.PauseOnFullscreen);
+        fullscreen.Name="SlotFullscreenPauseOption";
+        motion.Children.Add(GuideText(L("Когда игра или видео занимает экран, Slot не обновляет виджеты и откладывает фоновые загрузки.",
+            "When a game or video fills the screen, Slot pauses widgets and defers background downloads."),12,StudioMuted));
         desktop.Children.Add(StudioTitle(L("Рабочий стол","Desktop"),21));
         var sw=Option(desktop,L("Скрывать виджеты в Alt+Tab","Hide widgets from Alt+Tab"),p.HideSwitcher);var desk=Option(desktop,L("Оставлять виджеты при Win+D","Keep widgets visible with Win+D"),p.StayDesktop);
         weatherPanel.Children.Add(StudioTitle(L("Город · Open-Meteo","City · Open-Meteo"),21));var city=new TextBox{Text=p.City};weatherPanel.Children.Add(city);var selectedCity=CitySearch(w,weatherPanel,city);
@@ -444,7 +457,7 @@ public partial class Desk : Window {
                 if(!startupChanged)startup.IsChecked=StartupEnabled();
                 if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";p.WeatherCode=null;p.WeatherIsDay=null;p.WeatherConditionChecked=false;retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
-                p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
+                p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;p.PauseOnFullscreen=fullscreen.IsChecked==true;CheckFullscreenState(true);
                 p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
                 SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=!startupChanged?L("Остальные настройки сохранены. Windows не разрешила изменить автозапуск.","Other settings saved. Windows did not let Slot change startup."):(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите Slot.","Saved. Restart Slot."):L("Сохранено","Saved");
             }catch(Exception){message.Text=L("Не удалось сохранить настройки.","Could not save your settings.");}

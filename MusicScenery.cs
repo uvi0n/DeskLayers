@@ -67,7 +67,7 @@ public partial class Desk {
     void RefreshMusicScenery(){
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
-        bool shown=!studioFocus&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
+        bool shown=!WidgetsSuppressed&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
         if(!shown||!AllowMusicGlow(pos)){
             musicCombined=null;hasAmbientColor=false;visualAnimated=false;
             if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;

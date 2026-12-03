@@ -119,7 +119,7 @@ public partial class Desk {
             }
         }
     }
-    static FrameworkElement WallpaperCardArt(WallpaperCardSpec entry,bool animate){
+    FrameworkElement WallpaperCardArt(WallpaperCardSpec entry,bool animate){
         var preview=new Grid{Background=WallpaperCardBrush(entry),ClipToBounds=true,IsHitTestVisible=false};
         if(entry.Category=="preset"){
             var detail=new DrawingGroup();
@@ -134,13 +134,17 @@ public partial class Desk {
             var translate=new TranslateTransform(-.20,.04);glow.RelativeTransform=translate;
             var haze=new Rectangle{Fill=glow,Opacity=.48};preview.Children.Add(haze);
             var duration=TimeSpan.FromSeconds(entry.Motif=="orbit"?8.5:6.5);
-            preview.Loaded+=(sender,args)=>{
+            Action stop=()=>{translate.BeginAnimation(TranslateTransform.XProperty,null);haze.BeginAnimation(UIElement.OpacityProperty,null);};
+            Action match=()=>{
+                if(fullscreenPaused||!preview.IsVisible){stop();return;}
                 var cycle=new DoubleAnimation(-.22,.25,duration){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
                     EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
                 translate.BeginAnimation(TranslateTransform.XProperty,cycle);
                 haze.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.25,.58,TimeSpan.FromSeconds(4.5)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
             };
-            preview.Unloaded+=(sender,args)=>{translate.BeginAnimation(TranslateTransform.XProperty,null);haze.BeginAnimation(UIElement.OpacityProperty,null);};
+            preview.Loaded+=(sender,args)=>{FullscreenActivityChanged-=match;FullscreenActivityChanged+=match;match();};
+            preview.IsVisibleChanged+=(sender,args)=>{if(preview.IsLoaded)match();};
+            preview.Unloaded+=(sender,args)=>{FullscreenActivityChanged-=match;stop();};
         }
         return preview;
     }

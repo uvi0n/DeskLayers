@@ -45,7 +45,7 @@ public partial class Desk {
         return !String.IsNullOrEmpty(expected)&&String.Equals(expected,actual,StringComparison.OrdinalIgnoreCase);
     }
     string CurrentVolumeSource(){
-        return session==null||studioFocus||!p.Layout["music"].Visible||!p.Layout["music"].Volume?null:session.SourceAppUserModelId;
+        return session==null||WidgetsSuppressed||!p.Layout["music"].Visible||!p.Layout["music"].Volume?null:session.SourceAppUserModelId;
     }
     static Slider VolumeControl(double value,Brush ink){
         var slider=new Slider{Minimum=0,Maximum=100,Value=value,Height=22,Width=CompactVolumeWidth,TickFrequency=1,SmallChange=2,LargeChange=10,
@@ -150,7 +150,7 @@ public partial class Desk {
         }finally{updatingVolume=false;}
     }
     void ReadVolumeControl(){
-        if(volumeSlider==null||IsDesignSelfTest||draggingVolume||volumeCommit.IsEnabled||studioFocus||!p.Layout["music"].Visible||!p.Layout["music"].Volume)return;
+        if(volumeSlider==null||IsDesignSelfTest||draggingVolume||volumeCommit.IsEnabled||WidgetsSuppressed||!p.Layout["music"].Visible||!p.Layout["music"].Volume)return;
         string source=CurrentVolumeSource();
         if(!String.Equals(source,volumeReadSource,StringComparison.OrdinalIgnoreCase)){volumeReadSource=source;nextVolumeRead=DateTime.MinValue;lastAudibleVolume=55;}
         if(DateTime.UtcNow<nextVolumeRead)return;
