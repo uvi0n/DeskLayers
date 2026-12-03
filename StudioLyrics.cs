@@ -743,7 +743,7 @@ public partial class Desk {
         CheckStudio(lyricTeaser.Visibility==Visibility.Visible,"Seeking to the beginning restores the cue preview");
         var untimedEnd=ReadTimedLyrics("[00:02]Ending fixture");
         CheckStudio(LastLyricStop(untimedEnd,0,4)==4&&LastLyricStop(untimedEnd,0,90)<12,"Last line without explicit end does not stay through the whole instrumental outro");
-        var motion=new LyricView();motion.SetLook(draft,Brushes.White,Brushes.Gray);motion.SetLines(longLine,new[]{"New line"},false);
+        var motionDraft=draft.Draft();motionDraft.Look.LyricFadeMs=800;var motion=new LyricView();motion.SetLook(motionDraft,Brushes.White,Brushes.Gray);motion.SetLines(longLine,new[]{"New line"},false);
         motion.Measure(new Size(135,500));motion.Arrange(new Rect(0,0,135,500));motion.UpdateLayout();
         var animatedRow=motion.Children.OfType<Grid>().Single();
         var previousSecond=motion.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().First();
@@ -752,10 +752,13 @@ public partial class Desk {
             "Upcoming and sung text use the same baseline metrics, including after a wrapped line");
         motion.SetLines("New line",new[]{"Further line"},true,true,900);
         var outgoing=animatedRow.Children.OfType<Canvas>().Single().Children.OfType<TextBlock>().Single();
-        motion.Measure(new Size(135,500));
         CheckStudio(outgoing.Visibility==Visibility.Visible&&outgoing.Text==longLine&&
-            ((TranslateTransform)animatedRow.RenderTransform).HasAnimatedProperties&&animatedRow.DesiredSize.Height<firstHeight/2,
-            "Wrapped outgoing lyrics animate independently without changing the new row height");
+            ((TranslateTransform)animatedRow.RenderTransform).HasAnimatedProperties,
+            "Wrapped outgoing lyrics animate independently");
+        // Force a new measure in this detached visual; no dispatcher layout tick is running.
+        animatedRow.InvalidateMeasure();motion.InvalidateMeasure();motion.Measure(new Size(135,500));
+        CheckStudio(animatedRow.DesiredSize.Height<firstHeight/2,
+            "Wrapped outgoing layer cannot participate in the new row size: "+firstHeight+" -> "+animatedRow.DesiredSize.Height);
         motion.SetLines("Jumped on seek",new string[0],false);
         CheckStudio(outgoing.Visibility==Visibility.Collapsed,"Seeking resets the previous slide");
         trackLyrics=priorLines;currentReadableLyrics=priorReadable;InvalidateLyrics();RenderStudioLyrics(0);

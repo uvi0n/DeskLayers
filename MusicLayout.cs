@@ -134,7 +134,8 @@ public partial class Desk {
     sealed class InlineMusicControls : Panel {
         public readonly FrameworkElement Buttons,Volume;
         readonly bool left;
-        const double Gap=6,VolumeWidth=82;
+        bool wrapped;
+        const double Gap=6,VolumeWidth=82,MinInlineWidth=63;
         public InlineMusicControls(FrameworkElement buttons,FrameworkElement volume,bool onLeft){
             Name="MusicInlineControls";Buttons=buttons;Volume=volume;left=onLeft;ClipToBounds=true;
             buttons.HorizontalAlignment=HorizontalAlignment.Center;volume.HorizontalAlignment=HorizontalAlignment.Stretch;
@@ -142,13 +143,27 @@ public partial class Desk {
         }
         protected override Size MeasureOverride(Size area){
             Buttons.Measure(area);
-            double available=Math.Max(0,Math.Min(VolumeWidth,area.Width-Buttons.DesiredSize.Width-Gap));
+            double remaining=area.Width-Buttons.DesiredSize.Width-Gap;
+            // Keep a useful slider when a narrow layout also contains cover art or waves.
+            wrapped=Volume.Visibility!=Visibility.Collapsed&&remaining<MinInlineWidth;
+            if(wrapped){
+                Volume.Measure(new Size(Math.Min(VolumeWidth,area.Width),area.Height));
+                return new Size(Math.Max(Buttons.DesiredSize.Width,Volume.DesiredSize.Width),Buttons.DesiredSize.Height+Volume.DesiredSize.Height);
+            }
+            double available=Math.Max(0,Math.Min(VolumeWidth,remaining));
             Volume.Measure(new Size(available,area.Height));
             double width=Buttons.DesiredSize.Width+Volume.DesiredSize.Width+(Volume.DesiredSize.Width>0?Gap:0);
             return new Size(width,Math.Max(Buttons.DesiredSize.Height,Volume.DesiredSize.Height));
         }
         protected override Size ArrangeOverride(Size area){
             double buttonWidth=Math.Min(area.Width,Buttons.DesiredSize.Width);
+            if(wrapped){
+                var height=Math.Min(area.Height,Buttons.DesiredSize.Height);
+                var width=Math.Min(area.Width,Volume.DesiredSize.Width);
+                Buttons.Arrange(new Rect((area.Width-buttonWidth)/2,0,buttonWidth,height));
+                Volume.Arrange(new Rect(left?0:area.Width-width,height,width,area.Height-height));
+                return area;
+            }
             double volumeWidth=Math.Min(Math.Max(0,area.Width-buttonWidth-Gap),Volume.DesiredSize.Width);
             double gap=volumeWidth>0?Gap:0;
             double buttonX=(area.Width-buttonWidth)/2;
@@ -303,9 +318,12 @@ public partial class Desk {
                 cluster.Measure(new Size(330,80));cluster.Arrange(new Rect(0,0,330,cluster.DesiredSize.Height));
                 var buttonOffset=System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Buttons);
                 var volumeOffset=System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Volume);
-                CheckStudio(side=="inline-left"?volumeOffset.X<buttonOffset.X:volumeOffset.X>buttonOffset.X,"Compact preview volume is placed beside the right transport edge: "+side);
+                CheckStudio(side=="inline-left"?volumeOffset.X<buttonOffset.X:volumeOffset.X>buttonOffset.X,"Compact preview volume is placed on the selected side of transport: "+side);
                 var previewVolume=StudioTestChildren(cluster.Volume).OfType<Slider>().Single();
                 CheckStudio(previewVolume.Width<CompactVolumeWidth,"Inline volume preview remains compact");
+                cluster.Measure(new Size(135,130));cluster.Arrange(new Rect(0,0,135,cluster.DesiredSize.Height));
+                CheckStudio(System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Volume).Y>System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Buttons).Y,
+                    "Compact volume remains accessible on narrow widgets");
                 CheckStudio(StudioTestChildren(visual).OfType<Border>().Single(x=>x.Name=="MusicLyricsDividerLine").Visibility==Visibility.Collapsed,
                     "Preview honors the hidden music divider");
                 ApplyMusicLayout(pos);ApplyVolumeAppearance(pos,Brushes.White);UpdatePlayer();
