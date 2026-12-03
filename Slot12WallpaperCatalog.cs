@@ -89,6 +89,7 @@ public partial class Desk {
         public string LicenseUrl{get;set;} public string Page{get;set;} public string Original{get;set;} public string Thumb{get;set;}
         public string Sha{get;set;} public string Color{get;set;} public int Width{get;set;} public int Height{get;set;}
         public int PageId{get;set;} public int Local{get;set;} public int Museum{get;set;} public string MuseumImage{get;set;}
+        public string OpenverseId{get;set;} public string OpenverseSource{get;set;}
         [ScriptIgnore] public BitmapSource Display;
     }
     sealed class SlotWallReply {
@@ -309,10 +310,58 @@ public partial class Desk {
             SlotMuseumItem(28560,"6644829f-f292-c5c4-a73c-0356a6fdbf0d",L("Спальня в Арле","The Bedroom"),L("Винсент ван Гог","Vincent van Gogh"),12614,9875)
         };
     }
+    sealed class SlotOpenverseReply {public SlotOpenverseRecord[] results{get;set;} public string next{get;set;}}
+    sealed class SlotOpenverseRecord{
+        public string id{get;set;} public string title{get;set;} public string creator{get;set;} public string source{get;set;}
+        public string foreign_landing_url{get;set;} public string license{get;set;} public string license_url{get;set;}
+        public int? width{get;set;} public int? height{get;set;} public bool? mature{get;set;}
+    }
+    static Uri SlotOpenverseThumb(string id){
+        Guid parsed;
+        return Guid.TryParseExact(id,"D",out parsed)?new Uri("https://api.openverse.org/v1/images/"+parsed.ToString("D")+"/thumb/"):null;
+    }
+    static Uri SlotOpenverseLanding(string source,string url){
+        if(source=="flickr"){
+            var photo=SlotWallUri(url,"www.flickr.com","/photos/");
+            return photo!=null&&Regex.IsMatch(photo.AbsolutePath,@"\A/photos/[a-zA-Z0-9_@.-]+/[0-9]+/?\z")?new Uri(photo.GetLeftPart(UriPartial.Path)):null;
+        }
+        if(source=="stocksnap"){
+            var photo=SlotWallUri(url,"stocksnap.io","/photo/");
+            return photo!=null&&Regex.IsMatch(photo.AbsolutePath,@"\A/photo/[a-zA-Z0-9-]+/?\z")?new Uri(photo.GetLeftPart(UriPartial.Path)):null;
+        }
+        return null;
+    }
+    static SlotWallItem ReadSlotOpenverseRecord(SlotOpenverseRecord value){
+        if(value==null||value.mature!=false||!value.width.HasValue||!value.height.HasValue)return null;
+        var thumb=SlotOpenverseThumb(value.id);var page=SlotOpenverseLanding(value.source,value.foreign_landing_url);
+        var rights=SlotWallUri(value.license_url,"creativecommons.org","/");
+        int width=value.width.Value,height=value.height.Value;
+        if(thumb==null||page==null||rights==null||!SlotWallGoodSize(width,height)||width<700||height<450)return null;
+        bool cc0=value.license=="cc0"&&rights.AbsolutePath=="/publicdomain/zero/1.0/";
+        bool by=(value.license=="by"||value.license=="by-sa")&&Regex.IsMatch(rights.AbsolutePath,@"\A/licenses/"+value.license+@"/(?:2\.0|2\.5|3\.0|4\.0)/?\z");
+        string author=SlotWallText(value.creator,110);
+        if(!cc0&&(!by||author.Length==0))return null;
+        string provider=value.source=="flickr"?"Flickr":"StockSnap",title=SlotWallText(value.title,140);
+        return new SlotWallItem{OpenverseId=value.id,OpenverseSource=value.source,Key="openverse:"+value.id,Title=title.Length>0?title:provider,
+            Artist=author.Length>0?author+" · "+provider:provider,License=cc0?"CC0":value.license=="by"?"CC BY":"CC BY-SA",
+            LicenseUrl=rights.AbsoluteUri,Page=page.AbsoluteUri,Thumb=thumb.AbsoluteUri,Width=width,Height=height};
+    }
+    static async Task<SlotOpenverseReply> SearchSlotOpenverse(string query,int quality,int page,CancellationToken cancel){
+        if(page<1||page>12)return null;
+        var uri=new Uri("https://api.openverse.org/v1/images/?q="+Uri.EscapeDataString(query)+"&page_size=20&page="+page.ToString(CultureInfo.InvariantCulture)+
+            "&mature=false&source=flickr%2Cstocksnap&license=cc0%2Cby%2Cby-sa"+(quality>0?"&size=large":""));
+        using(var shortCancel=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
+            shortCancel.CancelAfter(TimeSpan.FromSeconds(7));
+            var bytes=await SlotWallDownload(uri,256*1024,shortCancel.Token).ConfigureAwait(false);
+            return new JavaScriptSerializer{MaxJsonLength=256*1024,RecursionLimit=20}.Deserialize<SlotOpenverseReply>(Encoding.UTF8.GetString(bytes));
+        }
+    }
     static Uri SlotWallThumbnail(SlotWallItem i){
+        if(i.OpenverseId!=null)return SlotOpenverseThumb(i.OpenverseId);
         return i.Museum>0?SlotWallUri(i.Thumb,"www.artic.edu","/iiif/2/"):SlotWallCommonsThumb(i.Thumb);
     }
     static Uri SlotWallSourcePage(SlotWallItem i){
+        if(i.OpenverseId!=null)return SlotOpenverseLanding(i.OpenverseSource,i.Page);
         if(i.Museum>0)return SlotWallUri(i.Page,"api.artic.edu","/api/v1/artworks/");
         return SlotWallUri(i.Page,"commons.wikimedia.org","/wiki/File:");
     }
@@ -550,6 +599,11 @@ public partial class Desk {
             var native=SlotWallLocal();
             if(saved!=null)foreach(var x in saved.Take(64)){
                 if(x==null||x.Key==null)continue;
+                if(x.OpenverseId!=null){
+                    if(x.Key=="openverse:"+x.OpenverseId&&SlotOpenverseThumb(x.OpenverseId)!=null&&SlotWallSourcePage(x)!=null&&
+                        SlotWallGoodSize(x.Width,x.Height)&&SlotWallUri(x.LicenseUrl,"creativecommons.org","/")!=null)items[x.Key]=x;
+                    continue;
+                }
                 var museum=SlotMuseumSelection().FirstOrDefault(i=>i.Key==x.Key);
                 if(museum!=null){items[museum.Key]=museum;continue;}
                 if(x.PageId>0&&x.Key=="commons:"+x.PageId&&SlotWallUri(x.Page,"commons.wikimedia.org","/wiki/File:")!=null&&
@@ -686,6 +740,7 @@ public partial class Desk {
         var thumbnailHistory=new Queue<SlotWallItem>();
         var pendingThumbs=new HashSet<SlotWallItem>();
         string next=null,last=null;bool applying=false,searching=false;
+        int otherPage=1;bool moreExternal=false;
 
 
         var seenPages=new HashSet<int>();
@@ -693,7 +748,7 @@ public partial class Desk {
 
         Action startSearch=()=>{if(!searching){var task=run(false);GC.KeepAlive(task);}};
         var search=StudioButton(L("Найти","Search"),startSearch,true);search.Name="WallpaperSearchInSlot";
-        search.ToolTip=L("Показать результаты в Slot. Поиск по интернету использует Wikimedia Commons.","Show results in Slot. Online search uses Wikimedia Commons.");
+        search.ToolTip=L("Поиск по Wikimedia Commons и Openverse внутри Slot.","Search Wikimedia Commons and Openverse in Slot.");
         searchActions.Children.Insert(0,search);
         var filterToggle=StudioButton(L("Фильтры","Filters"),()=>{});filterToggle.Name="WallpaperCatalogFilters";
         filterToggle.Click+=(s,e)=>{
@@ -813,9 +868,20 @@ public partial class Desk {
                 var title=StudioTitle(item.Title,14);title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=item.Title;body.Children.Add(title);
                 var author=GuideText(item.Artist+" · "+item.Width+" × "+item.Height+" · "+item.License,10,StudioMuted);author.Height=34;body.Children.Add(author);
                 var buttons=new WrapPanel();body.Children.Add(buttons);
-                var choose=StudioButton(L("Применить","Apply"),()=>{var task=apply(item);GC.KeepAlive(task);});choose.IsEnabled=!IsDesignPreview&&!IsDesignSelfTest;buttons.Children.Add(choose);
-                var saveImage=StudioButton(L("Скачать","Download"),()=>{var task=download(item);GC.KeepAlive(task);});
-                saveImage.Name="WallpaperDownloadResult";saveImage.IsEnabled=!IsDesignPreview&&!IsDesignSelfTest;buttons.Children.Add(saveImage);
+                if(item.OpenverseId==null){
+                    var choose=StudioButton(L("Применить","Apply"),()=>{var task=apply(item);GC.KeepAlive(task);});
+                    choose.IsEnabled=!IsDesignPreview&&!IsDesignSelfTest;buttons.Children.Add(choose);
+                    var saveImage=StudioButton(L("Скачать","Download"),()=>{var task=download(item);GC.KeepAlive(task);});
+                    saveImage.Name="WallpaperDownloadResult";saveImage.IsEnabled=!IsDesignPreview&&!IsDesignSelfTest;buttons.Children.Add(saveImage);
+                }else{
+                    var openSite=StudioButton(L("Скачать у источника ↗","Download at source ↗"),()=>{
+                        var url=SlotWallSourcePage(item);
+                        if(url!=null&&!IsDesignSelfTest&&!IsDesignPreview)OpenDeskLink(url.AbsoluteUri);
+                    });
+                    openSite.ToolTip=L("Размер указан источником. Скачай оригинал на сайте и добавь его в «Мои обои».",
+                        "The source reports the size. Download the original there and import it into My wallpapers.");
+                    buttons.Children.Add(openSite);
+                }
                 var fav=StudioButton(favorites.ContainsKey(item.Key)?"♥":"♡",()=>{});fav.Name="WallpaperFavoriteResult";
                 fav.ToolTip=L("Избранное","Favorites");fav.Click+=(s,e)=>{
                     if(favorites.ContainsKey(item.Key)){favorites.Remove(item.Key);fav.Content="♡";}
@@ -845,10 +911,10 @@ public partial class Desk {
             var query=SlotWallQueryText(input.Text);
             int size=Math.Max(0,resolution.SelectedIndex);
             var signature=query+"|"+size.ToString(CultureInfo.InvariantCulture);
-            if(append&&(next==null||last!=signature))return;
+            if(append&&((next==null&&!moreExternal)||last!=signature))return;
             if(!append){
                 current.Cancel();current.Dispose();current=new CancellationTokenSource();
-                next=null;seen.Clear();seenPages.Clear();items.Clear();scroll.ScrollToTop();
+                next=null;otherPage=1;moreExternal=true;seen.Clear();seenPages.Clear();items.Clear();scroll.ScrollToTop();
                 more.Visibility=Visibility.Collapsed;more.IsEnabled=false;
             }
             if(favoritesOnly){
@@ -862,13 +928,15 @@ public partial class Desk {
             last=signature;searching=true;input.IsReadOnly=true;
             resolution.IsEnabled=search.IsEnabled=more.IsEnabled=false;
             if(!append){tiles.Children.Clear();rows.Clear();showEmpty("","");}
-            status.Text=L("Ищу в Wikimedia Commons…","Searching Wikimedia Commons…");
+            status.Text=L("Ищу обои…","Searching for wallpapers…");
+            var external=(moreExternal&&items.Count<SlotWallMaxResults)?SearchSlotOpenverse(query,size,otherPage,token):null;
+            bool failedCommons=false,failedExternal=false;
             try{
-                int offset=append?Int32.Parse(next,CultureInfo.InvariantCulture):0;
+                int offset=append&&next!=null?Int32.Parse(next,CultureInfo.InvariantCulture):0;
                 int before=items.Count;
-                for(int batch=0;batch<SlotWallPagesPerAction;batch++){
+                for(int batch=0;(!append||next!=null)&&batch<SlotWallPagesPerAction;batch++){
                     var reply=await SlotWallGet(SlotWallSearchRequest(query,size,offset),token);
-                    if(token.IsCancellationRequested)return;
+                    if(token.IsCancellationRequested)break;
                     var result=reply!=null&&reply.query!=null?reply.query.pages:null;
                     if(result!=null)foreach(var resultPage in result.Where(x=>x!=null).OrderBy(x=>x.index)){
                         var found=ReadSlotWallPage(resultPage);
@@ -880,22 +948,41 @@ public partial class Desk {
                     if(next==null||items.Count-before>=10)break;
                     offset=Int32.Parse(next,CultureInfo.InvariantCulture);
                 }
-                paint();
-                status.Text=items.Count==0?"":L("Wikimedia Commons · загружено: ","Wikimedia Commons · loaded: ")+items.Count;
             }catch(Exception e){
                 if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
-                if(!token.IsCancellationRequested){
-                    paint();
-                    status.Text=L("Wikimedia не ответила. Повтори поиск или открой другой сайт.","Wikimedia did not respond. Retry or open another website.");
+                failedCommons=true;
+            }
+            try{
+                if(external!=null){
+                    var reply=await external;
+                    if(!token.IsCancellationRequested&&reply!=null&&reply.results!=null){
+                        foreach(var record in reply.results){
+                            var found=ReadSlotOpenverseRecord(record);
+                            if(found!=null&&items.Count<SlotWallMaxResults&&seen.Add(found.Page))items.Add(found);
+                        }
+                        moreExternal=otherPage<12&&!String.IsNullOrWhiteSpace(reply.next);
+                        otherPage++;
+                    }else moreExternal=false;
                 }
+                if(token.IsCancellationRequested)return;
+            }catch(Exception e){
+                if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
+                failedExternal=true;moreExternal=false;
+                if(token.IsCancellationRequested)return;
             }finally{
                 searching=false;input.IsReadOnly=false;resolution.IsEnabled=search.IsEnabled=true;
-                more.IsEnabled=next!=null;more.Visibility=ShowIf(next!=null);
+                more.IsEnabled=items.Count<SlotWallMaxResults&&(next!=null||moreExternal);more.Visibility=ShowIf(more.IsEnabled);
             }
+            paint();
+            var unavailable=failedCommons&&failedExternal?L("Источники не ответили.","Sources did not respond."):
+                failedCommons?L("Wikimedia не ответила.","Wikimedia did not respond."):
+                failedExternal?L("Openverse не ответил.","Openverse did not respond."):"";
+            status.Text=(items.Count==0?"":L("Загружено: ","Loaded: ")+items.Count+" · ")+unavailable;
+            status.Text=status.Text.TrimEnd(' ','·');
         };
         input.KeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){startSearch();e.Handled=true;}};
         input.TextChanged+=(s,e)=>{
-            more.IsEnabled=next!=null&&last==SlotWallQueryText(input.Text)+"|"+Math.Max(0,resolution.SelectedIndex).ToString(CultureInfo.InvariantCulture);
+            more.IsEnabled=(next!=null||moreExternal)&&last==SlotWallQueryText(input.Text)+"|"+Math.Max(0,resolution.SelectedIndex).ToString(CultureInfo.InvariantCulture);
             if(favoritesOnly||SlotWallQueryText(input.Text).Length==0)startSearch();
         };
         resolution.SelectionChanged+=(s,e)=>startSearch();
@@ -920,6 +1007,14 @@ public partial class Desk {
         CheckStudio(SlotWallQueryText("Ночь, горы; лес")=="night mountains forest"&&
             SlotWallQueryText("зимний вайб")=="winter snow landscape"&&SlotWallQueryText("нось Токио")=="night Tokyo"&&
             SlotWallQueryText("машины Porsche 911")=="cars porsche 911"&&SlotWallQueryText("山")=="山","Wallpaper queries adapt Russian phrases without dropping arbitrary words");
+        var good=new SlotOpenverseRecord{id="53ec13a1-6c5a-4127-8fc4-68a2181951cb",title="Snow",creator="Author",source="stocksnap",
+            foreign_landing_url="https://stocksnap.io/photo/winter-XV8R3PQ2TZ",license="cc0",license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+            width=6144,height=4069,mature=false};
+        var listed=ReadSlotOpenverseRecord(good);
+        CheckStudio(listed!=null&&SlotWallThumbnail(listed).Host=="api.openverse.org"&&SlotWallSourcePage(listed).Host=="stocksnap.io"&&
+            listed.Original==null&&SlotWallMatches(listed,3,0,1,null),"Openverse source cards use only approved HTTPS destinations and the same resolution filters");
+        good.foreign_landing_url="https://stocksnap.io.evil.test/photo/winter-123";
+        CheckStudio(ReadSlotOpenverseRecord(good)==null,"Untrusted source URL is rejected");
         var pin=SlotWallExternalSearch("Pinterest","Ночь & Токио #1");
         CheckStudio(pin.Host=="www.pinterest.com"&&pin.AbsolutePath=="/search/pins/"&&
             Uri.UnescapeDataString(pin.Query)=="?q=Ночь & Токио #1"&&pin.Fragment==""&&
