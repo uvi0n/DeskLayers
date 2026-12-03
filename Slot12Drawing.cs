@@ -114,7 +114,7 @@ public partial class Desk {
         }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
         finally{if(temp!=null)try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
-    sealed class DrawingInput : InkCanvas {
+    sealed class DrawingInput : FrameworkElement {
         readonly DrawingBoardState board;
         readonly bool demo;
         DrawingMark[] before,erased,painted;
@@ -127,7 +127,7 @@ public partial class Desk {
         public Action Changed,Limited;
         public DrawingInput(DrawingBoardState state,bool preview){
             board=state;demo=preview;Name="SlotDrawingCanvas";ClipToBounds=true;
-            Background=Brushes.Transparent;EditingMode=InkCanvasEditingMode.None;EditingModeInverted=InkCanvasEditingMode.None;
+
             IsHitTestVisible=!demo;Focusable=!demo;Cursor=Cursors.Cross;
             MouseLeftButtonDown+=StartInk;MouseMove+=DragInk;MouseLeftButtonUp+=StopInk;
             LostMouseCapture+=(sender,args)=>Finish();Unloaded+=(sender,args)=>{if(IsMouseCaptured)ReleaseMouseCapture();};
@@ -149,6 +149,7 @@ public partial class Desk {
             base.OnRender(dc);
             var view=RenderSize;
             if(view.Width<=0||view.Height<=0)return;
+            dc.DrawRectangle(Brushes.Transparent,null,new Rect(view));
             var marks=erased??board.Marks;
             if(baseGeometry==null||!Object.ReferenceEquals(painted,marks)||paintedSize!=view){
                 baseGeometry=new DrawingGroup();

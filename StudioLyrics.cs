@@ -898,6 +898,11 @@ public partial class Desk {
         }
     }
     static void CheckLyricsTrafficCaps(){
+        CheckStudio(LyricHealthHttp(403)=="denied"&&LyricHealthHttp(407)=="proxy"&&LyricHealthHttp(429)=="limited"&&LyricHealthHttp(503)=="server"&&
+            LyricHealthError(new System.Net.WebException("fixture",System.Net.WebExceptionStatus.NameResolutionFailure))=="dns"&&
+            LyricHealthError(new System.Net.WebException("fixture",System.Net.WebExceptionStatus.TrustFailure))=="tls"&&
+            LyricHealthError(new System.Net.WebException("fixture",System.Net.WebExceptionStatus.Timeout))=="timeout",
+            "Lyrics connection probe separates denied, proxy, rate limit, DNS, TLS and timeouts");
         using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("песня"))){
             CheckStudio(ReadLyricsPayload(stream,20,CancellationToken.None).GetAwaiter().GetResult()=="песня","Valid UTF-8 lyric responses are preserved");
         }
@@ -1044,6 +1049,99 @@ public partial class Desk {
             draft.Look.LyricsStyle=LyricStyles[mode.SelectedIndex];fade.IsEnabled=LyricStyle(draft)!="classic";explain();redraw();
         };
     }
+    static string LyricHealthHttp(int status){
+        if(status==407)return "proxy";
+        if(status==401||status==403||status==451)return "denied";
+        if(status==429)return "limited";
+        if(status>=500)return "server";
+        return "http";
+    }
+    static string LyricHealthError(Exception error){
+        for(Exception cause=error;cause!=null;cause=cause.InnerException){
+            var web=cause as System.Net.WebException;
+            if(web!=null){
+                switch(web.Status){
+                    case System.Net.WebExceptionStatus.NameResolutionFailure:
+                    case System.Net.WebExceptionStatus.ProxyNameResolutionFailure:return "dns";
+                    case System.Net.WebExceptionStatus.TrustFailure:
+                    case System.Net.WebExceptionStatus.SecureChannelFailure:return "tls";
+                    case System.Net.WebExceptionStatus.Timeout:return "timeout";
+                    case System.Net.WebExceptionStatus.ConnectFailure:return "connect";
+                }
+            }
+            if(cause is System.Security.Authentication.AuthenticationException)return "tls";
+            var socket=cause as System.Net.Sockets.SocketException;
+            if(socket!=null){
+                if(socket.SocketErrorCode==System.Net.Sockets.SocketError.HostNotFound||socket.SocketErrorCode==System.Net.Sockets.SocketError.NoData)return "dns";
+                if(socket.SocketErrorCode==System.Net.Sockets.SocketError.TimedOut)return "timeout";
+                return "connect";
+            }
+        }
+        return "connect";
+    }
+    static string LyricHealthMessage(string state,int status){
+        string tip;
+        switch(state){
+            case "ok":tip=L("LRCLIB отвечает с этого ПК.","LRCLIB responds from this PC.");break;
+            case "proxy":tip=L("Прокси требует входа. Проверьте настройки прокси Windows.","The proxy requires sign-in. Check Windows proxy settings.");break;
+            case "denied":tip=L("Сервер отклонил запрос из этой сети.","The request was rejected from this network.");break;
+            case "limited":tip=L("LRCLIB ограничил число запросов. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");break;
+            case "server":tip=L("Ошибка на стороне сервиса или его шлюза. Попробуйте позже.","The service or its gateway returned an error. Try again later.");break;
+            case "dns":tip=L("Windows не удалось найти адрес lrclib.net.","Windows could not resolve lrclib.net.");break;
+            case "tls":tip=L("Не удалось установить безопасное соединение с LRCLIB. Проверьте дату Windows и прокси.","Could not establish a secure connection to LRCLIB. Check Windows date and proxy.");break;
+            case "timeout":tip=L("LRCLIB не ответил за 9 секунд. Проверьте подключение или попробуйте другую сеть.","LRCLIB did not respond within 9 seconds. Check your connection or try another network.");break;
+            case "response":tip=L("Сайт ответил, но это не ответ API LRCLIB. Проверьте прокси или страницу входа в Wi-Fi.","The site responded, but not with the LRCLIB API format. Check your proxy or Wi-Fi sign-in page.");break;
+            case "stopped":tip=L("Проверка отменена.","Connection check cancelled.");break;
+            case "http":tip=L("LRCLIB ответил неожиданным кодом.","LRCLIB returned an unexpected status.");break;
+            default:tip=L("Не удалось подключиться к LRCLIB. Проверьте обычное подключение и прокси Windows.","Could not connect to LRCLIB. Check your connection and Windows proxy.");break;
+        }
+        return status>0?tip+" · HTTP "+status.ToString(CultureInfo.InvariantCulture):tip;
+    }
+    bool lyricHealthInFlight;
+    async Task<string> ProbeLyricsConnection(){
+        var work=BackgroundWorkToken;
+        if(IsDesignSelfTest||fullscreenPaused||quitting)return LyricHealthMessage("stopped",0);
+        using(var stop=CancellationTokenSource.CreateLinkedTokenSource(work))
+        using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,"https://lrclib.net/api/search?q=slot-connection-check")){
+            stop.CancelAfter(TimeSpan.FromSeconds(9));
+            request.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/Slot)");
+            try{
+                using(var reply=await http.SendAsync(request,System.Net.Http.HttpCompletionOption.ResponseHeadersRead,stop.Token)){
+                    int status=(int)reply.StatusCode;
+                    if(!reply.IsSuccessStatusCode)return LyricHealthMessage(LyricHealthHttp(status),status);
+                    var content=reply.Content.Headers.ContentType;
+                    if(content==null||!String.Equals(content.MediaType,"application/json",StringComparison.OrdinalIgnoreCase))
+                        return LyricHealthMessage("response",status);
+                    string raw;
+                    using(var body=await reply.Content.ReadAsStreamAsync())
+                    using(stop.Token.Register(()=>body.Dispose()))
+                        raw=await ReadLyricsPayload(body,LyricsBodyLimit,stop.Token);
+                    if(raw==null||!raw.TrimStart().StartsWith("[",StringComparison.Ordinal))return LyricHealthMessage("response",status);
+                    try{return LyricHealthMessage(json.Deserialize<LyricsRecord[]>(raw)==null?"response":"ok",status);}
+                    catch(ArgumentException){return LyricHealthMessage("response",status);}
+                    catch(InvalidOperationException){return LyricHealthMessage("response",status);}
+                }
+            }catch(Exception error){return LyricHealthMessage(work.IsCancellationRequested?"stopped":stop.IsCancellationRequested?"timeout":LyricHealthError(error),0);}
+        }
+    }
+    void AddLyricsConnectionOptions(StackPanel panel){
+        var result=Label("",12,StudioMuted);result.Name="LyricsConnectionStatus";result.TextWrapping=TextWrapping.Wrap;
+        var buttons=new WrapPanel();
+        Button check=null,copy=null;
+        check=StudioButton(L("Проверить соединение с LRCLIB","Check LRCLIB connection"),async ()=>{
+            if(lyricHealthInFlight)return;
+            lyricHealthInFlight=true;check.IsEnabled=false;copy.IsEnabled=false;result.Text=L("Проверяю LRCLIB…","Checking LRCLIB…");
+            try{result.Text=await ProbeLyricsConnection();}
+            finally{lyricHealthInFlight=false;check.IsEnabled=true;copy.IsEnabled=true;}
+        });
+        check.Name="CheckLyricsConnection";buttons.Children.Add(check);
+        copy=StudioButton(L("Копировать результат","Copy result"),()=>{
+            if(String.IsNullOrWhiteSpace(result.Text)||lyricHealthInFlight)return;
+            try{Clipboard.SetText(result.Text);}catch(System.Runtime.InteropServices.ExternalException){}
+        });
+        copy.Name="CopyLyricsConnection";copy.IsEnabled=false;
+        buttons.Children.Add(copy);panel.Children.Add(buttons);panel.Children.Add(result);
+    }
     void AttachLyricsOptions(StackPanel box,Placement saved,Placement draft,LyricsEditor edit,Action redraw){
         var panel=new StackPanel();
         var caption=Label(L("Поиск по текущему треку или свой файл: .lrc, .srt, .vtt, .txt.","Find lyrics for the current track or use your own .lrc, .srt, .vtt, or .txt file."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
@@ -1079,6 +1177,7 @@ public partial class Desk {
         };
         var privacy=Label(L("Для поиска Slot отправляет в LRCLIB название, исполнителя, альбом и длительность.","Slot sends the title, artist, album and duration to LRCLIB to find lyrics."),11,StudioMuted);
         privacy.TextWrapping=TextWrapping.Wrap;panel.Children.Add(privacy);
+        AddLyricsConnectionOptions(panel);
         Button activate=null;
         activate=StudioButton(L("Включить автопоиск","Enable auto lookup"),()=>{
             on.IsChecked=automatic.IsChecked=true;

@@ -22,7 +22,7 @@ public partial class Desk {
     static bool InteractiveResizeTarget(DependencyObject target){
         while(target!=null){
             if(target is System.Windows.Controls.Primitives.ButtonBase||target is System.Windows.Controls.Primitives.Thumb||target is Slider||
-               target is System.Windows.Controls.Primitives.TextBoxBase||target is InkCanvas)return true;
+               target is System.Windows.Controls.Primitives.TextBoxBase||target is InkCanvas||target is DrawingInput)return true;
             if(target is Window)return false;
             if(target is FrameworkContentElement)target=((FrameworkContentElement)target).Parent;
             else if(target is Visual||target is System.Windows.Media.Media3D.Visual3D)target=VisualTreeHelper.GetParent(target);
