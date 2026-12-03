@@ -9,7 +9,7 @@ public partial class Desk {
     static string DefaultSurfaceFor(Profile profile,string id){
         if(!HasLibrarySurfaceStyle(profile)||IsNote(id))return null;
         if(WidgetKind(id)=="clock"||WidgetKind(id)=="weather")return "Прозрачный";
-        if(id=="markets")return "Сплошной цвет";
+        if(WidgetKind(id)=="markets")return "Сплошной цвет";
         return profile.DefaultWidgetMaterial;
     }
     static void AdoptLibrarySurface(Profile profile,string id,Placement pos){

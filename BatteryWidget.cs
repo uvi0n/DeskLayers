@@ -179,8 +179,9 @@ static class BatteryReadings {
 public partial class Desk {
     StackPanel liveBatteryPanel;
     BatteryReading[] batteryReadings=new BatteryReading[0];
-    DateTime nextBatteryReading;
-    bool batteryReadPending, batteryLastCompanion;
+    DateTime batteryWindowsNext,batteryCompanionNext;
+    bool batteryReadPending;
+    BatteryReading[] replicaBatteryWindows=new BatteryReading[0],replicaBatteryCompanion=new BatteryReading[0];
 
     sealed class BatteryLowNotice {
         readonly Dictionary<string,DateTime> announced=new Dictionary<string,DateTime>(StringComparer.OrdinalIgnoreCase);
@@ -341,26 +342,39 @@ public partial class Desk {
     static string BatteryFingerprint(IEnumerable<BatteryReading> data){
         return String.Join("|",data.Select(x=>x.Key+"/"+x.Name+"/"+x.Kind+"/"+x.Source+"/"+x.Percent+"/"+x.Charging+"/"+x.Asleep));
     }
+    BatteryReading[] BatteryReplicaData(Placement pos){
+        return BatterySettings(pos).UseCompanion?replicaBatteryCompanion:replicaBatteryWindows;
+    }
     void RefreshBatteryReadings(){
         if(IsDesignSelfTest||IsDesignPreview||fullscreenPaused||batteryReadPending||p==null)return;
-        Placement pos;
-        bool use=p.Layout.TryGetValue("battery",out pos)&&BatterySettings(pos).UseCompanion;
+        Placement original;bool hasOriginal=p.Layout.TryGetValue("battery",out original)&&original!=null;
+        var configs=WidgetInstances("battery").Where(id=>id!="battery"&&p.Layout[id].Visible).Select(id=>p.Layout[id]).ToList();
+        if(hasOriginal)configs.Add(original);
         var now=DateTime.UtcNow;
-        if(use==batteryLastCompanion&&now<nextBatteryReading)return;
-        batteryReadPending=true;batteryLastCompanion=use;nextBatteryReading=now.AddMinutes(2);
+        bool windows=configs.Any(x=>!BatterySettings(x).UseCompanion)&&now>=batteryWindowsNext;
+        bool companion=configs.Any(x=>BatterySettings(x).UseCompanion)&&now>=batteryCompanionNext;
+        if(!windows&&!companion)return;
+        batteryReadPending=true;
+        if(windows)batteryWindowsNext=now.AddMinutes(2);
+        if(companion)batteryCompanionNext=now.AddMinutes(2);
         Task.Factory.StartNew(()=>{
-            BatteryReading[] data;
-            try{data=BatteryReadings.Read(use);}catch(Exception){data=new BatteryReading[0];}
+            BatteryReading[] local=null,external=null;
+            if(windows)try{local=BatteryReadings.Read(false);}catch(Exception){local=new BatteryReading[0];}
+            if(companion)try{external=BatteryReadings.Read(true);}catch(Exception){external=new BatteryReading[0];}
             Dispatcher.BeginInvoke(new Action(()=>{
                 batteryReadPending=false;if(fullscreenPaused||quitting)return;
-                Placement selected;
-                if((p.Layout.TryGetValue("battery",out selected)&&BatterySettings(selected).UseCompanion)!=use){RefreshBatteryReadings();return;}
-                Placement current;
-                if(p.Layout.TryGetValue("battery",out current))CheckLowBatteryNotice(data,current,DateTime.UtcNow);
-                if(BatteryFingerprint(data)==BatteryFingerprint(batteryReadings))return;
-                batteryReadings=data;
-                if(current!=null)PaintBatteryWidget(current);
-                RefreshCustomWidgetReadouts();
+                bool changed=false;
+                if(local!=null){changed=BatteryFingerprint(local)!=BatteryFingerprint(replicaBatteryWindows);replicaBatteryWindows=local;}
+                if(external!=null){changed|=BatteryFingerprint(external)!=BatteryFingerprint(replicaBatteryCompanion);replicaBatteryCompanion=external;}
+                var at=DateTime.UtcNow;
+                foreach(string id in WidgetInstances("battery").ToArray()){
+                    Placement current=p.Layout[id];if(current.Visible)CheckLowBatteryNotice(BatteryReplicaData(current),current,at);
+                }
+                Placement selected;if(p.Layout.TryGetValue("battery",out selected)&&selected!=null){
+                    var data=BatteryReplicaData(selected);changed|=BatteryFingerprint(data)!=BatteryFingerprint(batteryReadings);batteryReadings=data;
+                    if(changed)PaintBatteryWidget(selected);
+                }
+                if(changed){PaintReplicaReadouts("battery");RefreshCustomWidgetReadouts();}
             }));
         },CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);
     }

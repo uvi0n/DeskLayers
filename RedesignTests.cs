@@ -101,14 +101,14 @@ public partial class Desk {
             CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
             CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
-            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==13,"Initial gallery");
+            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==ids.Length&&d.covers.ContainsKey("network"),"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
             CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
             CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
             var preset=Path.Combine(fakeNotes,"welcome-profile.json");
             CheckStudio(ReadProfile(preset).StudioWelcomePending,"Clean install opens onboarding");
             Directory.CreateDirectory(fakeNotes);CheckFirstRunDefaults(preset);
-            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();d.CheckCalendarTodayMarker();d.CheckDuplicateWidgets();d.CheckSlotChangeHistory();d.CheckCalendarAgenda();d.CheckNetworkHealthWidget();d.CheckDuplicateWidgets();
+            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();d.CheckCalendarTodayMarker();d.CheckDuplicateWidgets();d.CheckSlotChangeHistory();d.CheckCalendarAgenda();d.CheckNetworkHealthWidget();
             Directory.CreateDirectory(fakeNotes);File.WriteAllText(preset+".bak","{}");
             CheckStudio(!ReadProfile(preset).StudioWelcomePending,"Upgrade or recovered profile skips onboarding");
             File.WriteAllText(preset,json.Serialize(new Profile{StudioWelcomePending=true}));

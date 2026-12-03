@@ -54,9 +54,9 @@ public partial class Desk {
             CreateTile(id,pos);
             Card(id,DefaultWidgetName(i),IconFor(id));
         }
-        RestoreExtras(); ApplyTheme(); InitializeSlotHistory(); minute.Tick+=delegate { Tick(); };
-        if(IsDesignSelfTest){UpdateClock();UpdateExtras();return;}
-        ProvisionFirstRunStartup();
+        RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
+        if(IsDesignSelfTest){InitializeSlotHistory();UpdateClock();UpdateExtras();return;}
+        ProvisionFirstRunStartup();InitializeSlotHistory();
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text=BrandName; tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();menu.Items.Add(L("Библиотека","Library"),null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add(L("Фокус: скрыть виджеты","Focus: hide widgets"),null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add(L("Выход","Quit"),null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };

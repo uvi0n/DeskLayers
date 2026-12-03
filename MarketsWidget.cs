@@ -166,7 +166,6 @@ public partial class Desk {
         options.Targets=targets.ToArray();
     }
     void ShowMarketQuickSettings(Placement pos){
-        CancelMarketChart();
         var box=new StackPanel{Name="MarketInlineSettings"};
         box.Children.Add(StudioTitle(L("Валюты на виджете","Currencies on the widget"),14));
         var opts=MarketSettings(pos);

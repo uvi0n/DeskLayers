@@ -82,7 +82,7 @@ public partial class Desk {
         p.StudioNeutralLayout=p.StudioSelectedWallpaper==NeutralLayoutKey;
     }
     void RemoveUnreferencedWallpaper(string key){
-        if(key==null||CurrentLayoutBackdrop==key||p.StudioSelectedWallpaper==key||WallpaperPresetKeys.Values.Contains(key)||IsDesignSelfTest)return;
+        if(key==null||CurrentLayoutBackdrop==key||p.StudioSelectedWallpaper==key||WallpaperPresetKeys.Values.Contains(key)||slotHistory.HasBackdrop(key)||IsDesignSelfTest)return;
         var path=WallpaperSnapshotPath(folder,key);if(path==null)return;
         try{
             var file=new FileInfo(path);

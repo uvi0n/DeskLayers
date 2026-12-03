@@ -24,7 +24,7 @@ public partial class Desk {
             int index=cursor+step;
             return index>=0&&index<pages.Count?pages[index]:null;
         }
-        public void Step(int step){if(Peek(step)!=null)cursor+=step;}
+        public void Step(int step){if(Peek(step)!=null)cursor+=step;} public bool HasBackdrop(string key){var encoded=json.Serialize(key);return pages.Any(p=>p.Profile.Contains(encoded));}
         public void Record(SlotHistoryPage state){
             if(state.Profile.Length>SerializedSizeLimit){pages.Clear();cursor=-1;return;}
             if(state.Same(Peek(0)))return;
@@ -128,8 +128,8 @@ public partial class Desk {
                 else {w.Width=size.Width;var kind=WidgetKind(entry.Key);if(IsMedia(entry.Key)||kind=="calendar"){w.Height=Double.NaN;w.SizeToContent=SizeToContent.Height;}else{w.Height=size.Height;w.SizeToContent=SizeToContent.Manual;}}
                 SwitchStyle(w);Sync(entry.Key);
             }
-            ConfigureUpdates();CheckFullscreenState(true);UpdateSuppressedWindows();
-            ApplyTheme();UpdateWeatherFields();UpdateExtras();SyncDesktop();Filter();
+            InvalidateLyrics();ConfigureUpdates();CheckFullscreenState(true);UpdateSuppressedWindows();SyncNetworkHealthTimer();ClearDesktopDraft();
+            ApplyTheme();UpdateWeatherFields();UpdateExtras();Tick();SyncDesktop();Filter();
             if(refreshPlacementPage!=null)refreshPlacementPage();
             return true;
         }finally{restoringSlotHistory=false;RefreshSlotHistoryControls();}
@@ -161,5 +161,9 @@ public partial class Desk {
             "Undo restores prior geometry and preserves a redo step");
         fixture.Layout["clock"].X=230;track.Record(new SlotHistoryPage(SerializeSlotHistory(fixture),false));
         CheckStudio(track.Peek(1)==null,"A new edit clears the redo branch");
+        var runtime=p.Layout["clock"];bool wasVisible=runtime.Visible;
+        RecordSlotHistory();runtime.Visible=!wasVisible;Save();
+        CheckStudio(RestoreSlotHistory(-1)&&runtime.Visible==wasVisible&&ReferenceEquals(runtime,p.Layout["clock"]),
+            "Undo in the live library restores the existing widget without replacing its controller state");
     }
 }
