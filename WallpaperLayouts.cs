@@ -386,6 +386,15 @@ public partial class Desk {
             !WriteFullWallpaperSnapshot(root,key,testBitmap)&&WriteFullWallpaperSnapshot(root,key,fullImage)&&
             DesktopWallpaperSource.ReadPreviewImage(fullPath,3840).PixelWidth==1920&&ReadSavedBackdrop(root,key).PixelWidth==2,
             "The original wallpaper survives in a separate high-resolution copy; the small preview and legacy key still work");
+        var cache=Path.Combine(root,"fixture-wallpaper-cache");Directory.CreateDirectory(cache);
+        var active=Path.Combine(cache,new String('a',64)+".png");var recent=Path.Combine(cache,new String('b',64)+".png");
+        var old=Path.Combine(cache,new String('c',32)+".png");var personal=Path.Combine(cache,"personal.png");
+        foreach(var file in new[]{active,recent,old,personal})File.WriteAllBytes(file,new byte[40]);
+        File.SetLastWriteTimeUtc(recent,new DateTime(2020,1,2,0,0,0,DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(old,new DateTime(2020,1,1,0,0,0,DateTimeKind.Utc));
+        DesktopWallpaperInstall.TrimManagedWallpapers(cache,active,80,2);
+        CheckStudio(File.Exists(active)&&File.Exists(recent)&&!File.Exists(old)&&File.Exists(personal)&&File.Exists(fullPath),
+            "Wallpaper cache retains the active and newest image while leaving non-cache files and original preset copies alone");
         if(fullPath!=null&&File.Exists(fullPath))File.Delete(fullPath);
         if(folderPath!=null)File.Delete(folderPath);
     }
