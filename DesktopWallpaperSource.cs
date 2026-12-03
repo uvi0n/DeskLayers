@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -105,9 +105,9 @@ static class DesktopWallpaperSource {
             IsFixedLocalPath(file)&&NoReparsePoints(file);
     }
 
-    internal static string QueryPath(string file,Process running){
+    internal static string QueryPath(string file,Process running,int? monitor=null){
         if(running.HasExited)return null;
-        var start=new ProcessStartInfo(file,"-control getWallpaper"){
+        var start=new ProcessStartInfo(file,"-control getWallpaper"+MonitorArgument(monitor)){
             UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
             RedirectStandardOutput=true,WorkingDirectory=Path.GetDirectoryName(file)
         };
@@ -123,6 +123,10 @@ static class DesktopWallpaperSource {
             if(child.ExitCode!=0||!reply.Wait(250)||reply.Result==null)return null;
             return DecodeReply(reply.Result);
         }
+    }
+    internal static string MonitorArgument(int? monitor){
+        return monitor.HasValue&&monitor.Value>=0&&monitor.Value<32?
+            " -monitor "+monitor.Value.ToString(System.Globalization.CultureInfo.InvariantCulture):"";
     }
     internal static byte[] ReadBounded(Stream source,int limit){
         using(var result=new MemoryStream()){

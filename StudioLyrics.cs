@@ -572,7 +572,7 @@ public partial class Desk {
     void RenderStudioLyrics(double seconds){
         if(studioLyricsPanel==null)return;
         var placement=p.Layout["music"];string key=CurrentLyricsTrack();
-        if((!placement.StudioLyrics&&!AnyReplicaLyrics(false))||WidgetsSuppressed||String.IsNullOrEmpty(key)){
+        if((!placement.StudioLyrics&&!AnyReplicaLyrics(false)&&!Slot12KaraokeDemand(false))||WidgetsSuppressed||String.IsNullOrEmpty(key)){
             if(!placement.StudioLyrics||session==null||WidgetsSuppressed)holdLyricFootprint=false;
             HideLyricBodies();displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;return;
         }
@@ -875,7 +875,7 @@ public partial class Desk {
     bool AnyVisibleLyricLookup(){
         return ShouldLookupLyrics(p.Layout["music"],false,studioFocus)||
             (lyricInspectorPlacement!=null&&ShouldLookupLyrics(lyricInspectorPlacement,true,studioFocus))||
-            (!studioFocus&&AnyReplicaLyrics(true));
+            (!studioFocus&&(AnyReplicaLyrics(true)||Slot12KaraokeDemand(true)));
     }
     async void CheckAutoLyrics(){
         if(IsDesignSelfTest)return;

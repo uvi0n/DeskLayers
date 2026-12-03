@@ -216,7 +216,7 @@ public partial class Desk {
         configure.Name="WidgetCardSettings";configure.MinHeight=31;configure.Padding=new Thickness(4,4,4,4);configure.Margin=new Thickness(3,0,0,0);
         System.Windows.Automation.AutomationProperties.SetName(configure,L("Настроить: ","Customize: ")+name);
         Grid.SetColumn(configure,1);foot.Children.Add(configure);
-        if(replicableWidgets.Contains(id)){
+        if(replicableWidgets.Contains(id)||!IsWidgetCopy(id)&&Slot12Descriptor(id)!=null){
             var more=StudioButton(L("＋ Добавить ещё один","＋ Add another"),()=>CopyWidget(id));
             more.Name="WidgetAddAnother";more.Padding=new Thickness(6,4,6,4);more.Margin=new Thickness(0,4,0,0);
             more.IsEnabled=CanAddWidgetCopy(id);
@@ -240,7 +240,7 @@ public partial class Desk {
     }
     FrameworkElement StudioGalleryArt(string id){
         string kind=WidgetKind(id);
-        if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
+        var slot12Art=Slot12Preview(id,new Placement());if(slot12Art!=null)return new Viewbox{Stretch=Stretch.Uniform,Child=slot12Art};if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
         if(WidgetKind(id)=="network")return new Viewbox{Stretch=Stretch.Uniform,Child=NetworkHealthWidgetPreview(new Placement())};if(IsUtilityWidget(id)){
             var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             string example=id=="pulse"?"CPU   GPU   RAM":id=="launcher"?"↗  "+L("Открыть","Open"):id=="tasks"?L("☑   Сделано 2 из 4","☑   2 of 4 done"):"▱   85%";

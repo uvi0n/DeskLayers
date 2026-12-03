@@ -113,7 +113,7 @@ public partial class Desk {
     }
     static Size StudioStartingSize(string id){
         id=WidgetKind(id);
-        if(id=="music")return new Size(344,170);
+        Size customSize;if(TrySlot12Size(id,out customSize))return customSize;if(id=="music")return new Size(344,170);
         if(id=="clock")return new Size(218,105);
         if(id=="weather")return new Size(278,115);
         if(id=="calendar")return new Size(305,240);

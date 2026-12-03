@@ -44,7 +44,7 @@ public partial class Desk {
         p=Read(); englishUi=p.UiLanguage=="en"; Language=System.Windows.Markup.XmlLanguage.GetLanguage(UiCulture.Name);
         status=L("Ожидаю плеер","Waiting for a player");performer=L("Включите музыку на компьютере","Play something on your PC");MigrateMedia(); Title=BrandName; var area=SystemParameters.WorkArea;Width=Math.Min(1100,area.Width*.90);Height=Math.Min(740,area.Height*.88);MinWidth=Math.Min(740,Width);MinHeight=Math.Min(420,Height);
         Background=ColorBrush("#111722"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Shell();
+        RegisterSlot12Cards();Shell();
         for(int i=0;i<ids.Length;i++) {
             string id=ids[i]; Placement pos;
             if(!p.Layout.TryGetValue(id,out pos)) {
@@ -54,7 +54,7 @@ public partial class Desk {
             CreateTile(id,pos);
             Card(id,DefaultWidgetName(i),IconFor(id));
         }
-        RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
+        CreateSlot12Tiles(); RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
         if(IsDesignSelfTest){InitializeSlotHistory();UpdateClock();UpdateExtras();return;}
         ProvisionFirstRunStartup();InitializeSlotHistory();
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text=BrandName; tray.Visible=true;
@@ -118,7 +118,7 @@ public partial class Desk {
         w.Left=savedPosition.X;w.Top=savedPosition.Y;
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
         string kind=WidgetKind(id);
-        if(BuildReplicaReadout(id,w,stack,shell,pos)){}
+        if(TryBuildSlot12Widget(id,stack,pos)||BuildReplicaReadout(id,w,stack,shell,pos)){}
         else if(id=="music") {
             cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
             liveWave=new MusicWave(false);PaintVisualizerLook(pos);

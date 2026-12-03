@@ -166,7 +166,7 @@ public partial class Desk {
         }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
         else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
         else if(kind=="tasks")body.Children.Add(TodayTasksWidgetPreview(draft));
-        else if(kind=="battery")body.Children.Add(BatteryWidgetPreview(draft));else if(kind=="network")body.Children.Add(NetworkHealthWidgetPreview(draft));
+        else if(kind=="battery")body.Children.Add(BatteryWidgetPreview(draft));else if(kind=="network")body.Children.Add(NetworkHealthWidgetPreview(draft));else if(Slot12Descriptor(id)!=null)body.Children.Add(Slot12Preview(id,draft));
         else if(kind=="markets"){
             var marketPreview=(StackPanel)MarketsWidgetPreview(draft);body.Children.Add(marketPreview);
             foreach(var node in DraftPreviewNodes(marketPreview).ToArray()){
