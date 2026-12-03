@@ -146,7 +146,10 @@ public partial class Desk {
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
-        var menu=new ContextMenu();var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
+        var menu=new ContextMenu();
+        var customize=new MenuItem{Name="DesktopWidgetSettings",Header=L("Настроить","Customize")};
+        customize.Click+=(sender,args)=>EditWidget(id);menu.Items.Add(customize);
+        var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
         menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);Save();};
         var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         bool note=IsNote(id);

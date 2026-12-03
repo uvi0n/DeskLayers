@@ -41,13 +41,15 @@ public partial class Desk {
         }
     }
     void EditWidget(string id){
+        if(editor!=null)editor.Close();
         var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=id=="music"?CurrentLyricsTrack():""};
         if(id=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         string selectedPreviewColor=null;
         Action<string> highlight=key=>{if(selectedPreviewColor!=key){selectedPreviewColor=key;if(redraw!=null)redraw();}};
         var visibility=new Dictionary<string,CheckBox>();
-        var w=new Window {Title=DisplayName(id),Width=320,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var w=new Window {Title=DisplayName(id)};editor=w;
+        w.Closed+=(sender,args)=>{if(ReferenceEquals(editor,w))editor=null;};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
         box.Children.Add(StudioTitle(L("Тема и фон","Theme and background"),15));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);

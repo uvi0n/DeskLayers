@@ -125,6 +125,34 @@ public partial class Desk {
         if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(!p.MonthGrid)return;
         MonthPanel.Children.Add(CalendarMonth(look,today,monthOffset,p.Monday,p.Weekends,delta=>{monthOffset=Math.Max(-1200,Math.Min(1200,monthOffset+delta));RenderMonth();}));
     }
+    static bool IsCalendarWeekend(DateTime day){return day.DayOfWeek==DayOfWeek.Saturday||day.DayOfWeek==DayOfWeek.Sunday;}
+    static string CalendarDateRole(DateTime date,DateTime month,DateTime today){
+        if(date.Month!=month.Month||date.Year!=month.Year)return "calendar-neighbor";
+        if(date.Date==today.Date)return "calendar-today";
+        return IsCalendarWeekend(date)?"calendar-weekend":"calendar-weekday";
+    }
+    Brush CalendarWeekendThemeInk(Placement look){
+        bool light=WidgetTheme(look)=="Paper"||WidgetTheme(look)=="Sorbet";
+        return ColorBrush(light?"#973D49":"#FFAEAA");
+    }
+    Brush CalendarDateInk(Placement look,string role,bool isWeekend,bool highlightWeekends){
+        // Keep the shared color highest and the pre-existing single dates color as the editable base.
+        string explicitColor=WidgetColor(look,"unified-ink")??WidgetColor(look,role);
+        if(explicitColor==null&&role=="calendar-today")
+            explicitColor=WidgetColor(look,isWeekend?"calendar-weekend":"calendar-weekday");
+        if(explicitColor==null)explicitColor=WidgetColor(look,"days");
+        if(explicitColor!=null)return ColorBrush(explicitColor);
+        return isWeekend&&highlightWeekends?CalendarWeekendThemeInk(look):WidgetBrush(look,"text",ThemeWidgetInk(look));
+    }
+    Brush CalendarRoleSwatch(Placement look,string key){
+        if(key=="weekdays")return WidgetBrush(look,key,ThemeWidgetAccent(look));
+        bool weekend=key=="calendar-weekend"||(key=="calendar-today"&&IsCalendarWeekend(DateTime.Today));
+        Brush ink=CalendarDateInk(look,key,weekend,p.Weekends);
+        if(key=="calendar-neighbor"&&(WidgetColor(look,key)==null||WidgetColor(look,"unified-ink")!=null)){
+            ink=ink.Clone();ink.Opacity=.56;
+        }
+        return ink;
+    }
     StackPanel CalendarMonth(Placement look,DateTime today,int offset,bool monday,bool weekends,Action<int> navigate){
         var host=new StackPanel();var month=new DateTime(today.Year,today.Month,1).AddMonths(offset);
         var ink=WidgetBrush(look,"text",ThemeWidgetInk(look));var accent=ThemeWidgetAccent(look);
@@ -139,13 +167,15 @@ public partial class Desk {
         var grid=new UniformGrid{Columns=7};host.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(monday?6:0))%7));
         for(int i=0;i<49;i++){
             bool heading=i<7;if(heading&&!WidgetPart(look,"weekdays"))continue;
-            var d=start.AddDays(heading?i:i-7);bool weekend=weekends&&(d.DayOfWeek==DayOfWeek.Sunday||d.DayOfWeek==DayOfWeek.Saturday);
-            bool light=WidgetTheme(look)=="Paper"||WidgetTheme(look)=="Sorbet";var tint=weekend?ColorBrush(light?"#973D49":"#FFAEAA"):heading?accent:ink;
-            var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,WidgetBrush(look,heading?"weekdays":"days",tint));t.TextAlignment=TextAlignment.Center;
-            t.Opacity=!heading&&d.Month!=month.Month?.56:1;
+            var d=start.AddDays(heading?i:i-7);bool isWeekend=IsCalendarWeekend(d);
+            string role=heading?"weekdays":CalendarDateRole(d,month,today);
+            var tint=heading?WidgetBrush(look,"weekdays",isWeekend&&weekends?CalendarWeekendThemeInk(look):accent):
+                CalendarDateInk(look,role,isWeekend,weekends);
+            var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,tint);t.TextAlignment=TextAlignment.Center;
+            if(role=="calendar-neighbor"&&(WidgetColor(look,role)==null||WidgetColor(look,"unified-ink")!=null))t.Opacity=.56;
             var cell=new Border{Margin=new Thickness(1,0,1,1),CornerRadius=new CornerRadius(5),Child=t};
-            if(!heading&&d==today){var shade=((SolidColorBrush)accent).Color;cell.Background=new SolidColorBrush(Color.FromArgb(52,shade.R,shade.G,shade.B));t.FontWeight=FontWeights.Bold;}
-            grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":weekend?"days accent":"days text"):cell);
+            if(!heading&&d.Date==today.Date){var shade=((SolidColorBrush)accent).Color;cell.Background=new SolidColorBrush(Color.FromArgb(52,shade.R,shade.G,shade.B));t.FontWeight=FontWeights.Bold;}
+            grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")):cell);
         }
         return host;
     }

@@ -86,6 +86,26 @@ public partial class Desk {
         calendarDraft.Look.Parts["weekdays"]=false;
         var hidden=DraftPreview("calendar",calendarDraft,true,true,true);
         CheckStudio(ReferenceEquals(HighlightDraftPreview(hidden,"weekdays"),hidden),"Disabled widget parts are not highlighted");
+        var fixture=new Placement();var dec=new DateTime(2026,12,8);
+        var colors=fixture.Look.Colors;
+        colors["days"]="#9FB6CF";colors["calendar-weekend"]="#FF595E";colors["calendar-neighbor"]="#899AAA";colors["calendar-today"]="#9CE7C1";
+        var grid=CalendarMonth(fixture,dec,0,true,false,null);
+        var cells=DraftPreviewNodes(grid).OfType<Border>().Where(x=>DraftMatchesRole(x,"days")).ToArray();
+        Func<string,TextBlock[]> texts=key=>cells.Where(x=>DraftRole(x).StartsWith(key+" ",StringComparison.Ordinal)).Select(x=>(TextBlock)x.Child).ToArray();
+        Func<string,Brush,bool> matches=(hex,value)=>((SolidColorBrush)value).Color==ColorBrush(hex).Color;
+        CheckStudio(cells.Length==42&&texts("calendar-weekday").Length==22&&texts("calendar-weekend").Length==8&&
+            texts("calendar-neighbor").Length==11&&texts("calendar-today").Length==1,"Calendar preview clicks choose the first, semantic date color role");
+        CheckStudio(texts("calendar-weekday").All(t=>matches("#9FB6CF",t.Foreground))&&texts("calendar-weekend").All(t=>matches("#FF595E",t.Foreground))&&
+            texts("calendar-neighbor").All(t=>matches("#899AAA",t.Foreground)&&t.Opacity==1)&&texts("calendar-today").All(t=>matches("#9CE7C1",t.Foreground)),
+            "Calendar date inks remain independent even when automatic weekend tint is off, and inherit the older dates color if unset");
+        colors["unified-ink"]="#AABBCC";
+        CheckStudio(matches("#AABBCC",CalendarDateInk(fixture,"calendar-weekend",true,true))&&colors["calendar-weekend"]=="#FF595E",
+            "Shared color overrides separate weekend color without deleting it");
+        colors.Remove("unified-ink");colors.Remove("days");colors.Remove("calendar-weekend");
+        var dark=new Placement{Theme="Graphite"};
+        CheckStudio(matches("#FFAEAA",CalendarDateInk(dark,"calendar-weekend",true,true))&&
+            ((SolidColorBrush)CalendarDateInk(dark,"calendar-weekend",true,false)).Color==((SolidColorBrush)ThemeWidgetInk(dark)).Color,
+            "The existing weekend toggle still controls automatic tint");
     }
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
         string theme=WidgetTheme(draft);
