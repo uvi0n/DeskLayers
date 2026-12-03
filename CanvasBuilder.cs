@@ -10,6 +10,10 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 
+
+public class StudioBlockGeometry {
+    public double X,Y,Width=150,Height=48;
+}
 public class StudioBlock {
     public string Content="", Ink="#F3F6F9";
     public double X,Y,Width=150,Height=48,Size=22;
@@ -19,7 +23,17 @@ public class StudioBlock {
     public decimal MarketAmount=1m;
     public string MarketFrom="USD",MarketTo="EUR";
     public string BatteryFilter="",ShortcutName="",ShortcutTarget="";
-    public StudioBlock Copy(){return (StudioBlock)MemberwiseClone();}
+
+    public string LayerName="", Group="";
+    public bool LayerHidden,LayerLocked;
+    public StudioBlockGeometry Compact;
+    internal StudioBlockGeometry BuilderWide;
+    public StudioBlock Copy(){
+        var copy=(StudioBlock)MemberwiseClone();
+        if(Compact!=null)copy.Compact=new StudioBlockGeometry{X=Compact.X,Y=Compact.Y,Width=Compact.Width,Height=Compact.Height};
+        if(BuilderWide!=null)copy.BuilderWide=new StudioBlockGeometry{X=BuilderWide.X,Y=BuilderWide.Y,Width=BuilderWide.Width,Height=BuilderWide.Height};
+        return copy;
+    }
 }
 public partial class Desk {
     const string BuilderDragFormat="Slot.Block";
@@ -92,6 +106,10 @@ public partial class Desk {
     }
     static string BlockKind(string value){return value.StartsWith("Текст:",StringComparison.Ordinal)?"Текст":value;}
     static string LayerTitle(StudioBlock b){return b.Content.StartsWith("Текст:",StringComparison.Ordinal)?b.Content.Substring(6):BlockKindCaption(b.Content);}
+    static string BuilderLayerName(StudioBlock b){
+        string title=String.IsNullOrWhiteSpace(b.LayerName)?LayerTitle(b):b.LayerName;
+        return title.Length==0?BlockKindCaption(BlockKind(b.Content)):title;
+    }
     static bool BuilderShape(string kind){return kind=="Линия"||kind=="Прямоугольник"||kind=="Круг";}
     string LayerValue(StudioBlock b){
         var now=DateTime.Now;
@@ -135,7 +153,117 @@ public partial class Desk {
         return BuilderKinds.Any(x=>x.Key==type)?type:null;
     }
     static double Bound(double value,double min,double max){return Math.Max(min,Math.Min(max,value));}
+
+    const double BuilderCompactLimit=360;
+    const int BuilderLayerLimit=32, BuilderFileLimit=65536;
+    sealed class BuilderSnapshot {
+        public string Name;
+        public StudioBlock[] Layers;
+        public int Primary;
+        public int[] Selection;
+        public bool Compact;
+    }
+    static string BuilderTrim(string value,int length){
+        value=(value??"").Trim();
+        return value.Length>length?value.Substring(0,length):value;
+    }
+    static StudioBlockGeometry CaptureBuilderGeometry(StudioBlock b){
+        return new StudioBlockGeometry{X=b.X,Y=b.Y,Width=b.Width,Height=b.Height};
+    }
+    static void CopyBuilderGeometry(StudioBlock b,StudioBlockGeometry g){
+        if(g==null)return;
+        b.X=g.X;b.Y=g.Y;b.Width=g.Width;b.Height=g.Height;
+    }
+    static StudioBlock ProjectBuilderBlock(StudioBlock source,bool compact){
+        var b=source.Copy();
+        if(compact){
+            b.BuilderWide=CaptureBuilderGeometry(source);
+            CopyBuilderGeometry(b,source.Compact);
+        }else{
+            b.Compact=CaptureBuilderGeometry(source);
+            CopyBuilderGeometry(b,source.BuilderWide);
+            b.BuilderWide=null;
+        }
+        NormalizeBlock(b);return b;
+    }
+
+    static Rect BuilderSelectionBounds(IEnumerable<StudioBlock> blocks){
+        var bounds=Rect.Empty;
+        foreach(var b in blocks)bounds.Union(new Rect(b.X,b.Y,b.Width,b.Height));
+        return bounds;
+    }
+    static void BuilderAlign(IList<StudioBlock> blocks,int mode){
+        var r=BuilderSelectionBounds(blocks);
+        if(r.IsEmpty)return;
+        foreach(var b in blocks){
+            if(mode==0)b.X=r.Left;
+            if(mode==1)b.X=r.Left+(r.Width-b.Width)/2;
+            if(mode==2)b.X=r.Right-b.Width;
+            if(mode==3)b.Y=r.Top;
+            if(mode==4)b.Y=r.Top+(r.Height-b.Height)/2;
+            if(mode==5)b.Y=r.Bottom-b.Height;
+            NormalizeBlock(b);
+        }
+    }
+    static void BuilderDistribute(IList<StudioBlock> blocks,bool horizontal){
+        if(blocks.Count<3)return;
+        var entries=horizontal?blocks.OrderBy(x=>x.X).ToArray():blocks.OrderBy(x=>x.Y).ToArray();
+        var bounds=BuilderSelectionBounds(entries);
+        double cursor=horizontal?bounds.Left:bounds.Top;
+        double occupied=entries.Sum(b=>horizontal?b.Width:b.Height);
+        double gap=((horizontal?bounds.Width:bounds.Height)-occupied)/(entries.Length-1);
+        foreach(var b in entries){
+            if(horizontal)b.X=cursor;else b.Y=cursor;
+            cursor+=(horizontal?b.Width:b.Height)+gap;
+            NormalizeBlock(b);
+        }
+    }
+    static bool BuilderCompact(Placement placement){
+        return placement!=null&&placement.Width>0&&placement.Width<BuilderCompactLimit;
+    }
+    static bool SafeBuilderContent(string value){
+        return !String.IsNullOrEmpty(value)&&value.Length<=300&&BuilderKinds.Any(x=>x.Key==BlockKind(value));
+    }
+    static WidgetFile ParseBuilderFile(string value){
+        if(String.IsNullOrEmpty(value)||value.Length>BuilderFileLimit)throw new FormatException();
+        var serializer=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=BuilderFileLimit,RecursionLimit=16};
+        var item=serializer.Deserialize<WidgetFile>(value);
+        if(item==null||String.IsNullOrWhiteSpace(item.Name)||item.Name.Length>80||item.Blocks==null||item.Blocks.Length<1||
+           item.Blocks.Length>BuilderLayerLimit||item.Blocks.Any(x=>!SafeBuilderContent(x))||
+           item.Layout!=null&&(item.Layout.Length<1||item.Layout.Length>BuilderLayerLimit||
+                               item.Layout.Any(x=>x==null||!SafeBuilderContent(x.Content))))throw new FormatException();
+        var layout=item.Layout==null?ConvertBlocks(item.Blocks):item.Layout.ToList();
+        foreach(var b in layout){
+            NormalizeBlock(b);
+            // Shared files never carry runnable paths; explicitly configure shortcuts locally.
+            b.ShortcutTarget="";
+        }
+        item.Name=BuilderTrim(item.Name,80);
+        item.Layout=layout.ToArray();
+        item.Blocks=layout.Select(b=>b.Content).ToArray();
+        return item;
+    }
+    static string ExportBuilderFile(WidgetFile widget){
+        var copies=widget.Layout.Select(b=>{
+            var copy=b.Copy();copy.ShortcutTarget="";return copy;
+        }).ToArray();
+        var file=new WidgetFile{Name=widget.Name,Blocks=widget.Blocks,Layout=copies};
+        var serializer=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=BuilderFileLimit,RecursionLimit=16};
+        var jsonText=serializer.Serialize(file);
+        if(System.Text.Encoding.UTF8.GetByteCount(jsonText)>BuilderFileLimit)throw new FormatException();
+        return jsonText;
+    }
     static void NormalizeBlock(StudioBlock b){
+        b.LayerName=BuilderTrim(b.LayerName,60);
+        Guid group;b.Group=Guid.TryParseExact(b.Group,"N",out group)?group.ToString("N"):"";
+        if(b.Compact!=null){
+            var box=b.Compact;
+            box.Width=Double.IsNaN(box.Width)?150:Bound(box.Width,25,420);
+            box.Height=Double.IsNaN(box.Height)?48:Bound(box.Height,24,280);
+            box.X=Double.IsNaN(box.X)?0:Bound(box.X,0,420-box.Width);
+            box.Y=Double.IsNaN(box.Y)?0:Bound(box.Y,0,280-box.Height);
+        }
+
         if(b.Content==null)b.Content="";
         if(b.Content.Length>300)b.Content=b.Content.Substring(0,300);
         if(String.IsNullOrEmpty(b.Ink)||!System.Text.RegularExpressions.Regex.IsMatch(b.Ink,"^#[0-9a-fA-F]{6}$"))b.Ink="#F3F6F9";
@@ -190,7 +318,13 @@ public partial class Desk {
     }
     Canvas StudioLayoutView(StudioBlock[] blocks,Placement placement=null,bool interactive=false){
         var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true};
-        foreach(var block in blocks){var cell=new Border{Child=StudioBlockElement(block,placement,interactive),Width=block.Width,Height=block.Height,Tag=block,ClipToBounds=true};Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);}
+        bool compact=BuilderCompact(placement);
+        foreach(var source in blocks){
+            if(source==null||source.LayerHidden)continue;
+            var block=compact&&source.Compact!=null?ProjectBuilderBlock(source,true):source;
+            var cell=new Border{Child=StudioBlockElement(block,placement,interactive),Width=block.Width,Height=block.Height,Tag=block,ClipToBounds=true};
+            Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);
+        }
         return canvas;
     }
     Brush BlockInk(StudioBlock block,Placement placement){return WidgetBrush(placement,"text",block.Ink=="#F3F6F9"?ThemeWidgetInk(placement):ColorBrush(block.Ink));}
@@ -198,7 +332,11 @@ public partial class Desk {
         StudioBlock[] blocks;
         if(!p.StudioBlocks.TryGetValue(id,out blocks)||blocks==null||blocks.Length==0)return false;
         Canvas canvas=host.Children.Count==1?host.Children[0] as Canvas:null;
-        if(canvas==null || !Object.ReferenceEquals(canvas.Tag,blocks)){host.Children.Clear();canvas=StudioLayoutView(blocks,p.Layout[id],true);canvas.Tag=blocks;host.Children.Add(canvas);}
+        var key=canvas==null?null:canvas.Tag as Tuple<StudioBlock[],bool>;
+        bool compact=BuilderCompact(p.Layout[id]);
+        if(key==null||!Object.ReferenceEquals(key.Item1,blocks)||key.Item2!=compact){
+            host.Children.Clear();canvas=StudioLayoutView(blocks,p.Layout[id],true);canvas.Tag=Tuple.Create(blocks,compact);host.Children.Add(canvas);
+        }
         else foreach(Border cell in canvas.Children){
             var block=(StudioBlock)cell.Tag;var label=cell.Child as TextBlock;
             if(label!=null){var value=LayerValue(block);if(label.Text!=value)label.Text=value;label.Foreground=BlockInk(block,p.Layout[id]);}
@@ -231,7 +369,12 @@ public partial class Desk {
     void StudioBuilder(string id){
         var view=new DockPanel{Margin=new Thickness(18,0,12,12)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);view.Children.Add(header);
-        var tools=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(tools,Dock.Right);header.Children.Add(tools);header.Children.Add(StudioTitle(SectionName("Конструктор"),30));
+        var tools=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(tools,Dock.Right);header.Children.Add(tools);
+        var done=StudioButton("‹",ShowStudioLibrary);done.ToolTip=L("Назад в библиотеку","Back to library");
+        DockPanel.SetDock(done,Dock.Left);header.Children.Add(done);
+        var pageHeading=StudioTitle(id==null?L("Создать виджет","Create a widget"):L("Редактировать виджет","Edit widget"),28);
+        pageHeading.VerticalAlignment=VerticalAlignment.Center;pageHeading.Margin=new Thickness(9,0,0,0);header.Children.Add(pageHeading);
+
         var leftPanel=new StackPanel();
         var library=new DockPanel{Name="BuilderBlockLibrary"};
         var libraryHeader=new StackPanel{Margin=new Thickness(0,0,0,7)};DockPanel.SetDock(libraryHeader,Dock.Top);library.Children.Add(libraryHeader);
@@ -244,7 +387,9 @@ public partial class Desk {
         var libraryScroll=new ScrollViewer{Content=leftPanel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};library.Children.Add(libraryScroll);
         var left=StudioCard(library,10);left.Width=202;DockPanel.SetDock(left,Dock.Left);view.Children.Add(left);
         var properties=new StackPanel();
-        var right=StudioCard(new ScrollViewer{Content=properties,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},12);right.Width=210;right.Margin=new Thickness(10,0,0,0);DockPanel.SetDock(right,Dock.Right);view.Children.Add(right);
+        var inspector=new DockPanel();
+        inspector.Children.Add(new ScrollViewer{Content=properties,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        var right=StudioCard(inspector,12);right.Width=210;right.Margin=new Thickness(10,0,0,0);DockPanel.SetDock(right,Dock.Right);view.Children.Add(right);
         view.SizeChanged+=(sender,args)=>{double width=args.NewSize.Width;left.Width=Bound(width*.234,145,222);right.Width=Bound(width*.242,155,232);};
         var canvas=new Canvas{Name="BuilderCanvas",Width=420,Height=280,ClipToBounds=true,Background=StudioNeutral,AllowDrop=true,Focusable=true};
         var canvasBorder=StudioCard(canvas,0);canvasBorder.ClipToBounds=true;
@@ -258,57 +403,132 @@ public partial class Desk {
         };
         var dot=new DrawingGroup();using(var dc=dot.Open()){dc.DrawRectangle(ColorBrush("#131921"),null,new Rect(0,0,14,14));dc.DrawEllipse(ColorBrush("#546574"),null,new Point(7,7),.7,.7);}
         var mesh=new DrawingBrush(dot){Viewport=new Rect(0,0,14,14),TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute};
-        view.Children.Add(new Border{Background=mesh,CornerRadius=new CornerRadius(14),Margin=new Thickness(10,0,0,0),Child=new Viewbox{Stretch=Stretch.Uniform,Margin=new Thickness(18),Child=canvasBorder}});
-        var name=new TextBox{Text=id==null?L("Мой виджет","My widget"):DisplayName(id),Margin=new Thickness(0,5,0,9)};
+
+        var stage=new DockPanel{Margin=new Thickness(10,0,0,0)};
+        var canvasToolbar=new WrapPanel{Margin=new Thickness(0,0,0,7)};
+        DockPanel.SetDock(canvasToolbar,Dock.Top);stage.Children.Add(canvasToolbar);
+        var canvasZoom=new Viewbox{Stretch=Stretch.Uniform,Margin=new Thickness(18),Child=canvasBorder};
+        stage.Children.Add(new Border{Background=mesh,CornerRadius=new CornerRadius(14),Child=canvasZoom});
+        view.Children.Add(stage);
+        var name=new TextBox{Name="BuilderWidgetName",Text=id==null?L("Мой виджет","My widget"):DisplayName(id),MaxLength=80,Margin=new Thickness(0,4,0,7)};
         var layerList=new StackPanel();
-        var layerScroller=new ScrollViewer{Content=layerList,MaxHeight=112,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var layerScroller=new ScrollViewer{Content=layerList,MaxHeight=164,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var layerCount=Label("",12,StudioMuted);layerCount.FontWeight=FontWeights.SemiBold;layerCount.Margin=new Thickness(0,4,0,4);
+        var layerHeader=new StackPanel();DockPanel.SetDock(layerHeader,Dock.Top);inspector.Children.Insert(0,layerHeader);
+        layerHeader.Children.Add(Label(L("Имя виджета","Widget name"),12,StudioMuted));layerHeader.Children.Add(name);
+        layerHeader.Children.Add(layerCount);layerHeader.Children.Add(layerScroller);
+        var groupTools=new WrapPanel{Margin=new Thickness(0,5,0,3)};layerHeader.Children.Add(groupTools);
+        var layersHelp=Label(L("Ctrl + клик: выбор нескольких слоёв","Ctrl + click: select multiple layers"),10,StudioMuted);
+        layersHelp.TextWrapping=TextWrapping.Wrap;layerHeader.Children.Add(layersHelp);
+
         StudioBlock[] saved;string[] rows;
-        var blocks=id!=null&&p.StudioBlocks.TryGetValue(id,out saved)?saved.Select(b=>b.Copy()).ToList():id!=null&&p.Blocks.TryGetValue(id,out rows)?ConvertBlocks(rows):new List<StudioBlock>();
-        int selected=-1;var undo=new Stack<StudioBlock[]>();var redo=new Stack<StudioBlock[]>();
+        var blocks=id!=null&&p.StudioBlocks.TryGetValue(id,out saved)&&saved!=null?saved.Where(b=>b!=null).Take(BuilderLayerLimit).Select(b=>{var copy=b.Copy();NormalizeBlock(copy);return copy;}).ToList():id!=null&&p.Blocks.TryGetValue(id,out rows)?ConvertBlocks(rows):new List<StudioBlock>();
+
+        int selected=-1;
+        var marked=new HashSet<int>();
+        var undo=new List<BuilderSnapshot>();var redo=new List<BuilderSnapshot>();
+        string committedName=name.Text;
+        bool snap=true,compactPreview=false;
+        var info=Label("",12,StudioMuted);info.TextWrapping=TextWrapping.Wrap;layerHeader.Children.Add(info);
+        Action paint=null,prop=null,layers=null,updateToolbar=null;
         Func<StudioBlock[]> snapshot=()=>blocks.Select(b=>b.Copy()).ToArray();
-        Action checkpoint=()=>{undo.Push(snapshot());redo.Clear();};
-        bool snap=true;
-        var info=Label("",12,StudioMuted);Action paint=null;Action prop=null;Action layers=null;
+        Func<BuilderSnapshot> state=()=>new BuilderSnapshot{Name=committedName,Layers=snapshot(),Primary=selected,Selection=marked.ToArray(),Compact=compactPreview};
+        Action<List<BuilderSnapshot>> push=history=>{
+            history.Add(state());if(history.Count>48)history.RemoveAt(0);
+        };
+        Action checkpoint=()=>{push(undo);redo.Clear();if(updateToolbar!=null)updateToolbar();};
+        Action<int> single=index=>{marked.Clear();selected=index;if(index>=0)marked.Add(index);};
+        Action commitName=()=>{
+            string value=BuilderTrim(name.Text,80);
+            if(value==committedName)return;
+            checkpoint();committedName=value;name.Text=value;
+        };
+        name.LostKeyboardFocus+=(s,e)=>commitName();
+        name.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){commitName();e.Handled=true;}};
         Action refresh=()=>{
-            bool shouldFetch=blocks.Any(b=>IsMarketBuilderBlock(b.Content));
+            bool shouldFetch=blocks.Any(b=>!b.LayerHidden&&IsMarketBuilderBlock(b.Content));
             bool justEnabled=!builderMarketNeedsRates&&shouldFetch;builderMarketNeedsRates=shouldFetch;
-            builderNeedsPulse=blocks.Any(b=>PulseBuilderMetric(b.Content)!=null);
-            builderNeedsBattery=blocks.Any(b=>b.Content=="Заряд устройства");
-            layers();paint();prop();
+            builderNeedsPulse=blocks.Any(b=>!b.LayerHidden&&PulseBuilderMetric(b.Content)!=null);
+            builderNeedsBattery=blocks.Any(b=>!b.LayerHidden&&b.Content=="Заряд устройства");
+            layers();paint();prop();if(updateToolbar!=null)updateToolbar();
             if(justEnabled)RequestMarketRefresh();
             if(builderNeedsPulse||builderNeedsBattery)RefreshSystemWidgetDemand();
         };
-        Action<Stack<StudioBlock[]>,Stack<StudioBlock[]>> unwind=(from,to)=>{if(from.Count==0)return;to.Push(snapshot());blocks=from.Pop().ToList();selected=-1;refresh();};
+        Action<bool> preview=value=>{
+            if(compactPreview==value)return;
+            blocks=blocks.Select(b=>ProjectBuilderBlock(b,value)).ToList();compactPreview=value;
+            refresh();
+        };
+        Action<List<BuilderSnapshot>,List<BuilderSnapshot>> unwind=(from,to)=>{
+            if(from.Count==0)return;
+            push(to);var last=from[from.Count-1];from.RemoveAt(from.Count-1);
+            blocks=last.Layers.ToList();selected=last.Primary;marked=new HashSet<int>(last.Selection);
+            compactPreview=last.Compact;committedName=last.Name;name.Text=last.Name;
+            info.Text="";refresh();
+        };
         Action prev=()=>unwind(undo,redo);Action next=()=>unwind(redo,undo);
-        var back=StudioButton("↶",prev);back.ToolTip=L("Отменить (Ctrl+Z)","Undo (Ctrl+Z)");tools.Children.Add(back);
-        var forward=StudioButton("↷",next);forward.ToolTip=L("Повторить (Ctrl+Y)","Redo (Ctrl+Y)");tools.Children.Add(forward);
+        var back=StudioButton("↶",prev);back.Name="BuilderUndo";back.ToolTip=L("Отменить (Ctrl+Z)","Undo (Ctrl+Z)");tools.Children.Add(back);
+        var forward=StudioButton("↷",next);forward.Name="BuilderRedo";forward.ToolTip=L("Повторить (Ctrl+Y)","Redo (Ctrl+Y)");tools.Children.Add(forward);
+        var large=StudioButton(L("Обычный","Standard"),()=>preview(false));large.Name="BuilderPreviewStandard";canvasToolbar.Children.Add(large);
+        var small=StudioButton(L("Компактный","Compact"),()=>preview(true));small.Name="BuilderPreviewCompact";canvasToolbar.Children.Add(small);
+        var previewSize=Label("",11,StudioMuted);previewSize.VerticalAlignment=VerticalAlignment.Center;previewSize.Margin=new Thickness(7,0,0,0);canvasToolbar.Children.Add(previewSize);
+        updateToolbar=()=>{
+            back.IsEnabled=undo.Count>0;forward.IsEnabled=redo.Count>0;
+            large.Background=compactPreview?StudioPanel:StudioSelected;small.Background=compactPreview?StudioSelected:StudioPanel;
+            canvasZoom.MaxWidth=compactPreview?325:Double.PositiveInfinity;
+            previewSize.Text=compactPreview?L("Ширина виджета меньше 360 px","For widgets narrower than 360 px"):L("Основной размер","Default size");
+        };
+
         var more=StudioButton("⋯",delegate{});tools.Children.Add(more);
         var menu=new ContextMenu();more.ContextMenu=menu;more.Click+=(s,e)=>{menu.PlacementTarget=more;menu.IsOpen=true;};
-        Func<WidgetFile> data=()=>new WidgetFile{Name=name.Text.Trim(),Blocks=blocks.Select(b=>b.Content).ToArray(),Layout=snapshot()};
-        var export=new MenuItem{Header=L("Экспорт .dlwidget","Export .dlwidget")};menu.Items.Add(export);export.Click+=(s,e)=>{var d=new SaveFileDialog{Filter="Slot|*.dlwidget"};if(d.ShowDialog(this)==true)try{File.WriteAllText(d.FileName,json.Serialize(data()));}catch(IOException){info.Text=L("Не удалось записать файл.","Could not write the file.");}};
-        var import=new MenuItem{Header=L("Импорт .dlwidget","Import .dlwidget")};menu.Items.Add(import);import.Click+=(s,e)=>{var d=new OpenFileDialog{Filter="Slot|*.dlwidget"};if(d.ShowDialog(this)!=true)return;try{
-            if(new FileInfo(d.FileName).Length>65536)throw new FormatException();var item=json.Deserialize<WidgetFile>(File.ReadAllText(d.FileName));
-            if(item==null||String.IsNullOrWhiteSpace(item.Name)||item.Blocks==null||item.Blocks.Length>32||item.Blocks.Any(b=>b==null)||item.Layout!=null&&(item.Layout.Length>32||item.Layout.Any(b=>b==null)))throw new FormatException();
-            checkpoint();name.Text=item.Name;blocks=item.Layout==null?ConvertBlocks(item.Blocks):item.Layout.ToList();foreach(var b in blocks)NormalizeBlock(b);selected=-1;refresh();
-        }catch(Exception){info.Text=L("Не удалось прочитать файл виджета.","Could not read the widget file.");}};
+
+        Func<WidgetFile> data=()=>{
+            var layout=compactPreview?blocks.Select(b=>ProjectBuilderBlock(b,false)).ToArray():snapshot();
+            return new WidgetFile{Name=BuilderTrim(name.Text,80),Blocks=layout.Select(b=>b.Content).ToArray(),Layout=layout};
+        };
+        var export=new MenuItem{Header=L("Поделиться файлом .dlwidget","Share a .dlwidget file")};menu.Items.Add(export);export.Click+=(s,e)=>{
+            if(blocks.Count==0||String.IsNullOrWhiteSpace(name.Text)){info.Text=L("Сначала задай имя и добавь слой.","Enter a name and add a layer first.");return;}
+            var d=new SaveFileDialog{Filter=L("Виджет Slot","Slot widget")+"|*.dlwidget",DefaultExt=".dlwidget",AddExtension=true,OverwritePrompt=true};
+            if(d.ShowDialog(this)!=true)return;
+            try{File.WriteAllText(d.FileName,ExportBuilderFile(data()));info.Text=L("Файл виджета сохранён.","Widget file saved.");}
+            catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is InvalidOperationException||error is FormatException))throw;
+                info.Text=L("Не удалось записать файл виджета.","Could not write the widget file.");}
+        };
+        var import=new MenuItem{Header=L("Открыть файл .dlwidget","Open a .dlwidget file")};menu.Items.Add(import);import.Click+=(s,e)=>{
+            var d=new OpenFileDialog{Filter=L("Виджет Slot","Slot widget")+"|*.dlwidget",CheckFileExists=true};
+            if(d.ShowDialog(this)!=true)return;
+            try{
+                WidgetFile item;
+                using(var stream=new FileStream(d.FileName,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    if(stream.Length>BuilderFileLimit)throw new FormatException();
+                    using(var reader=new StreamReader(stream))item=ParseBuilderFile(reader.ReadToEnd());
+                }
+                checkpoint();committedName=item.Name;name.Text=item.Name;
+                blocks=compactPreview?item.Layout.Select(b=>ProjectBuilderBlock(b,true)).ToList():item.Layout.ToList();
+                single(-1);info.Text=L("Файл открыт. Пути ярлыков задаются заново.","Widget opened. Set shortcut targets again locally.");refresh();
+            }catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is InvalidOperationException||
+                                         error is FormatException||error is ArgumentException))throw;
+                info.Text=L("Не удалось прочитать файл виджета.","Could not read the widget file.");}
+        };
+
         tools.Children.Add(StudioButton(L("Сохранить","Save"),()=>{
             if(blocks.Count==0||String.IsNullOrWhiteSpace(name.Text)){info.Text=L("Задайте имя и добавьте хотя бы один блок.","Enter a name and add at least one layer.");return;}
-            var d=data();string key=id??CreateExtra(false,d.Name);p.Blocks[key]=d.Blocks;p.StudioBlocks[key]=d.Layout;
-            if(key.StartsWith("block-")){p.Titles[key]=d.Name;tiles[key].Title=d.Name;CardsRefresh(key,d.Name);}
+            var d=data();string key=id??CreateExtra(false,d.Name,false);p.Blocks[key]=d.Blocks;p.StudioBlocks[key]=d.Layout;
+            if(key.StartsWith("block-",StringComparison.Ordinal)||p.Titles.ContainsKey(key)){p.Titles[key]=d.Name;tiles[key].Title=d.Name;CardsRefresh(key,d.Name);}
             RefreshBlocks();Save();ShowStudioLibrary();
         },true));
         var templateBox=new StackPanel{Margin=new Thickness(0,0,0,10)};
         templateBox.Children.Add(StudioTitle(L("Начать с шаблона","Start with a template"),14));
-        templateBox.Children.Add(StudioButton(L("Время и погода","Time & Weather"),()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(0);selected=1;refresh();},true));
-        templateBox.Children.Add(StudioButton(L("Музыка и часы","Music & Clock"),()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(1);selected=1;refresh();}));
+        templateBox.Children.Add(StudioButton(L("Время и погода","Time & Weather"),()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(0);if(compactPreview)blocks=blocks.Select(b=>ProjectBuilderBlock(b,true)).ToList();single(1);refresh();},true));
+        templateBox.Children.Add(StudioButton(L("Музыка и часы","Music & Clock"),()=>{if(blocks.Count!=0)return;checkpoint();blocks=StudioTemplate(1);if(compactPreview)blocks=blocks.Select(b=>ProjectBuilderBlock(b,true)).ToList();single(1);refresh();}));
         leftPanel.Children.Add(templateBox);
         var choices=new StackPanel();leftPanel.Children.Add(choices);
         Action<string,Point?> add=(kind,where)=>{
-            if(blocks.Count>=32)return;
+            if(blocks.Count>=BuilderLayerLimit)return;
             checkpoint();
             var point=where??new Point(24+(blocks.Count/4)*40,24+(blocks.Count%4)*48);
             if(snap)point=new Point(Math.Round(point.X/8)*8,Math.Round(point.Y/8)*8);
-            var b=NewBuilderBlock(kind,point);blocks.Add(b);selected=blocks.Count-1;refresh();
+            var b=NewBuilderBlock(kind,point);if(compactPreview)b=ProjectBuilderBlock(b,true);blocks.Add(b);single(blocks.Count-1);refresh();
         };
         string[] russianGroups={"Основное","Часы и дата","Погода","Музыка","Фигуры","Валюты и крипто","Устройства","Задачи и ярлыки"},englishGroups={"Basics","Time & date","Weather","Music","Shapes","Currencies & crypto","Devices","Tasks & shortcuts"};
         string[] groups=russianGroups.Select((g,i)=>L(g,englishGroups[i])).ToArray();
@@ -347,28 +567,179 @@ public partial class Desk {
         };
         librarySearch.TextChanged+=(sender,args)=>{applyFilter();libraryScroll.ScrollToTop();};
         Action<bool> dropCue=active=>{canvasBorder.BorderBrush=active?StudioMint:StudioEdge;};
-        DragEventHandler inspect=(sender,args)=>{bool acceptable=blocks.Count<32&&BuilderDropKind(args.Data)!=null;args.Effects=acceptable?DragDropEffects.Copy:DragDropEffects.None;dropCue(acceptable);args.Handled=true;};
+        DragEventHandler inspect=(sender,args)=>{bool acceptable=blocks.Count<BuilderLayerLimit&&BuilderDropKind(args.Data)!=null;args.Effects=acceptable?DragDropEffects.Copy:DragDropEffects.None;dropCue(acceptable);args.Handled=true;};
         canvas.DragEnter+=inspect;canvas.DragOver+=inspect;canvas.DragLeave+=(sender,args)=>dropCue(false);
         canvas.Drop+=(sender,args)=>{
             dropCue(false);string kind=BuilderDropKind(args.Data);
-            args.Effects=kind!=null&&blocks.Count<32?DragDropEffects.Copy:DragDropEffects.None;
+            args.Effects=kind!=null&&blocks.Count<BuilderLayerLimit?DragDropEffects.Copy:DragDropEffects.None;
             if(args.Effects==DragDropEffects.Copy){add(kind,args.GetPosition(canvas));canvas.Focus();}
             args.Handled=true;
         };
         var snapOption=Option(leftPanel,L("Привязка к сетке","Snap to grid"),true);snapOption.Checked+=(sender,args)=>snap=true;snapOption.Unchecked+=(sender,args)=>snap=false;
+
+        Action<IEnumerable<int>,bool> choose=(items,extend)=>{
+            var indices=items.Distinct().Where(i=>i>=0&&i<blocks.Count).ToArray();
+            if(!extend)marked.Clear();
+            if(extend&&indices.All(marked.Contains)){foreach(int i in indices)marked.Remove(i);}
+            else foreach(int i in indices)marked.Add(i);
+            selected=indices.Length>0&&marked.Contains(indices[0])?indices[0]:marked.Count>0?marked.Max():-1;
+        };
+        Func<List<StudioBlock>> editable=()=>marked.OrderBy(i=>i).Where(i=>!blocks[i].LayerLocked).Select(i=>blocks[i]).ToList();
+        string groupLabel=L("Группа","Group");
+        var groupButton=StudioButton(L("Сгруппировать","Group"),()=>{
+            var items=editable();if(items.Count<2)return;
+            checkpoint();string group=Guid.NewGuid().ToString("N");foreach(var b in items)b.Group=group;refresh();
+        });
+        groupButton.Name="BuilderGroup";groupButton.ToolTip=L("Сгруппировать выбранные слои (Ctrl+G)","Group selected layers (Ctrl+G)");groupTools.Children.Add(groupButton);
+        var ungroupButton=StudioButton(L("Разгруппировать","Ungroup"),()=>{
+            var ids=new HashSet<string>(editable().Where(b=>b.Group.Length>0).Select(b=>b.Group));
+            if(ids.Count==0)return;
+            checkpoint();foreach(var b in blocks.Where(b=>ids.Contains(b.Group)))b.Group="";
+            refresh();
+        });
+        ungroupButton.Name="BuilderUngroup";groupTools.Children.Add(ungroupButton);
+        var alignButton=StudioButton(L("Выровнять","Align"),delegate{});alignButton.Name="BuilderAlign";
+        var alignMenu=new ContextMenu();alignButton.ContextMenu=alignMenu;
+        alignButton.Click+=(s,e)=>{alignMenu.PlacementTarget=alignButton;alignMenu.IsOpen=true;};
+        string[] labelsRu={"По левому краю","По центру X","По правому краю","По верхнему краю","По центру Y","По нижнему краю","Равные интервалы по X","Равные интервалы по Y"};
+        string[] labelsEn={"Left edges","Horizontal centers","Right edges","Top edges","Vertical centers","Bottom edges","Equal horizontal gaps","Equal vertical gaps"};
+        for(int alignIndex=0;alignIndex<labelsRu.Length;alignIndex++){
+            int mode=alignIndex;
+            if(mode==6)alignMenu.Items.Add(new Separator());
+            var item=new MenuItem{Header=L(labelsRu[mode],labelsEn[mode])};
+            item.Click+=(s,e)=>{
+                var items=editable();
+                if(items.Count<(mode<6?2:3))return;
+                checkpoint();if(mode<6)BuilderAlign(items,mode);else BuilderDistribute(items,mode==6);refresh();
+            };
+            alignMenu.Items.Add(item);
+        }
+        groupTools.Children.Add(alignButton);
+        foreach(var action in new[]{groupButton,ungroupButton,alignButton}){
+            action.Padding=new Thickness(7,3,7,3);action.MinHeight=25;action.FontSize=11;action.Margin=new Thickness(0,0,3,3);
+        }
+        int draggingLayer=-1;
+        var collapsedGroups=new HashSet<string>();
+        Action<int,bool> layerRow=(choice,indented)=>{
+            var block=blocks[choice];
+            var row=new DockPanel{Margin=new Thickness(indented?12:0,1,0,0),Name="BuilderLayerRow"};
+            var visible=StudioButton(block.LayerHidden?"○":"●",()=>{checkpoint();block.LayerHidden=!block.LayerHidden;refresh();});
+            var locked=StudioButton(block.LayerLocked?"▪":"▫",()=>{checkpoint();block.LayerLocked=!block.LayerLocked;refresh();});
+            visible.Name="BuilderLayerVisibility";locked.Name="BuilderLayerLock";visible.ToolTip=block.LayerHidden?L("Показать слой","Show layer"):L("Скрыть слой","Hide layer");
+            locked.ToolTip=block.LayerLocked?L("Разблокировать слой","Unlock layer"):L("Заблокировать слой","Lock layer");
+            foreach(var icon in new[]{locked,visible}){
+                DockPanel.SetDock(icon,Dock.Right);icon.Width=23;icon.MinHeight=25;icon.Padding=new Thickness(0);
+                icon.Foreground=StudioMuted;
+                System.Windows.Automation.AutomationProperties.SetName(icon,(string)icon.ToolTip);
+                row.Children.Add(icon);
+            }
+            string title=BuilderLayerName(block);string shortTitle=title.Length>18?title.Substring(0,17)+"…":title;
+            var button=StudioButton(shortTitle,()=>{choose(new[]{choice},(Keyboard.Modifiers&ModifierKeys.Control)!=0);refresh();},marked.Contains(choice));
+            button.ToolTip=title;button.Name="BuilderChooseLayer";button.MinHeight=25;button.Padding=new Thickness(5,2,5,2);
+
+            button.HorizontalContentAlignment=HorizontalAlignment.Left;if(block.LayerHidden)button.Opacity=.5;
+            row.AllowDrop=true;Point dragStart=new Point();bool armed=false;
+            button.PreviewMouseLeftButtonDown+=(s,e)=>{dragStart=e.GetPosition(button);armed=!block.LayerLocked;};
+            button.PreviewMouseLeftButtonUp+=(s,e)=>armed=false;
+            button.PreviewMouseMove+=(s,e)=>{
+                if(!armed||e.LeftButton!=MouseButtonState.Pressed)return;
+                var motion=e.GetPosition(button)-dragStart;
+                if(Math.Abs(motion.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(motion.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+                armed=false;e.Handled=true;button.ReleaseMouseCapture();
+                // Keep the layer index local instead of deserializing data from other windows.
+                draggingLayer=choice;
+                try{DragDrop.DoDragDrop(row,new DataObject(DataFormats.UnicodeText,"Slot Layer"),DragDropEffects.Move);}
+                finally{draggingLayer=-1;}
+            };
+            Func<DragEventArgs,int> sourceOf=e=>{
+                int from=draggingLayer;
+                return from>=0&&from<blocks.Count&&from!=choice&&!blocks[from].LayerLocked?from:-1;
+            };
+            row.DragOver+=(s,e)=>{e.Effects=sourceOf(e)>=0?DragDropEffects.Move:DragDropEffects.None;e.Handled=true;};
+            row.Drop+=(s,e)=>{
+                int from=sourceOf(e);e.Handled=true;e.Effects=from>=0?DragDropEffects.Move:DragDropEffects.None;
+                if(from<0)return;
+                // The list is drawn from front to back (larger canvas indexes first).
+                int insert=choice+(e.GetPosition(row).Y<=row.ActualHeight/2?1:0);
+                if(from<insert)insert--;if(from==insert)return;
+                checkpoint();var dragged=blocks[from];blocks.RemoveAt(from);blocks.Insert(insert,dragged);single(insert);refresh();
+            };
+            row.Children.Add(button);layerList.Children.Add(row);
+
+        };
         layers=()=>{
-            applyFilter();layerList.Children.Clear();
+            applyFilter();layerList.Children.Clear();layerCount.Text=L("Слои · ","Layers · ")+blocks.Count;
+            int movable=editable().Count;
+            groupButton.IsEnabled=movable>=2;
+            ungroupButton.IsEnabled=editable().Any(b=>b.Group.Length>0);
+            alignButton.IsEnabled=movable>=2;
+            foreach(var item in alignMenu.Items.OfType<MenuItem>().Skip(6))item.IsEnabled=movable>=3;
+            var reported=new HashSet<string>();
+            int groupNumber=0;
             for(int i=blocks.Count-1;i>=0;i--){
-                int choice=i;
-                string title=LayerTitle(blocks[i]);if(title.Length>22)title=title.Substring(0,21)+"…";
-                var b=StudioButton(title,()=>{selected=choice;refresh();},choice==selected);
-                b.ToolTip=LayerTitle(blocks[i]);b.HorizontalContentAlignment=HorizontalAlignment.Left;layerList.Children.Add(b);
+                string group=blocks[i].Group;
+                if(String.IsNullOrEmpty(group)){layerRow(i,false);continue;}
+                if(!reported.Add(group))continue;
+                int[] children=Enumerable.Range(0,blocks.Count).Reverse().Where(j=>blocks[j].Group==group).ToArray();
+                var groupRow=new DockPanel();
+                bool closed=collapsedGroups.Contains(group);
+                var collapse=StudioButton(closed?"▸":"▾",()=>{
+                    if(!collapsedGroups.Add(group))collapsedGroups.Remove(group);
+                    layers();
+                });
+                collapse.Name="BuilderCollapseGroup";collapse.ToolTip=closed?L("Раскрыть группу","Expand group"):L("Свернуть группу","Collapse group");
+                collapse.Width=24;collapse.MinHeight=27;collapse.Padding=new Thickness(0);
+                System.Windows.Automation.AutomationProperties.SetName(collapse,(string)collapse.ToolTip);
+                DockPanel.SetDock(collapse,Dock.Left);groupRow.Children.Add(collapse);
+                var label=StudioButton(groupLabel+" "+(++groupNumber)+" · "+children.Length,()=>{
+                    choose(children,(Keyboard.Modifiers&ModifierKeys.Control)!=0);refresh();
+                },children.All(marked.Contains));
+                label.Name="BuilderLayerGroup";label.HorizontalContentAlignment=HorizontalAlignment.Left;
+                label.MinHeight=27;label.Padding=new Thickness(5,2,5,2);groupRow.Children.Add(label);layerList.Children.Add(groupRow);
+                if(!closed)foreach(int child in children)layerRow(child,true);
             }
         };
-        Action<int> moveLayer=direction=>{if(selected<0||selected+direction<0||selected+direction>=blocks.Count)return;checkpoint();var item=blocks[selected];blocks.RemoveAt(selected);selected+=direction;blocks.Insert(selected,item);refresh();};
-        Action delete=()=>{if(selected<0)return;checkpoint();blocks.RemoveAt(selected);selected=-1;refresh();};
-        Action duplicate=()=>{if(selected<0||blocks.Count>=32)return;checkpoint();var copy=blocks[selected].Copy();copy.X+=16;copy.Y+=16;NormalizeBlock(copy);blocks.Insert(selected+1,copy);selected++;refresh();};
-        Action center=()=>{if(selected<0)return;checkpoint();var b=blocks[selected];b.X=(420-b.Width)/2;b.Y=(280-b.Height)/2;NormalizeBlock(b);refresh();};
+        Action<int> moveLayer=direction=>{
+            var chosen=new HashSet<StudioBlock>(editable());if(chosen.Count==0)return;
+            var moved=blocks.ToList();
+            int start=direction>0?moved.Count-1:0,finish=direction>0?-1:moved.Count;
+            for(int i=start;i!=finish;i-=direction){
+                int other=i+direction;
+                if(other>=0&&other<moved.Count&&chosen.Contains(moved[i])&&!chosen.Contains(moved[other])){
+                    var temp=moved[i];moved[i]=moved[other];moved[other]=temp;
+                }
+            }
+            if(moved.SequenceEqual(blocks))return;
+            checkpoint();
+            choose(Enumerable.Range(0,moved.Count).Where(i=>chosen.Contains(moved[i])).ToArray(),false);
+            blocks=moved;refresh();
+        };
+        Action delete=()=>{
+            var chosen=new HashSet<StudioBlock>(editable());if(chosen.Count==0)return;
+            checkpoint();blocks.RemoveAll(chosen.Contains);single(-1);refresh();
+        };
+        Action duplicate=()=>{
+            var items=editable();
+            if(items.Count==0||blocks.Count+items.Count>BuilderLayerLimit)return;
+            checkpoint();int index=blocks.Count;var groups=new Dictionary<string,string>();
+            foreach(var original in items){
+                var copy=original.Copy();copy.X+=16;copy.Y+=16;
+                if(copy.Group.Length>0){
+                    string group;
+                    if(!groups.TryGetValue(copy.Group,out group)){group=Guid.NewGuid().ToString("N");groups[copy.Group]=group;}
+                    copy.Group=group;
+                }
+                NormalizeBlock(copy);blocks.Add(copy);
+            }
+            choose(Enumerable.Range(index,items.Count),false);refresh();
+        };
+        Action center=()=>{
+            var items=editable();if(items.Count==0)return;
+            var r=BuilderSelectionBounds(items);checkpoint();
+            foreach(var b in items){b.X+=(420-r.Width)/2-r.X;b.Y+=(280-r.Height)/2-r.Y;NormalizeBlock(b);}
+            refresh();
+        };
+
         paint=()=>{
             canvas.Children.Clear();canvas.Children.Add(new Border{Background=ColorBrush("#80101620"),Width=420,Height=280,IsHitTestVisible=false});
             if(blocks.Count==0){
@@ -379,14 +750,45 @@ public partial class Desk {
                 Canvas.SetLeft(hint,20);Canvas.SetTop(hint,107);canvas.Children.Add(hint);
             }
             for(int i=0;i<blocks.Count;i++){
-                int current=i;var b=blocks[i];var g=new Grid{Tag=b,Width=b.Width,Height=b.Height,Background=ColorBrush("#01000000"),Cursor=Cursors.SizeAll,ClipToBounds=true};g.Children.Add(StudioBlockElement(b));
-                var edge=new Border{BorderBrush=i==selected?StudioMint:Brushes.Transparent,BorderThickness=new Thickness(1),IsHitTestVisible=false};g.Children.Add(edge);
+                int current=i;var b=blocks[i];if(b.LayerHidden)continue;var g=new Grid{Tag=b,Width=b.Width,Height=b.Height,Background=ColorBrush("#01000000"),Cursor=b.LayerLocked?Cursors.Arrow:Cursors.SizeAll,ClipToBounds=true};g.Children.Add(StudioBlockElement(b));
+                var edge=new Border{BorderBrush=marked.Contains(i)?StudioMint:Brushes.Transparent,BorderThickness=new Thickness(1),IsHitTestVisible=false};g.Children.Add(edge);
                 Canvas.SetLeft(g,b.X);Canvas.SetTop(g,b.Y);canvas.Children.Add(g);
-                Point start=new Point();double bx=0,by=0;bool copied=false;
-                g.MouseLeftButtonDown+=(s,e)=>{canvas.Focus();selected=current;layers();prop();foreach(var grid in canvas.Children.OfType<Grid>())if(grid.Children.Count>1)((Border)grid.Children[1]).BorderBrush=grid==g?StudioMint:Brushes.Transparent;start=e.GetPosition(canvas);bx=b.X;by=b.Y;copied=false;g.CaptureMouse();e.Handled=true;};
-                g.MouseMove+=(s,e)=>{if(!g.IsMouseCaptured)return;var d=e.GetPosition(canvas)-start;if(d.Length<2&&!copied)return;if(!copied){checkpoint();copied=true;}double x=bx+d.X,y=by+d.Y;b.X=Bound(snap?Math.Round(x/8)*8:x,0,420-b.Width);b.Y=Bound(snap?Math.Round(y/8)*8:y,0,280-b.Height);Canvas.SetLeft(g,b.X);Canvas.SetTop(g,b.Y);};
+                Point start=new Point();Rect bounds=Rect.Empty;Dictionary<StudioBlock,Point> moving=null;bool copied=false;
+
+                g.MouseLeftButtonDown+=(s,e)=>{
+                    canvas.Focus();
+                    bool extend=(Keyboard.Modifiers&ModifierKeys.Control)!=0,individual=(Keyboard.Modifiers&ModifierKeys.Alt)!=0;
+                    if(!marked.Contains(current)||extend||individual){
+                        var indices=individual||b.Group.Length==0?new[]{current}:Enumerable.Range(0,blocks.Count).Where(j=>blocks[j].Group==b.Group).ToArray();
+                        choose(indices,extend);
+                    }else selected=current;
+                    layers();prop();
+                    foreach(var grid in canvas.Children.OfType<Grid>()){
+                        int layer=blocks.IndexOf((StudioBlock)grid.Tag);
+                        if(grid.Children.Count>1)((Border)grid.Children[1]).BorderBrush=marked.Contains(layer)?StudioMint:Brushes.Transparent;
+                    }
+                    if(!extend&&marked.Contains(current)&&!b.LayerLocked){
+                        moving=editable().Where(x=>!x.LayerHidden).ToDictionary(x=>x,x=>new Point(x.X,x.Y));
+                        if(moving.Count>0){bounds=BuilderSelectionBounds(moving.Keys);start=e.GetPosition(canvas);copied=false;g.CaptureMouse();}
+                    }
+                    e.Handled=true;
+                };
+                g.MouseMove+=(s,e)=>{
+                    if(!g.IsMouseCaptured||moving==null||moving.Count==0)return;
+                    var d=e.GetPosition(canvas)-start;if(d.Length<2&&!copied)return;
+                    double dx=snap?Math.Round((bounds.X+d.X)/8)*8-bounds.X:d.X;
+                    double dy=snap?Math.Round((bounds.Y+d.Y)/8)*8-bounds.Y:d.Y;
+                    dx=Bound(dx,-bounds.Left,420-bounds.Right);dy=Bound(dy,-bounds.Top,280-bounds.Bottom);
+                    if(!copied){if(Math.Abs(dx)<.01&&Math.Abs(dy)<.01)return;checkpoint();copied=true;}
+                    foreach(var cell in canvas.Children.OfType<Grid>()){
+                        var item=(StudioBlock)cell.Tag;Point origin;
+                        if(!moving.TryGetValue(item,out origin))continue;
+                        item.X=origin.X+dx;item.Y=origin.Y+dy;Canvas.SetLeft(cell,item.X);Canvas.SetTop(cell,item.Y);
+                    }
+                };
                 g.MouseLeftButtonUp+=(s,e)=>{if(!g.IsMouseCaptured)return;g.ReleaseMouseCapture();refresh();e.Handled=true;};
-                if(i==selected){
+                if(i==selected&&marked.Count==1&&!b.LayerLocked){
+
                     var thumb=new Thumb{Width=12,Height=12,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNWSE,Background=StudioMint};
                     g.Children.Add(thumb);double rw=0,rh=0;Point dragOrigin=new Point();bool resizing=false;
                     thumb.DragStarted+=(s,e)=>{resizing=false;rw=b.Width;rh=b.Height;dragOrigin=Mouse.GetPosition(canvas);};
@@ -403,22 +805,40 @@ public partial class Desk {
             }
         };
         prop=()=>{
+
             properties.Children.Clear();
-            properties.Children.Add(StudioTitle(L("Виджет","Widget"),17));
-            properties.Children.Add(Label(L("Имя виджета","Widget name"),12,StudioMuted));
-            properties.Children.Add(name);
-            properties.Children.Add(info);
-            var layersHeading=Label(L("Слои · ","Layers · ")+blocks.Count,12,StudioMuted);
-            layersHeading.Margin=new Thickness(0,6,0,3);layersHeading.FontWeight=FontWeights.SemiBold;properties.Children.Add(layersHeading);
-            properties.Children.Add(layerScroller);
             if(selected<0||selected>=blocks.Count){
-                var hint=Label(L("Выбери блок на холсте, чтобы изменить его.","Select a block on the canvas to customize it."),12,StudioMuted);
+                var hint=Label(L("Выбери слой на холсте или в списке. Alt + клик выбирает отдельный слой в группе.","Select a layer on the canvas or in the list. Alt + click selects one layer in a group."),12,StudioMuted);
                 hint.Margin=new Thickness(0,8,0,0);hint.TextWrapping=TextWrapping.Wrap;properties.Children.Add(hint);return;
             }
+            if(marked.Count>1){
+                var multi=Label(L("Выбрано слоёв: ","Layers selected: ")+marked.Count,12,StudioMuted);
+                multi.Margin=new Thickness(0,8,0,0);properties.Children.Add(multi);
+                var hint=Label(L("Перемести вместе, сгруппируй или выровняй.","Move, group, or align them together."),11,StudioMuted);
+                hint.TextWrapping=TextWrapping.Wrap;properties.Children.Add(hint);
+            }
             var b=blocks[selected];var kind=BlockKind(b.Content);
+
             bool cover=kind=="Обложка",shape=BuilderShape(kind),line=kind=="Линия",market=IsMarketBuilderBlock(kind);
             var selectedTitle=StudioTitle(BlockKindCaption(kind),16);selectedTitle.TextTrimming=TextTrimming.CharacterEllipsis;
             selectedTitle.Margin=new Thickness(0,10,0,6);properties.Children.Add(selectedTitle);
+
+            properties.Children.Add(Label(L("Название слоя","Layer name"),11,StudioMuted));
+            var layerName=new TextBox{Name="BuilderLayerName",Text=b.LayerName,MaxLength=60,
+                ToolTip=L("Пустое поле оставляет стандартное имя","Leave empty for the default name")};
+            properties.Children.Add(layerName);
+            Action rename=()=>{
+                string value=BuilderTrim(layerName.Text,60);
+                if(value==b.LayerName||b.LayerLocked)return;
+                checkpoint();b.LayerName=value;layers();
+            };
+            layerName.IsReadOnly=b.LayerLocked;
+            layerName.LostKeyboardFocus+=(s,e)=>rename();
+            layerName.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){rename();e.Handled=true;}};
+            if(b.LayerLocked){
+                var hint=Label(L("Слой заблокирован. Разблокируй его в списке слоёв.","Layer is locked. Unlock it in the layer list."),11,StudioMuted);
+                hint.TextWrapping=TextWrapping.Wrap;properties.Children.Add(hint);return;
+            }
             Action redraw=()=>{paint();layers();};
             if(market){
                 AddBuilderMarketOptions(properties,b,checkpoint,redraw);
@@ -489,15 +909,34 @@ public partial class Desk {
             operations.Children.Add(StudioButton(L("Выше в слоях","Move layer up"),()=>moveLayer(1)));operations.Children.Add(StudioButton(L("Ниже в слоях","Move layer down"),()=>moveLayer(-1)));
             operations.Children.Add(StudioButton(L("Дублировать слой","Duplicate layer"),duplicate));operations.Children.Add(StudioButton(L("В центр холста","Center on canvas"),center));operations.Children.Add(StudioButton(L("Удалить блок","Delete layer"),delete));
         };
-        canvas.MouseLeftButtonDown+=(sender,args)=>{if(ReferenceEquals(args.OriginalSource,canvas)){canvas.Focus();selected=-1;refresh();}};
-        view.PreviewKeyDown+=(s,e)=>{if(e.OriginalSource is TextBox)return;if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Z){prev();e.Handled=true;}if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.Y){next();e.Handled=true;}
-            if((Keyboard.Modifiers&ModifierKeys.Control)!=0&&e.Key==Key.D){duplicate();e.Handled=true;}
-            if(selected<0 || (Keyboard.Modifiers&ModifierKeys.Control)!=0)return;
-            if(e.OriginalSource is ComboBox||e.OriginalSource is ComboBoxItem||e.OriginalSource is Slider)return;
+
+        canvas.MouseLeftButtonDown+=(sender,args)=>{if(ReferenceEquals(args.OriginalSource,canvas)){canvas.Focus();single(-1);refresh();}};
+        view.PreviewKeyDown+=(s,e)=>{
+            if(e.OriginalSource is TextBox)return;
+            bool control=(Keyboard.Modifiers&ModifierKeys.Control)!=0,shift=(Keyboard.Modifiers&ModifierKeys.Shift)!=0;
+            if(control){
+                if(e.Key==Key.Z){if(shift)next();else prev();e.Handled=true;}
+                if(e.Key==Key.Y){next();e.Handled=true;}
+                if(e.Key==Key.D){duplicate();e.Handled=true;}
+                if(e.Key==Key.G){
+                    var action=shift?ungroupButton:groupButton;
+                    if(action.IsEnabled)action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    e.Handled=true;
+                }
+                return;
+            }
+            if(selected<0||e.OriginalSource is ComboBox||e.OriginalSource is ComboBoxItem||e.OriginalSource is Slider)return;
             if(e.Key==Key.Delete){delete();e.Handled=true;return;}
-            int n=(Keyboard.Modifiers&ModifierKeys.Shift)!=0?8:1;int x=e.Key==Key.Left?-n:e.Key==Key.Right?n:0,y=e.Key==Key.Up?-n:e.Key==Key.Down?n:0;
-            if(x!=0||y!=0){checkpoint();var block=blocks[selected];block.X+=x;block.Y+=y;NormalizeBlock(block);refresh();e.Handled=true;}
+            int n=shift?8:1;double x=e.Key==Key.Left?-n:e.Key==Key.Right?n:0,y=e.Key==Key.Up?-n:e.Key==Key.Down?n:0;
+            if(x!=0||y!=0){
+                var items=editable();var r=BuilderSelectionBounds(items);
+                if(r.IsEmpty)return;
+                x=Bound(x,-r.Left,420-r.Right);y=Bound(y,-r.Top,280-r.Bottom);
+                if(x==0&&y==0)return;
+                checkpoint();foreach(var b in items){b.X+=x;b.Y+=y;}refresh();e.Handled=true;
+            }
         };
+
         SetStudioSection("Конструктор",view);refresh();
     }
     void AddUtilityBlockOptions(Panel box,StudioBlock b,Action checkpoint,Action redraw){
@@ -546,7 +985,10 @@ public partial class Desk {
         amount.PreviewKeyDown+=(sender,args)=>{if(args.Key==Key.Enter){apply();args.Handled=true;}};
     }
     void CheckBuilderBlockLibrary(){
-        Builder(null);
+        ShowStudioLibrary();
+        var entry=StudioTestChildren(studioContent).OfType<Button>().Single(b=>b.Name=="LibraryCreateWidget");
+        CheckStudio(!studioNav.Children.OfType<Button>().Any(b=>Equals(b.Tag,"Конструктор")),"Builder entry is in Library, not its own navigation tab");
+        entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var library=StudioTestChildren(studioContent).OfType<DockPanel>().Single(x=>x.Name=="BuilderBlockLibrary");
         var searchBox=StudioTestChildren(library).OfType<TextBox>().Single(x=>x.Name=="BuilderBlockSearch");
         var canvas=StudioTestChildren(studioContent).OfType<Canvas>().Single(x=>x.Name=="BuilderCanvas");
@@ -576,6 +1018,32 @@ public partial class Desk {
         var marketBlock=(StudioBlock)canvas.Children.OfType<Grid>().Last().Tag;
         CheckStudio(marketBlock.MarketFrom=="USD"&&marketBlock.MarketTo=="ETH"&&LayerValue(marketBlock).EndsWith(" ETH"),
             "Market blocks can choose a real pair and retain the currency code even offline");
+
+        var compact=StudioTestChildren(studioContent).OfType<Button>().Single(b=>b.Name=="BuilderPreviewCompact");
+        compact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(canvas.Children.OfType<Grid>().Count()==3&&compact.IsEnabled,"Compact builder entry preserves every layer");
+        var visibilityButton=StudioTestChildren(studioContent).OfType<Button>().First(b=>b.Name=="BuilderLayerVisibility");
+        visibilityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(canvas.Children.OfType<Grid>().Count()==2,"Layer visibility updates the canvas");
+        StudioTestChildren(studioContent).OfType<Button>().Single(b=>b.Name=="BuilderUndo").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(canvas.Children.OfType<Grid>().Count()==3,"Undo restores visibility in the compact layout");
+        var wide=new StudioBlock{Content="Время",X=12,Y=10,Width=130,Height=45,LayerName="Custom label",Group=Guid.NewGuid().ToString("N")};
+        var narrow=ProjectBuilderBlock(wide,true);narrow.X=32;narrow.Width=60;
+        var both=ProjectBuilderBlock(narrow,false);
+        CheckStudio(both.X==12&&both.Width==130&&both.Compact.X==32&&both.Compact.Width==60&&wide.Compact==null,
+            "Compact coordinates round-trip independently from standard coordinates");
+        var arrangement=new[]{new StudioBlock{Content="Время",X=15,Width=50},new StudioBlock{Content="Дата",X=80,Width=50},new StudioBlock{Content="Погода",X=240,Width=50}};
+        BuilderDistribute(arrangement,true);
+        CheckStudio(Math.Abs((arrangement[2].X-arrangement[1].X)-(arrangement[1].X-arrangement[0].X))<.01,"Builder distributes equal spacing");
+        BuilderAlign(arrangement,0);CheckStudio(arrangement.All(x=>x.X==15),"Builder aligns selected edges");
+        var shortcut=new StudioBlock{Content="Ярлык",ShortcutTarget=@"C:\private\personal.exe"};
+        var file=new WidgetFile{Name="Shared",Blocks=new[]{both.Content,shortcut.Content},Layout=new[]{both,shortcut}};
+        string export=ExportBuilderFile(file);var imported=ParseBuilderFile(export);
+        CheckStudio(imported.Layout[0].LayerName=="Custom label"&&imported.Layout[0].Group==wide.Group&&imported.Layout[0].Compact.X==32&&
+            imported.Layout[1].ShortcutTarget==""&&!export.Contains("personal.exe"),"Widget sharing preserves styling, groups and compact layout without private shortcut paths");
+        bool unknown=false;
+        try{ParseBuilderFile("{\"Name\":\"Shared\",\"Blocks\":[\"Unknown\"]}");}catch(FormatException){unknown=true;}
+        CheckStudio(unknown,"Widget file rejects unknown layer types");
         ShowStudioLibrary();
     }
     void CardsRefresh(string key,string name){Border card;if(!covers.TryGetValue(key,out card))return;int i=cards.Children.IndexOf(card);cards.Children.Remove(card);Card(key,name,"⊞");var newer=covers[key];cards.Children.Remove(newer);cards.Children.Insert(i,newer);newer.Width=card.Width;newer.Height=card.Height;}

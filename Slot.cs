@@ -16,7 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public bool FollowsLibrarySurface; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked,AlwaysOnTop; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public int CopyOrdinal; public bool? CopyCalendarGrid,CopyCalendarMonday,CopyCalendarWeekends; public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public NetworkHealthOptions NetworkHealth=new NetworkHealthOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();copy.NetworkHealth=(NetworkHealth??new NetworkHealthOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public bool FollowsLibrarySurface; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked,AlwaysOnTop; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
     public string UiLanguage = "ru";
@@ -84,9 +84,9 @@ public partial class Desk : Window {
         return new Profile{StudioWelcomePending=!hasProfile,FreshInstall=!hasProfile,DefaultWidgetMaterial=hasProfile?null:"Стекло"};
     }
     bool SaveProfile() {
-        if(IsDesignSelfTest)return false;
+        if(IsDesignSelfTest){RecordSlotHistory();return false;}
 
-        try { Directory.CreateDirectory(folder); File.WriteAllText(file+".tmp",json.Serialize(p)); if(File.Exists(file)) File.Replace(file+".tmp",file,file+".bak"); else File.Move(file+".tmp",file); return true; }
+        try { Directory.CreateDirectory(folder); File.WriteAllText(file+".tmp",json.Serialize(p)); if(File.Exists(file)) File.Replace(file+".tmp",file,file+".bak"); else File.Move(file+".tmp",file); RecordSlotHistory(); return true; }
         catch(IOException) { return false; }
         catch(UnauthorizedAccessException) { return false; }
     }
@@ -256,7 +256,7 @@ public partial class Desk : Window {
     void ShowTrack(bool updatePlayback=false){
         if(title.Text!=status)title.Text=status;
         if(artist.Text!=performer)artist.Text=performer;
-        PaintMusicArtwork();
+        PaintMusicArtwork();PaintReplicaMusic(CurrentMediaSeconds());
         if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();
         if(updatePlayback){UpdatePlayer();return;}
         RefreshMusicScenery();
@@ -290,7 +290,7 @@ public partial class Desk : Window {
     DateTime retry;
     System.Windows.Threading.DispatcherTimer systemWidgetTimer;
     DateTime nextBatterySample;
-    static bool IsUtilityWidget(string id){return id=="pulse"||id=="launcher"||id=="tasks"||id=="battery";}
+    static bool IsUtilityWidget(string id){return id=="pulse"||id=="launcher"||id=="tasks"||id=="battery"||id=="network";}
     bool UtilityWidgetVisible(string id){Placement setting;return p.Layout.TryGetValue(id,out setting)&&setting.Visible;}
     bool UtilityBlockIsOnDesktop(Func<StudioBlock,bool> match){
         return p.StudioBlocks.Any(group=>group.Value!=null&&UtilityWidgetVisible(group.Key)&&group.Value.Any(x=>x!=null&&match(x)));
@@ -306,9 +306,9 @@ public partial class Desk : Window {
     }
     void RefreshSystemWidgetDemand(){
         if(IsDesignSelfTest||quitting||fullscreenPaused)return;
-        bool needPulse=(!studioFocus&&(UtilityWidgetVisible("pulse")||UtilityBlockIsOnDesktop(b=>PulseBuilderMetric(b.Content)!=null)))||
+        bool needPulse=(!studioFocus&&(WidgetKindOnDesktop("pulse")||UtilityBlockIsOnDesktop(b=>PulseBuilderMetric(b.Content)!=null)))||
             (IsVisible&&OpenUtilityBuilderNeeds("pulse"));
-        bool needBattery=(!studioFocus&&(UtilityWidgetVisible("battery")||UtilityBlockIsOnDesktop(b=>b.Content=="Заряд устройства")))||
+        bool needBattery=(!studioFocus&&(WidgetKindOnDesktop("battery")||UtilityBlockIsOnDesktop(b=>b.Content=="Заряд устройства")))||
             (IsVisible&&OpenUtilityBuilderNeeds("battery"));
         if(!needPulse&&!needBattery){if(systemWidgetTimer!=null)systemWidgetTimer.Stop();return;}
         if(systemWidgetTimer==null){
@@ -326,13 +326,13 @@ public partial class Desk : Window {
     Action redrawMarketInspector;
     bool HasMarketsOnDesktop(){
         Placement pos;
-        if(p.Layout.TryGetValue("markets",out pos)&&pos.Visible)return true;
+        if(WidgetKindOnDesktop("markets"))return true;
         return p.StudioBlocks.Any(kv=>kv.Value!=null&&p.Layout.TryGetValue(kv.Key,out pos)&&pos.Visible&&
             kv.Value.Any(b=>b!=null&&(b.Content=="Курс валюты"||b.Content=="Курс криптовалюты")));
     }
     void RefreshMarketViews(){
         if(quitting)return;
-        Placement pos;if(p.Layout.TryGetValue("markets",out pos))PaintMarketsWidget(pos);
+        Placement pos;if(p.Layout.TryGetValue("markets",out pos))PaintMarketsWidget(pos);PaintReplicaReadouts("markets");
         if(HasMarketsOnDesktop())RefreshBlocks();
         PaintOpenMarketBuilder();
         if(redrawMarketInspector!=null)redrawMarketInspector();
@@ -359,10 +359,10 @@ public partial class Desk : Window {
         finally{marketRefreshRunning=false;if(!fullscreenPaused&&!work.IsCancellationRequested)RefreshMarketViews();else nextMarketRefresh=DateTime.MinValue;}
     }
     void Tick() {
-        minute.Stop(); if(WidgetsSuppressed)return; UpdateClock(); UpdateExtras(); if(p.Layout["weather"].Visible && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
+        minute.Stop(); if(WidgetsSuppressed)return; UpdateClock(); UpdateExtras(); if(WidgetKindOnDesktop("weather") && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
         if(HasMarketsOnDesktop())RequestMarketRefresh();
         RefreshSystemWidgetDemand();
-        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && pair.Key!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
+        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && WidgetKind(pair.Key)!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
         if(fetching||IsDesignSelfTest||fullscreenPaused)return;fetching=true;int id=locationRequest;var work=BackgroundWorkToken;
@@ -446,8 +446,9 @@ public partial class Desk : Window {
         advanced.Children.Add(StudioTitle(L("Запуск и обновления","Startup and updates"),21));
         advanced.Children.Add(StudioButton(L("Быстрый старт","Quick Start"),()=>{w.Close();ShowWelcome(false);}));
         advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
-        advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://raw.githubusercontent.com/uvi0n/Slot/main/Slot.exe")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
+        advanced.Children.Add(BuildSlotUpdatePanel(w));
+        advanced.Children.Add(StudioButton(L("Скачать Slot на GitHub","Download Slot from GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot/releases/latest")));
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
         var apply=StudioButton(L("Сохранить","Save"),delegate{

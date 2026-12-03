@@ -57,7 +57,7 @@ public partial class Desk {
         minimize.ToolTip=L("Свернуть окно","Minimize window");
         System.Windows.Automation.AutomationProperties.SetName(minimize,(string)minimize.ToolTip);
         DockPanel.SetDock(minimize,Dock.Right);header.Children.Add(minimize);
-        DockPanel.SetDock(save,Dock.Right);header.Children.Add(save);
+        DockPanel.SetDock(save,Dock.Right);header.Children.Add(save);var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);
         var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Background=Brushes.Transparent};
         nameBox.MouseLeftButtonDown+=(sender,args)=>{
             if(args.ClickCount==2){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;args.Handled=true;}
@@ -115,7 +115,7 @@ public partial class Desk {
         var labels=new Dictionary<string,string>{
             {"appearance",L("Оформление","Appearance")},{"widget-size",L("Размер и положение","Size and position")},
             {"widget-elements",IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
-            {"widget-typography",id=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
+            {"widget-typography",WidgetKind(id)=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
             {"music-layout",L("Компоновка","Layout")},{"music-cover",L("Обложка","Album art")},
             {"music-controls",L("Кнопки","Controls")},{"music-lyrics",L("Текст песни","Lyrics")},
             {"music-effects",L("Подсветка","Lighting")},{"music-wave",L("Волны","Waves")}

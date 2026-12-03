@@ -19,8 +19,13 @@ public partial class Desk {
     string filter="Все"; TextBox search; TextBlock section;
     readonly Dictionary<string,Border> covers=new Dictionary<string,Border>(); readonly Dictionary<string,StackPanel> blockPanels=new Dictionary<string,StackPanel>();
     static Brush Slate=ColorBrush("#182538");
-    string DisplayName(string id){return p.Titles.ContainsKey(id)?p.Titles[id]:DefaultWidgetName(Array.IndexOf(ids,id));}
-    bool IsBuilder(string id){return id=="custom" || id.StartsWith("block-");}
+    string DisplayName(string id){
+        string title;if(p.Titles.TryGetValue(id,out title)&&!String.IsNullOrWhiteSpace(title))return title;
+        string kind=WidgetKind(id);var index=Array.IndexOf(ids,kind);
+        if(index<0)return IsMedia(id)?L("Медиа","Media"):IsNote(id)?L("Заметка","Note"):L("Свой виджет","Custom widget");
+        return DefaultWidgetName(index)+(IsWidgetCopy(id)?" · "+WidgetCopyNumber(id):"");
+    }
+    bool IsBuilder(string id){return WidgetKind(id)=="custom" || id.StartsWith("block-");}
     void Shell(){
         WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.CanResize;
         System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome{CaptionHeight=0,GlassFrameThickness=new Thickness(0),ResizeBorderThickness=new Thickness(5)});
@@ -41,7 +46,7 @@ public partial class Desk {
         int placed=0,matched=0;
         foreach(var e in covers){
             string id=e.Key;
-            bool extra=p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
+            bool extra=IsWidgetCopy(id)||p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
             if(active)placed++;
             bool kind=filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
             bool visible=kind&&DisplayName(id).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
@@ -50,8 +55,8 @@ public partial class Desk {
         RefreshLibraryResults(placed,matched,query.Length>0);
     }
 
-    void RestoreExtras(){foreach(var id in p.Titles.Keys.Where(k=>k.StartsWith("note-")||k.StartsWith("block-")||k.StartsWith("media-")).ToArray()){CreateTile(id,p.Layout[id]);Card(id,DisplayName(id),IsNote(id)?"✎":"⊞");}}
-    string CreateExtra(bool note,string name){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true,Theme=note?(p.Titles.Keys.Count(IsNote)%2==0?Lemon:Rose):null};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();Save();Filter();return id;}
+    void RestoreExtras(){ReconcileWidgetInstances();}
+    string CreateExtra(bool note,string name,bool persist=true){string id=(note?"note-":"block-")+Guid.NewGuid().ToString("N");p.Layout[id]=new Placement{X=90,Y=90,Visible=true,Theme=note?(p.Titles.Keys.Count(IsNote)%2==0?Lemon:Rose):null};p.Titles[id]=name;CreateTile(id,p.Layout[id]);Card(id,name,note?"✎":"⊞");ApplyTheme();if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();if(persist)Save();Filter();return id;}
     void NewNote(){string id=CreateExtra(true,L("Заметка ","Note ")+(1+p.Titles.Keys.Count(IsNote)));tiles[id].Activate();}
     [DllImport("user32")]static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint vk);
     IntPtr HotMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){if(msg==0x312 && wp.ToInt32()==71){NewNote();handled=true;}return IntPtr.Zero;}
@@ -199,8 +204,8 @@ public partial class Desk {
     void RenderMonth(){
         if(MonthPanel==null||!p.Layout.ContainsKey("calendar"))return;
         var look=p.Layout["calendar"];var today=DateTime.Today;
-        string key=today.ToString("d")+":"+monthOffset+":"+p.MonthGrid+":"+p.Monday+":"+p.Weekends;
-        if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(!p.MonthGrid)return;
+        string key=today.ToString("d")+":"+monthOffset+":"+p.MonthGrid+":"+p.Monday+":"+p.Weekends+":"+CalendarAgendaKey(look);
+        if(key==monthKey)return;monthKey=key;MonthPanel.Children.Clear();if(CalendarShowsAgenda(look)){MonthPanel.Children.Add(BuildCalendarAgenda(look,today,false));return;}if(!p.MonthGrid)return;
         MonthPanel.Children.Add(CalendarMonth(look,today,monthOffset,p.Monday,p.Weekends,delta=>{monthOffset=Math.Max(-1200,Math.Min(1200,monthOffset+delta));RenderMonth();}));
     }
     static bool IsCalendarWeekend(DateTime day){return day.DayOfWeek==DayOfWeek.Saturday||day.DayOfWeek==DayOfWeek.Sunday;}

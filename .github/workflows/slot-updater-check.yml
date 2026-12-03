@@ -1,0 +1,66 @@
+name: Slot 1.1 Windows checks
+on:
+  push:
+    branches:
+      - qa/slot-1.1.0
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path checks -Force | Out-Null
+          $env:DESKLAYERS_BUILD_OUTPUT = Join-Path (Get-Location) 'checks/Slot.exe'
+          ./build.ps1
+          $version = [Reflection.AssemblyName]::GetAssemblyName($env:DESKLAYERS_BUILD_OUTPUT).Version
+          if ($version -ne [version]'1.1.0.0') { throw "Unexpected build version: $version" }
+      - name: Verify the updater leaves an old Slot intact on a bad checksum
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          $oldDir = Join-Path $env:RUNNER_TEMP 'slot-updater-fixture'
+          New-Item -ItemType Directory $oldDir -Force | Out-Null
+          $legacy = Join-Path $oldDir 'Slot.exe'
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.0.8/Slot.exe -o $legacy
+          if ($LASTEXITCODE) { throw 'Unable to retrieve previous release fixture' }
+          $original = '6a0744732b52aa063e13c75cc359178373d087866e2ac7a6717fbb734df1f27f'
+          if ((Get-FileHash $legacy).Hash -ne $original) { throw 'Previous release SHA mismatch' }
+          $negative = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $legacy + '"'),'exit',('0' * 64)) -WindowStyle Hidden -PassThru
+          if (!$negative.WaitForExit(30000) -or $negative.ExitCode -ne 0) { throw 'Updater failed to exit after invalid checksum' }
+          if ((Get-FileHash $legacy).Hash -ne $original) { throw 'Incorrect payload replaced old Slot' }
+          'PASS invalid checksum preserves the previous build' | Set-Content checks/update-smoke.txt
+          $positive = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $legacy + '"'),'exit',(Get-FileHash $bin).Hash) -WindowStyle Hidden -PassThru
+          if (!$positive.WaitForExit(30000) -or $positive.ExitCode -ne 0) { throw 'Updater helper did not exit cleanly' }
+          if ((Get-FileHash $legacy).Hash -ne (Get-FileHash $bin).Hash) { throw 'Old Slot was not replaced by the verified update' }
+          if (@(Get-Process Slot -ErrorAction SilentlyContinue | Where-Object Path -EQ $legacy).Count -ne 0) { throw 'Exit installation unexpectedly reopened Slot' }
+          'PASS installed over 1.0.8 without reopening' | Add-Content checks/update-smoke.txt
+          Get-Content checks/update-smoke.txt
+      - name: Run existing Russian and English self-tests
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          foreach ($language in @('ru','en')) {
+            $flag = if ($language -eq 'ru') {'--redesign-self-test'} else {'--redesign-self-test-en'}
+            $log = Join-Path (Resolve-Path checks).Path "$language.txt"
+            $process = Start-Process $bin -ArgumentList @($flag,('"' + $log + '"')) -WindowStyle Hidden -PassThru
+            if (!$process.WaitForExit(180000)) { throw "Self-test timed out ($language)" }
+            if (Test-Path $log) { Get-Content -LiteralPath $log -Encoding UTF8 }
+            if ($process.ExitCode -ne 0 -or !(Test-Path $log)) { throw "Self-test failed ($language)" }
+          }
+      - name: Require visual wave samples
+        shell: pwsh
+        run: |
+          if (!(Test-Path checks/slot-wave-frames.png)) { throw 'Motion frame contact sheet missing' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: slot-1.1.0-tested
+          path: checks/
+          retention-days: 7
+          if-no-files-found: error

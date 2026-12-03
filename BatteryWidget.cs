@@ -17,6 +17,8 @@ using System.Windows.Media;
 public sealed class BatteryOptions {
     public bool UseCompanion=false, ShowNames=false, ShowIcons=true, ShowSource=true;
     public string Filter="all";
+    public bool LowWarnings;
+    public int LowThreshold=20;
     public int Slots=4;
     public BatteryOptions Copy(){return (BatteryOptions)MemberwiseClone();}
 }
@@ -179,6 +181,39 @@ public partial class Desk {
     BatteryReading[] batteryReadings=new BatteryReading[0];
     DateTime nextBatteryReading;
     bool batteryReadPending, batteryLastCompanion;
+
+    sealed class BatteryLowNotice {
+        readonly Dictionary<string,DateTime> announced=new Dictionary<string,DateTime>(StringComparer.OrdinalIgnoreCase);
+        DateTime nextNotice;
+        public BatteryReading[] Consider(IEnumerable<BatteryReading> current,int threshold,DateTime now){
+            if(threshold<5||threshold>40)return new BatteryReading[0];
+            foreach(string stale in announced.Where(x=>now-x.Value>TimeSpan.FromDays(7)).Select(x=>x.Key).ToArray())announced.Remove(stale);
+            var usable=current.Where(x=>x!=null&&!String.IsNullOrEmpty(x.Key)&&!x.Asleep&&x.Percent>=0&&x.Percent<=100).ToArray();
+            foreach(var reading in usable){
+                if(reading.Charging||reading.Percent>=threshold+5)announced.Remove(reading.Key);
+            }
+            if(now<nextNotice)return new BatteryReading[0];
+            var devices=usable.Where(x=>!x.Charging&&x.Percent<=threshold&&!announced.ContainsKey(x.Key))
+                .GroupBy(x=>x.Key,StringComparer.OrdinalIgnoreCase).Select(x=>x.OrderBy(d=>d.Percent).First())
+                .OrderBy(x=>x.Percent).Take(4).ToArray();
+            if(devices.Length==0)return devices;
+            nextNotice=now.AddMinutes(30);
+            foreach(var device in devices)announced[device.Key]=now;
+            return devices;
+        }
+    }
+    readonly BatteryLowNotice batteryLowNotice=new BatteryLowNotice();
+    static int BatteryLowThreshold(BatteryOptions options){return Math.Max(5,Math.Min(40,options.LowThreshold));}
+    void CheckLowBatteryNotice(BatteryReading[] data,Placement current,DateTime now){
+        if(!current.Visible||studioFocus||fullscreenPaused||IsDesignPreview||IsDesignSelfTest)return;
+        var options=BatterySettings(current);
+        if(!options.LowWarnings)return;
+        var low=batteryLowNotice.Consider(BatterySelection(data,options.Filter),BatteryLowThreshold(options),now);
+        if(low.Length==0||!tray.Visible)return;
+        var message=String.Join(" · ",low.Select(x=>x.Name+" "+x.Percent.ToString(UiCulture)+"%"));
+        if(message.Length>220)message=message.Substring(0,217)+"...";
+        tray.ShowBalloonTip(5000,L("Низкий заряд устройства","Device battery is low"),message,System.Windows.Forms.ToolTipIcon.Warning);
+    }
     static readonly string[] batteryFilters={"all","headset","mouse","keyboard","controller","phone","computer","other"};
     static BatteryOptions BatterySettings(Placement pos){return pos.Battery??(pos.Battery=new BatteryOptions());}
     static string BatteryFilter(string value){return batteryFilters.Contains(value)?value:"all";}
@@ -283,6 +318,14 @@ public partial class Desk {
         var hint=Label(L("BatteryHub необязателен: без него Slot использует данные Windows. Если BatteryHub установлен и поддерживает экспорт, Slot может читать заряд из него.",
             "BatteryHub is optional: Slot can use Windows readings or read batteries from an installed BatteryHub with export support."),11,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;box.Children.Add(hint);
+
+        AddBatteryOption(box,L("Предупреждать о низком заряде","Warn when battery is low"),opts.LowWarnings,v=>opts.LowWarnings=v,redraw);
+        var threshold=new ComboBox{Name="BatteryLowWarningThreshold",ItemsSource=Enumerable.Range(1,8).Select(x=>x*5).ToArray(),
+            SelectedItem=5*(int)Math.Round(BatteryLowThreshold(opts)/5.0),MinHeight=28};
+        threshold.SelectionChanged+=(s,e)=>{if(threshold.SelectedItem is int){opts.LowThreshold=(int)threshold.SelectedItem;redraw();}};
+        System.Windows.Automation.AutomationProperties.SetName(threshold,L("Порог предупреждения в процентах","Battery warning threshold in percent"));
+        box.Children.Add(Label(L("Предупреждать при заряде ниже или равном (%)","Warn when charge is at or below (%)"),11,StudioMuted));
+        box.Children.Add(threshold);
         const string github="https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest";
         const string upstream="https://git.krisgfx.com/krisgfx/Wireless-Device-Battery-Monitor/releases";
         var access=new WrapPanel{Margin=new Thickness(0,7,0,0)};
@@ -312,10 +355,11 @@ public partial class Desk {
                 batteryReadPending=false;if(fullscreenPaused||quitting)return;
                 Placement selected;
                 if((p.Layout.TryGetValue("battery",out selected)&&BatterySettings(selected).UseCompanion)!=use){RefreshBatteryReadings();return;}
+                Placement current;
+                if(p.Layout.TryGetValue("battery",out current))CheckLowBatteryNotice(data,current,DateTime.UtcNow);
                 if(BatteryFingerprint(data)==BatteryFingerprint(batteryReadings))return;
                 batteryReadings=data;
-                Placement current;
-                if(p.Layout.TryGetValue("battery",out current))PaintBatteryWidget(current);
+                if(current!=null)PaintBatteryWidget(current);
                 RefreshCustomWidgetReadouts();
             }));
         },CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);
@@ -332,6 +376,23 @@ public partial class Desk {
         CheckStudio(StudioTestChildren(optionsUI).OfType<Button>().Any(x=>x.Name=="BatteryHubOfficialGitHub"&&Equals(x.Tag,"https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest"))&&
             StudioTestChildren(optionsUI).OfType<Button>().Any(x=>x.Name=="BatteryHubMaintainerReleases")&&!model.UseCompanion,
             "Official BatteryHub links do not opt the user into companion access");
+
+        var notices=new BatteryLowNotice();var at=new DateTime(2026,1,1);
+        var reading=new BatteryReading{Key="m",Name="Mouse",Kind="mouse",Percent=18};
+        CheckStudio(notices.Consider(new[]{reading},20,at).Length==1&&notices.Consider(new[]{reading},20,at.AddMinutes(40)).Length==0,
+            "Low battery notice only fires once per depletion even after the global reminder window");
+        var second=new BatteryReading{Key="s",Name="Second",Percent=13};
+        CheckStudio(notices.Consider(new[]{second},20,at.AddMinutes(1)).Length==0,
+            "Low battery warnings are rate limited across devices");
+        reading.Percent=25;notices.Consider(new[]{reading},20,at.AddMinutes(45));
+        reading.Percent=17;reading.Asleep=true;
+        CheckStudio(notices.Consider(new[]{reading},20,at.AddMinutes(46)).Length==0,"Sleeping devices do not generate alerts");
+        reading.Asleep=false;
+        CheckStudio(notices.Consider(new[]{reading},20,at.AddMinutes(47)).Length==1,"Recovered device can warn again upon a new depletion");
+        var opt=draft.Battery.Copy();opt.LowWarnings=true;opt.LowThreshold=25;
+        var restoredAlerts=json.Deserialize<BatteryOptions>(json.Serialize(opt));
+        CheckStudio(!draft.Battery.LowWarnings&&restoredAlerts.LowWarnings&&BatteryLowThreshold(restoredAlerts)==25,
+            "Low battery warnings are opt-in and retain their threshold");
         var parts=StudioTestChildren(preview).OfType<TextBlock>().ToArray();
         CheckStudio(parts.Any(x=>x.Text=="22%"&&DraftRole(x)=="text")&&parts.Any(x=>x.Text==BatteryGlyph("headset")&&DraftRole(x)=="accent"),"Battery preview percentage and icon select the actual text and accent colors");
         CheckStudio(!model.UseCompanion&&model.ShowNames&&model.Filter=="headset"&&StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="22%")&&!StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="85%"),"Battery filter applies to preview and companion access stays opt-in");
