@@ -67,7 +67,7 @@ public partial class Desk {
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(){if(quitting)return;quitting=true;StopFullscreenWatch();foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
+    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
@@ -217,7 +217,7 @@ public partial class Desk {
         if(InstallUpdate(args)||!WaitForLanguageRestart(args)) return;
         bool first;
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,(IsDesignPreview?@"Local\DeskLayers.Redesign.Preview":@"Local\DeskLayers.Library.Open"),out first)){
-            if(!first){signal.Set();return;}
+            if(!first){if(!args.Contains(SilentUpdateRestartArg))signal.Set();return;}
             var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown}; var desk=new Desk(args.Contains("--background"));
             var wait=ThreadPool.RegisterWaitForSingleObject(signal,delegate {desk.Dispatcher.BeginInvoke(new Action(desk.OpenLibrary));},null,-1,false);
             app.Run();wait.Unregister(null);

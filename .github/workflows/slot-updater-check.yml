@@ -59,6 +59,29 @@ jobs:
           if (@(Get-Process Slot -ErrorAction SilentlyContinue | Where-Object Path -EQ $legacy).Count -ne 0) { throw 'Exit installation unexpectedly reopened Slot' }
           'PASS installed over 1.1.0 without reopening' | Add-Content checks/update-smoke.txt
           Get-Content checks/update-smoke.txt
+      - name: Verify the silent automatic handoff
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          $auto = Join-Path $env:RUNNER_TEMP 'slot-auto-handoff'
+          New-Item -ItemType Directory $auto -Force | Out-Null
+          $previous = Join-Path $auto 'Slot.exe'
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.1.0/Slot.exe -o $previous
+          if ($LASTEXITCODE -or (Get-FileHash $previous).Hash -ne '2570c59520225251c1a012b92f8d06adde5592a2ed032e75b65a34a8c37fbcb5') { throw 'Official 1.1 fixture mismatch' }
+          $runner = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $previous + '"'),'auto',(Get-FileHash $bin).Hash) -WindowStyle Hidden -PassThru
+          if (!$runner.WaitForExit(30000) -or $runner.ExitCode -ne 0) { throw 'Automatic installer did not exit' }
+          if ((Get-FileHash $previous).Hash -ne (Get-FileHash $bin).Hash) { throw 'Automatic mode did not swap the verified executable' }
+          $fresh = $null
+          try {
+            for ($n=0; $n -lt 12 -and $null -eq $fresh; $n++) {
+              $fresh = Get-CimInstance Win32_Process -Filter "Name='Slot.exe'" | Where-Object ExecutablePath -EQ $previous | Select-Object -First 1
+              if ($null -eq $fresh) { Start-Sleep -Seconds 1 }
+            }
+            if ($null -eq $fresh -or $fresh.CommandLine -notmatch '--background --update-background') { throw 'Automatic mode did not restart into the no-library background path' }
+            'PASS quiet automatic update replaces and restarts in background' | Add-Content checks/update-smoke.txt
+          } finally {
+            if ($null -ne $fresh) { Stop-Process -Id $fresh.ProcessId -ErrorAction SilentlyContinue }
+          }
       - name: Run existing Russian and English self-tests
         shell: pwsh
         run: |

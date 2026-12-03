@@ -137,6 +137,7 @@ public partial class Desk {
             }
             ink=body;UpdateTools();
         }
+        public bool HasUnsavedChanges {get{return textDirty||inkDirty;}}
         public void Flush(){
             saveTimer.Stop();if(!textDirty&&!inkDirty)return;
             try{

@@ -34,7 +34,7 @@ public class Profile {
     public bool PauseOnFullscreen=true;
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
     public string StudioSelectedWallpaper="";
-    public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();
+    public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();public Dictionary<string,string> LayoutPresetEnginePaths=new Dictionary<string,string>();
     [ScriptIgnore] public bool FreshInstall; // A missing file, not just a missing field.
     public Dictionary<string,Dictionary<string,StudioCoordinate>> LayoutPresets = new Dictionary<string,Dictionary<string,StudioCoordinate>>(); public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
     public DateTime Updated;
@@ -448,7 +448,7 @@ public partial class Desk : Window {
         advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
         advanced.Children.Add(BuildSlotUpdatePanel(w));
-        advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
+
         advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/Slot/releases/latest/download/Slot.exe")));
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);
