@@ -81,11 +81,19 @@ public partial class Desk {
         if(!Slot12SystemCanWork())return new Slot12SystemObservation[0];
         return slot12SystemObservers.Where(o=>o.Host.IsVisible&&o.Placement.Visible).ToArray();
     }
+    static TimeSpan Slot12SystemInterval(IEnumerable<Slot12SystemObservation> observers){
+        return observers.Any(x=>x.Kind==Slot12MicId&&Slot12SystemFlag(x.Placement,"mic.meter"))?
+            Slot12MeterSystemPoll:Slot12SlowSystemPoll;
+    }
     void Slot12SystemDemand(){
-        if(Slot12SystemActive().Length==0)slot12SystemPoll.Stop();
-        else if(!slot12SystemPoll.IsEnabled){
+        var active=Slot12SystemActive();
+        if(active.Length==0){slot12SystemPoll.Stop();return;}
+        var interval=Slot12SystemInterval(active);
+        if(slot12SystemPoll.Interval!=interval)slot12SystemPoll.Interval=interval;
+        if(!slot12SystemPoll.IsEnabled){
             slot12NextDisk=slot12NextMixer=slot12NextMic=slot12NextMicDetails=DateTime.MinValue;
-            slot12SystemPoll.Interval=Slot12MeterSystemPoll;slot12SystemPoll.Start();
+            Slot12SystemTick();
+            slot12SystemPoll.Start();
         }
     }
     void Slot12SystemObserve(Panel host,Placement pos,string kind,Action<object> paint){
@@ -114,8 +122,8 @@ public partial class Desk {
         var active=Slot12SystemActive();
         if(active.Length==0){slot12SystemPoll.Stop();return;}
         var now=DateTime.UtcNow;
-        bool wantMeter=active.Any(x=>x.Kind==Slot12MicId&&Slot12SystemFlag(x.Placement,"mic.meter"));
-        var interval=wantMeter?Slot12MeterSystemPoll:Slot12SlowSystemPoll;
+        var interval=Slot12SystemInterval(active);
+        bool wantMeter=interval==Slot12MeterSystemPoll;
         if(slot12SystemPoll.Interval!=interval)slot12SystemPoll.Interval=interval;
         if(!slot12MixerBusy&&now>=slot12NextMixer&&active.Any(x=>x.Kind==Slot12MixerId))Slot12PollMixer();
         if(!slot12MicBusy&&now>=slot12NextMic&&active.Any(x=>x.Kind==Slot12MicId))
@@ -185,6 +193,12 @@ public partial class Desk {
         host.Children.Add(GuideText(L("Уровень берётся из индикатора Windows. Slot не включает запись, не хранит звук и не отправляет его.",
             "The Windows endpoint supplies the level. Slot does not start recording, save audio, or send it anywhere."),12,StudioMuted));
     }
+    // The meter normally changes far more often than device text or button state.
+    static bool Slot12MicDetailsChanged(Slot12Audio.MicSnapshot previous,Slot12Audio.MicSnapshot next){
+        if(previous==null||next==null)return previous!=next;
+        return previous.Id!=next.Id||previous.Name!=next.Name||previous.Muted!=next.Muted||
+            previous.Peak.HasValue!=next.Peak.HasValue;
+    }
     void BuildSlot12Mic(StackPanel host,Placement pos,bool preview){
         var heading=Slot12SystemText(pos,L("Микрофон","Microphone"),16,"heading",preview);
         heading.FontWeight=FontWeights.SemiBold;host.Children.Add(heading);
@@ -201,17 +215,23 @@ public partial class Desk {
         });
         toggle.Name="Slot12MicrophoneToggle";controls.Children.Add(toggle);
         if(!preview)controls.Children.Add(StudioButton(L("Звук Windows","Sound settings"),Slot12OpenSoundSettings));
+        bool initialized=false,meterShown=false;
         Action<Slot12Audio.MicSnapshot> render=data=>{
-            current=data;
             bool available=data!=null;
             bool muted=available&&data.Muted;
+            bool showMeter=Slot12SystemFlag(pos,"mic.meter");
+            int level=showMeter&&available&&!muted?Slot12Percent(data.Peak.GetValueOrDefault()):0;
+            if(rail.Value!=level)rail.Value=level;
+            bool repaint=!initialized||meterShown!=showMeter||Slot12MicDetailsChanged(current,data);
+            current=data;
+            if(!repaint)return;
+            initialized=true;meterShown=showMeter;
             heading.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));
             detail.Foreground=WidgetBrush(pos,"text",ThemeWidgetInk(pos));state.Foreground=muted?StudioError:WidgetBrush(pos,"accent",ThemeWidgetAccent(pos));
             detail.Text=available&&!String.IsNullOrEmpty(data.Name)?data.Name:L("Устройство связи Windows","Windows communications input");
             state.Text=!available?L("Устройство недоступно","Input unavailable"):muted?L("Выключен","Muted"):L("Не заглушён","Unmuted");
             rail.Foreground=WidgetBrush(pos,"accent",ThemeWidgetAccent(pos));
-            rail.Visibility=ShowIf(Slot12SystemFlag(pos,"mic.meter"));
-            rail.Value=available&&!muted?Slot12Percent(data.Peak.GetValueOrDefault()):0;
+            rail.Visibility=ShowIf(showMeter);
             rail.ToolTip=available&&!data.Peak.HasValue?L("Уровень ещё недоступен","Meter reading unavailable"):null;
             toggle.Content=muted?L("Включить","Unmute"):L("Отключить","Mute");
             toggle.IsEnabled=!preview&&available;
@@ -513,6 +533,18 @@ public partial class Desk {
         history.Add("C:",now,120,200);
         CheckStudio(history.Points("C:",now).Count==1&&Slot12Audio.Unit(Double.PositiveInfinity)==0&&Slot12Percent(.854)==85,
             "Changed volume capacity resets history and audio levels are clamped");
+        var quiet=new Slot12Audio.MicSnapshot{Id="test",Name="USB",Peak=.20};
+        var loud=new Slot12Audio.MicSnapshot{Id="test",Name="USB",Peak=.80};
+        var muted=new Slot12Audio.MicSnapshot{Id="test",Name="USB",Muted=true};
+        CheckStudio(!Slot12MicDetailsChanged(quiet,loud)&&Slot12MicDetailsChanged(loud,muted)&&
+            Slot12MicDetailsChanged(muted,null)&&Slot12MicDetailsChanged(loud,new Slot12Audio.MicSnapshot{Id="test",Name="USB"}),
+            "Mic peak-only changes leave labels alone; mute, availability and meter loss repaint");
+        var disk=new Slot12SystemObservation{Kind=Slot12DiskId,Placement=new Placement()};
+        var mic=new Slot12SystemObservation{Kind=Slot12MicId,Placement=new Placement()};
+        mic.Placement.Extra.Flags["mic.meter"]=true;
+        CheckStudio(Slot12SystemInterval(new[]{disk})==Slot12SlowSystemPoll&&
+            Slot12SystemInterval(new[]{disk,mic})==Slot12MeterSystemPoll,
+            "Fast system polling is reserved for an enabled input-level meter");
         var registered=new Dictionary<string,Slot12Card>();RegisterSlot12System(registered);
         foreach(var id in new[]{Slot12DiskId,Slot12MixerId,Slot12MicId}){
             var draft=new Placement();var card=registered[id];var preview=card.Preview(draft);
