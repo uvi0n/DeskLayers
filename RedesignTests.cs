@@ -566,7 +566,11 @@ public partial class Desk {
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
             CheckStudio(wallpaperStill.IsFrozen&&wallpaperStill.PixelWidth==320&&wallpaperStill.PixelHeight==180,"Built-in wallpaper exports to a frozen 16:9 bitmap without applying it");
-            d.ShowWallpaperLibrary();measure();capture("20-wallpaper-library");d.ShowStudioPlacements();
+            d.ShowWallpaperLibrary();measure();capture("20-wallpaper-library");
+            var wallpaperSearch=StudioTestChildren(d.studioContent).OfType<TextBox>().Single(x=>x.Name=="WallpaperCollectionSearch");
+            wallpaperSearch.Text="Cobalt light";
+            StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="WallpaperCardPreview").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            measure();capture("26-cobalt-wallpaper");d.ShowStudioPlacements();
             log.Add("PASS desktop grid, safe wallpaper snapshots, ready layouts and gallery");
             var beforeFocus=d.p.Layout.ToDictionary(v=>v.Key,v=>v.Value.Visible);
             StudioTestClick(d.studioContent,"Фокус: скрыть виджеты");

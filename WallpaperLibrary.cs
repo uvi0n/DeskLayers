@@ -27,6 +27,14 @@ public partial class Desk {
         new WallpaperCardSpec("dawn","static","Ранний свет","First light","Абрикосовый свет на лавандовом горизонте.","Apricot light over a lavender horizon.","#3C3259","#A46883","#FFCCA7","dawn"),
         new WallpaperCardSpec("moon","static","Лунная долина","Moonlit valley","Тёмный мягкий фон с луной и звёздами.","A quiet dark background with a moon and stars.","#111B31","#263B5D","#B8D9FA","moon"),
         new WallpaperCardSpec("moss","static","Мох и туман","Moss and mist","Спокойные зелёные слои для светлого текста.","Quiet green layers for light text.","#112824","#34584C","#B7CEC0","shore"),
+        new WallpaperCardSpec("ink-rings","static","Чернильные кольца","Ink rings","Почти чёрный фон с тонким янтарным кольцом справа.","Near-black with a thin amber ring on the right.","#0A0C13","#1C1925","#F2AF71","eclipse"),
+        new WallpaperCardSpec("cobalt-rings","static","Кобальтовый свет","Cobalt light","Холодный синий акцент без шума по краям.","A cool blue highlight with quiet edges.","#07142B","#13336A","#79CEFA","eclipse"),
+        new WallpaperCardSpec("violet-fold","static","Складки индиго","Indigo folds","Мягкие лиловые ленты на тёмном фоне.","Soft lilac ribbons against a dark background.","#131128","#302454","#B4A3F2","folds"),
+        new WallpaperCardSpec("copper-fold","static","Медные ленты","Copper ribbons","Тёплый градиент с полупрозрачными складками.","Warm gradient with translucent folds.","#191019","#673739","#FFB59A","folds"),
+        new WallpaperCardSpec("blueprint","static","Чертёж","Blueprint","Сдержанная синяя сетка и геометрические контуры.","A restrained blue grid and geometric outlines.","#081825","#1A3D56","#78C9E1","grid"),
+        new WallpaperCardSpec("jade-grid","static","Нефритовая сетка","Jade grid","Глубокий зелёный, разметка и мягкий свет.","Deep green with subtle markings and a soft glow.","#071D1D","#17514A","#91E5C0","grid"),
+        new WallpaperCardSpec("paper-dune","static","Бумажные дюны","Paper dunes","Светлые песочные слои для тёмных виджетов.","Pale sand layers for dark widgets.","#B68766","#E1B78B","#FFF4D5","dune"),
+        new WallpaperCardSpec("dusty-dune","static","Розовая пустыня","Rose desert","Тихий закат с тёплыми розовыми слоями.","A quiet sunset with warm rose layers.","#442641","#8A5064","#EEA984","dune"),
         new WallpaperCardSpec("aurora","animated","Северное сияние","Northern lights","Мягкое движение бирюзы и фиолетового света.","Soft teal and violet light in motion.","#13203B","#304483","#69E8C4","aurora"),
         new WallpaperCardSpec("orbit","animated","Орбита","Orbit","Синие орбиты и светящееся ядро.","Blue orbits around a luminous core.","#161C39","#3B50A2","#A1BBF9","orbit"),
         new WallpaperCardSpec("embers","animated","Тёплый шлейф","Ember trail","Медленные переливы тёплого света.","Slowly shifting warm light.","#31273E","#96505E","#F9AE82","embers"),
@@ -64,7 +72,45 @@ public partial class Desk {
             dc.DrawRectangle(basePaint,null,new Rect(0,0,480,250));
             dc.PushClip(new RectangleGeometry(new Rect(0,0,480,250)));
             var haze=WallpaperGlow(entry.TintC,134);
-            if(entry.Motif=="graphite"){
+            if(entry.Motif=="eclipse"){
+                dc.DrawEllipse(WallpaperGlow(entry.TintC,102),null,new Point(330,115),171,136);
+                var fine=new SolidColorBrush(WallpaperAlpha(entry.TintC,108));
+                var softer=new SolidColorBrush(WallpaperAlpha(entry.TintC,42));
+                var shade=ColorBrush(entry.TintA);
+                dc.DrawEllipse(shade,new Pen(fine,2.1),new Point(333,113),75,75);
+                dc.DrawEllipse(null,new Pen(softer,.7),new Point(333,113),82,82);
+                WallpaperRidge(dc,"M 268,105 C 274,55 313,32 347,39",null,fine,2.6);
+                dc.DrawEllipse(fine,null,new Point(413,74),2.5,2.5);
+            }else if(entry.Motif=="folds"){
+                dc.DrawEllipse(haze,null,new Point(373,158),205,187);
+                WallpaperRidge(dc,"M 150,250 C 287,171 240,92 362,64 C 414,52 434,26 467,0 L 480,0 480,250 Z",
+                    WallpaperLinear(entry.TintA,entry.TintB,new Point(.18,.67),new Point(.95,.12)));
+                WallpaperRidge(dc,"M 216,250 C 297,181 287,104 376,87 C 433,76 439,39 480,30 L 480,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintC,49)));
+                WallpaperRidge(dc,"M 288,250 C 338,175 325,144 397,124 C 452,109 452,75 500,47 L 500,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintA,148)));
+                WallpaperRidge(dc,"M 218,250 C 297,184 282,107 376,87 C 435,74 439,38 480,30",null,
+                    new SolidColorBrush(WallpaperAlpha(entry.TintC,105)),1.4);
+            }else if(entry.Motif=="grid"){
+                dc.DrawEllipse(WallpaperGlow(entry.TintC,74),null,new Point(375,116),151,116);
+                var thin=new Pen(new SolidColorBrush(WallpaperAlpha(entry.TintC,31)),.7);
+                for(int x=20;x<480;x+=20)dc.DrawLine(thin,new Point(x,0),new Point(x,250));
+                for(int y=10;y<250;y+=20)dc.DrawLine(thin,new Point(0,y),new Point(480,y));
+                var fine=new SolidColorBrush(WallpaperAlpha(entry.TintC,110));
+                WallpaperRidge(dc,"M 285,171 L 333,84 402,84 440,153 411,205 337,205 Z",null,fine,1.1);
+                WallpaperRidge(dc,"M 302,173 L 343,101 392,101 422,154 404,189 347,189 Z",null,fine,.8);
+                dc.DrawEllipse(null,new Pen(fine,.9),new Point(371,150),30,30);
+                dc.DrawEllipse(fine,null,new Point(371,150),2.4,2.4);
+            }else if(entry.Motif=="dune"){
+                dc.DrawEllipse(haze,null,new Point(379,77),185,142);
+                dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,171)),null,new Point(370,82),27,27);
+                WallpaperRidge(dc,"M 0,187 C 98,190 135,122 220,124 C 328,127 372,159 480,116 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintC,75)));
+                WallpaperRidge(dc,"M 0,215 C 112,213 136,168 246,162 C 367,160 406,137 480,144 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintB,198)));
+                WallpaperRidge(dc,"M 0,241 C 86,184 171,202 271,201 C 358,201 415,179 480,184 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintA,210)));
+            }else if(entry.Motif=="graphite"){
                 dc.DrawEllipse(haze,null,new Point(329,96),234,184);
                 var edge=new SolidColorBrush(WallpaperAlpha(entry.TintC,112));
                 for(int i=0;i<6;i++)WallpaperRidge(dc,"M "+(90+i*22)+",250 L "+(250+i*21)+",28 "+(480+i*13)+",28",null,edge,.8);
@@ -248,7 +294,7 @@ public partial class Desk {
             finally{changingWallpaper=false;}
         };
         Action<WallpaperCardSpec> installFrame=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBitmapAsync(
-            DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),2560,1440)),false);
+            DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),3840,2160)),false);
         Action<WallpaperCardSpec> installMotion=async spec=>await run(()=>DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
             DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(spec),1920,1080),spec.TintC),true);
         var localPhoto=StudioButton(L("Установить своё фото…","Set your own image…"),async ()=>{
@@ -264,6 +310,12 @@ public partial class Desk {
             if(input.ShowDialog(this)==true)await run(()=>DesktopWallpaperInstall.ApplyWallpaperEngineProjectAsync(input.FileName),true);
         });
         engineProject.Name="WallpaperLocalEngineProject";localActions.Children.Add(engineProject);
+        var myLayouts=StudioButton(L("Мои раскладки","My layouts"),()=>{layoutSidebarSection=1;ShowStudioPlacements();});
+        myLayouts.Name="WallpaperMyLayouts";localActions.Children.Add(myLayouts);
+        var searchPrompt=GuideText(L("Поиск по коллекциям Slot","Search Slot collections"),11,StudioMuted);
+        searchPrompt.Margin=new Thickness(0,7,0,2);header.Children.Add(searchPrompt);
+        var search=new TextBox{Name="WallpaperCollectionSearch",MinWidth=185,MaxWidth=370,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4)};
+        System.Windows.Automation.AutomationProperties.SetName(search,searchPrompt.Text);header.Children.Add(search);
         var filters=new Dictionary<string,Button>();string category="all";
         var scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
         var surface=new StackPanel();scroll.Content=surface;
@@ -315,7 +367,9 @@ public partial class Desk {
         };
         Action populate=()=>{
             grid.Children.Clear();
-            foreach(var item in WallpaperCards.Where(x=>category=="all"||x.Category==category)){
+            var words=search.Text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            foreach(var item in WallpaperCards.Where(x=>(category=="all"||x.Category==category)&&words.All(word=>
+                (x.TitleRu+" "+x.TitleEn+" "+x.DescriptionRu+" "+x.DescriptionEn).IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0))){
                 var entry=item;grid.Children.Add(WallpaperLibraryCard(entry,()=>open(entry),()=>choose(entry)));
             }
             empty.Visibility=ShowIf(grid.Children.Count==0);
@@ -331,6 +385,7 @@ public partial class Desk {
             });
             filter.Name="WallpaperFilter_"+key;choices.Children.Add(filter);filters.Add(key,filter);
         }
+        search.TextChanged+=(sender,args)=>{detail.Content=null;detail.Visibility=Visibility.Collapsed;populate();scroll.ScrollToTop();};
         scroll.SizeChanged+=(sender,args)=>size();
         scroll.ScrollChanged+=(sender,args)=>{if(Math.Abs(args.ViewportWidthChange)>.5)size();};
         SetStudioSection("Обои",page);populate();
@@ -338,8 +393,17 @@ public partial class Desk {
     void CheckWallpaperLibrary(){
         ShowWallpaperLibrary();
         var cards=StudioTestChildren(studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperLibraryCards");
-        CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=9&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
-            "Wallpaper gallery has nine local illustrations and unique keys");
+        CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=20&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
+            "Offline gallery has at least twenty distinct wallpaper and preset entries");
+        var search=StudioTestChildren(studioContent).OfType<TextBox>().Single(x=>x.Name=="WallpaperCollectionSearch");
+        search.Text="Кобальтовый";
+        CheckStudio(cards.Children.Count==1&&Object.Equals(((Border)cards.Children[0]).Tag,"cobalt-rings")&&
+            StudioTestChildren(studioContent).OfType<Button>().Any(x=>x.Name=="WallpaperMyLayouts"),
+            "Offline gallery searches in Russian and exposes personal layouts");
+        search.Text="Paper dunes";
+        CheckStudio(cards.Children.Count==1&&Object.Equals(((Border)cards.Children[0]).Tag,"paper-dune"),
+            "Offline gallery finds English terms with the same cards");
+        search.Text="";
         var first=(Border)cards.Children[0];
         StudioTestChildren(first).OfType<Button>().Single(x=>x.Name=="WallpaperCardChoose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckStudio(StudioTestChildren(studioContent).OfType<TextBlock>().Single(x=>x.Name=="DesktopWallpaperInstallStatus").Visibility==Visibility.Visible&&studioSection=="Обои",
