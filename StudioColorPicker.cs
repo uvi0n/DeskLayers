@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
@@ -40,7 +40,7 @@ public partial class Desk {
             Child=new Border{Child=palette,Background=StudioPanel,BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)}};
         var swatch=StudioButton("",()=>{
             if(popup.IsOpen){popup.IsOpen=false;return;}
-            if(palette.Children.Count==0)StudioColorPicker(palette,hex,()=>popup.IsOpen=false,()=>popup.PlacementTarget is Button anchor?anchor.Background:null);
+            if(palette.Children.Count==0)StudioColorPicker(palette,hex,()=>popup.IsOpen=false,()=>{var anchor=popup.PlacementTarget as Button;return anchor!=null?anchor.Background:null;});
             popup.IsOpen=true;
         });
         swatch.Name=name;
@@ -81,7 +81,7 @@ public partial class Desk {
         sample.HorizontalContentAlignment=HorizontalAlignment.Stretch;sample.Content=details;sample.MinHeight=70;sample.ToolTip=L("Нажмите, чтобы увеличить образец","Click to enlarge the swatch");
         System.Windows.Automation.AutomationProperties.SetName(sample,L("Увеличить образец цвета","Enlarge color swatch"));display.Children.Add(sample);
         var recents=new WrapPanel{Margin=new Thickness(0,4,0,0)};
-        Action show=()=>{string text=NormalizeColorInput(hex.Text);Color c=text!=null?ColorBrush(text).Color:((fallback?.Invoke() as SolidColorBrush)?.Color??ColorBrush("#9CE7C1").Color);
+        Action show=()=>{string text=NormalizeColorInput(hex.Text);var current=fallback==null?null:fallback() as SolidColorBrush;Color c=text!=null?ColorBrush(text).Color:(current!=null?current.Color:ColorBrush("#9CE7C1").Color);
             sample.Background=new SolidColorBrush(c);hexText.Foreground=rgb.Foreground=SwatchInk(c);hexText.Text=ColorHex(c);rgb.Text=String.Format("R {0}   G {1}   B {2}",c.R,c.G,c.B);};
         Action paintRecent=null;
         Action<string> pick=value=>{hex.Text=value;if(RememberAccent(value))paintRecent();};
