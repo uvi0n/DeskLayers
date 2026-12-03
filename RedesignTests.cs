@@ -645,8 +645,11 @@ public partial class Desk {
             d.CheckPulseWidget();d.CheckLauncherWidget();d.CheckTodayTasksWidget();d.CheckBatteryWidget();
             log.Add("PASS system metrics, PC Pulse percentage gauges and missing states, launcher target safety, checklist and battery widget");
             var pulseCard=StudioCard(d.PulseWidgetPreview(new Placement(),new double?[]{64,42,38,61}),14);
-            var pulseSize=new Size(310,158);pulseCard.Measure(pulseSize);pulseCard.Arrange(new Rect(pulseSize));pulseCard.UpdateLayout();
-            var pulseBitmap=new RenderTargetBitmap(310,158,96,96,PixelFormats.Pbgra32);pulseBitmap.Render(pulseCard);
+            var pulseSize=new Size(310,174);pulseCard.Measure(pulseSize);pulseCard.Arrange(new Rect(pulseSize));pulseCard.UpdateLayout();
+            var finalPulseRow=StudioTestChildren(pulseCard).OfType<DockPanel>().Single(x=>x.Name=="PulseMetric3");
+            CheckStudio(finalPulseRow.TranslatePoint(new Point(0,finalPulseRow.ActualHeight),pulseCard).Y<=pulseSize.Height-14,
+                "The full GPU temperature fits inside the compact Pulse card");
+            var pulseBitmap=new RenderTargetBitmap(310,174,96,96,PixelFormats.Pbgra32);pulseBitmap.Render(pulseCard);
             var pulsePng=new PngBitmapEncoder();pulsePng.Frames.Add(BitmapFrame.Create(pulseBitmap));
             using(var output=File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"28-pc-pulse.png")))pulsePng.Save(output);
             MarketBook.SelfTest();MarketHistory.SelfTest();
