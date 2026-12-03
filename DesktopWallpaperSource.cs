@@ -34,12 +34,16 @@ static class DesktopWallpaperSource {
         var backdrop=await TryGetBackdropAsync().ConfigureAwait(false);
         return backdrop==null?null:backdrop.Preview;
     }
-    internal static Task<DesktopWallpaperBackdrop> TryGetBackdropAsync(){
+    internal static Task<DesktopWallpaperBackdrop> TryGetBackdropAsync(bool fresh=false){
         lock(gate){
             var now=DateTime.UtcNow;
-            if(request!=null&&(!request.IsCompleted||now<nextQuery))return request;
+            if(!fresh&&request!=null&&(!request.IsCompleted||now<nextQuery))return request;
             nextQuery=now.AddSeconds(12);
-            request=Task.Factory.StartNew<DesktopWallpaperBackdrop>(TryGetPreview,CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);
+            // An explicit preset save must not reuse a wallpaper path queried before
+            // the click. Serialize provider access if a passive preview is in flight.
+            request=request!=null&&!request.IsCompleted?
+                request.ContinueWith(previous=>TryGetPreview(),CancellationToken.None,TaskContinuationOptions.None,TaskScheduler.Default):
+                Task.Factory.StartNew<DesktopWallpaperBackdrop>(TryGetPreview,CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);
             return request;
         }
     }

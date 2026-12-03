@@ -12,7 +12,7 @@ public partial class Desk {
     readonly HashSet<string> layoutAddedDraft=new HashSet<string>(StringComparer.Ordinal);
     string layoutWallpaperDraft;
     BitmapSource currentDesktopArt;
-    string currentDesktopArtSource="",currentDesktopEnginePath,currentDesktopWindowsPath;
+    string currentDesktopArtSource="";
     DateTime desktopArtReadAt;
     Task<DesktopArtwork> pendingDesktopArt;
     sealed class DesktopArtwork{
@@ -195,20 +195,24 @@ public partial class Desk {
         if(!WallpaperPresetKeys.TryGetValue(name,out key))return false;
         var card=FindWallpaperCard(key);return WallpaperPresetEnginePaths.ContainsKey(name)||card!=null&&card.Category=="animated";
     }
-    // Encode the preview and optional static original away from the dispatcher. The path
-    // is never written to the profile: the managed copy survives a deleted source image.
-    async Task<string> CaptureFullPresetAsync(){
-        var preview=currentDesktopArt;
-        var source=currentDesktopWindowsPath;
-        if(!String.IsNullOrEmpty(CurrentLayoutBackdrop)||IsDesignSelfTest||IsDesignPreview||
-            currentDesktopArtSource!="windows"||String.IsNullOrEmpty(source)||preview==null||!preview.IsFrozen)return null;
+    sealed class PresetArtworkCapture {
+        public string Key,EngineProject;
+    }
+    // Read the active wallpaper at the moment of an explicit save. The map cache
+    // is only for painting and must never leak an old Windows image or engine path
+    // into the preset. The static source is copied, not stored as a personal path.
+    static async Task<PresetArtworkCapture> CaptureFreshPresetArtwork(string root,Func<Task<DesktopArtwork>> read){
+        var artwork=await read().ConfigureAwait(false);
+        if(artwork==null||artwork.Bitmap==null||!artwork.Bitmap.IsFrozen)return null;
         return await Task.Run(()=>{
-            var key=SaveWallpaperSnapshot(folder,preview);
+            var key=SaveWallpaperSnapshot(root,artwork.Bitmap);
             if(key==null)return null;
-            try{WriteFullWallpaperSnapshot(folder,key,DesktopWallpaperSource.ReadPreviewImage(source,3840));}
-            catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}catch(ArgumentException){}catch(FileFormatException){}catch(InvalidOperationException){}
-            return key;
-        });
+            if(artwork.Source=="windows"&&!String.IsNullOrEmpty(artwork.WindowsFile)){
+                try{WriteFullWallpaperSnapshot(root,key,DesktopWallpaperSource.ReadPreviewImage(artwork.WindowsFile,3840));}
+                catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}catch(ArgumentException){}catch(FileFormatException){}catch(InvalidOperationException){}
+            }
+            return new PresetArtworkCapture{Key=key,EngineProject=artwork.EngineProject};
+        }).ConfigureAwait(false);
     }
     string CaptureMapBackdrop(){
         var key=CurrentLayoutBackdrop;
@@ -217,8 +221,7 @@ public partial class Desk {
             if(key==NeutralLayoutKey||card!=null&&card.Category!="preset"||ReadSavedBackdrop(folder,key)!=null)return key;
             return null;
         }
-        if(IsDesignSelfTest)return null;
-        return SaveWallpaperSnapshot(folder,currentDesktopArt);
+        return null;
     }
     bool DesktopMapVisible(string id){return p.Layout[id].Visible||layoutAddedDraft.Contains(id);}
     bool StageWidgetOnMap(string id){
@@ -282,8 +285,8 @@ public partial class Desk {
             SetLayoutDraft(id,DesktopWidgetMapPoint(id,bounds,target,layoutSnapGrid));
         }
     }
-    async Task<DesktopArtwork> ReadMapDesktopArtwork(){
-        var engine=await DesktopWallpaperSource.TryGetBackdropAsync().ConfigureAwait(false);
+    async Task<DesktopArtwork> ReadMapDesktopArtwork(bool fresh=false){
+        var engine=await DesktopWallpaperSource.TryGetBackdropAsync(fresh).ConfigureAwait(false);
         if(engine!=null&&engine.Preview!=null)return new DesktopArtwork{Bitmap=engine.Preview,Source=engine.IsAnimated==false?"engine-static":"engine",EngineProject=engine.ProjectPath};
         return await Task.Run(delegate{
             try{
@@ -306,8 +309,8 @@ public partial class Desk {
         try{
             var artwork=await task;
             if(!ReferenceEquals(task,pendingDesktopArt)&&pendingDesktopArt!=null)return;
-            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;currentDesktopEnginePath=artwork.EngineProject;currentDesktopWindowsPath=artwork.WindowsFile;
-        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";currentDesktopEnginePath=null;currentDesktopWindowsPath=null;}
+            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;
+        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";}
         finally{
             if(ReferenceEquals(task,pendingDesktopArt)){pendingDesktopArt=null;desktopArtReadAt=DateTime.UtcNow;}
         }
@@ -395,6 +398,16 @@ public partial class Desk {
         DesktopWallpaperInstall.TrimManagedWallpapers(cache,active,80,2);
         CheckStudio(File.Exists(active)&&File.Exists(recent)&&!File.Exists(old)&&File.Exists(personal)&&File.Exists(fullPath),
             "Wallpaper cache retains the active and newest image while leaving non-cache files and original preset copies alone");
+        var fresh=BitmapSource.Create(3,2,96,96,PixelFormats.Bgra32,null,new byte[24],12);fresh.Freeze();
+        int reads=0;
+        var capture=CaptureFreshPresetArtwork(root,()=>{
+            reads++;return Task.FromResult(new DesktopArtwork{Bitmap=fresh,Source="engine",EngineProject=@"C:\fixture\new\project.json"});
+        }).GetAwaiter().GetResult();
+        var missing=CaptureFreshPresetArtwork(root,()=>Task.FromResult(new DesktopArtwork())).GetAwaiter().GetResult();
+        CheckStudio(reads==1&&capture!=null&&ReadSavedBackdrop(root,capture.Key).PixelWidth==3&&
+            capture.EngineProject==@"C:\fixture\new\project.json"&&missing==null,
+            "Explicit preset capture stores the fresh image and matching project; a missing image is not replaced by a stale one");
+        File.Delete(WallpaperSnapshotPath(root,capture.Key));
         if(fullPath!=null&&File.Exists(fullPath))File.Delete(fullPath);
         if(folderPath!=null)File.Delete(folderPath);
     }

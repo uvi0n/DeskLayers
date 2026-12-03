@@ -350,7 +350,7 @@ public partial class Desk {
             if((pending.Length>0||changedBackdrop)&&SaveProfile()&&changedBackdrop)RemoveUnreferencedWallpaper(oldBackdrop);
         }finally{ClearDesktopDraft();}
     }
-    string RememberLayout(string name,bool withWallpaper=false,string replace=null,string preparedSnapshot=null){
+    string RememberLayout(string name,bool withWallpaper=false,string replace=null,PresetArtworkCapture preparedSnapshot=null){
         name=(name??"").Trim();
         var error=ValidateWallpaperLayoutName(name,replace,replace==null);
         if(error!=null)return error;
@@ -362,8 +362,8 @@ public partial class Desk {
             return new StudioCoordinate{X=d.X,Y=d.Y,Width=staged?size.Width:entry.Value.Width,Height=staged?size.Height:entry.Value.Height};
         });
         if(snapshot.Count==0&&!withWallpaper)return L("Нет виджетов для сохранения.","There are no widgets to save.");
-        var engineProject=withWallpaper&&preparedSnapshot==null&&String.IsNullOrEmpty(CurrentLayoutBackdrop)?currentDesktopEnginePath:null;
-        var wallpaper=withWallpaper?(preparedSnapshot??CaptureMapBackdrop()):null;
+        var engineProject=withWallpaper&&preparedSnapshot!=null?preparedSnapshot.EngineProject:null;
+        var wallpaper=withWallpaper?(preparedSnapshot==null?CaptureMapBackdrop():preparedSnapshot.Key):null;
         if(withWallpaper&&(wallpaper==null||snapshot.Count==0&&wallpaper==NeutralLayoutKey))
             return L("Фон не готов. Обновите обои или выберите фон из библиотеки.","The backdrop isn't ready. Refresh the wallpaper or pick one from the library.");
         return WriteWallpaperLayout(replace,name,snapshot,wallpaper,engineProject);
@@ -569,11 +569,15 @@ public partial class Desk {
             if(name==null)return;
             var error=ValidateWallpaperLayoutName(name,replace?name:null,!replace);
             if(error!=null){presetMessage.Text=error;return;}
-            savingPreset=true;string prepared=null;
+            savingPreset=true;PresetArtworkCapture prepared=null;
             try{
-                if(attach){
-                    presetMessage.Text=L("Сохраняю обои…","Saving wallpaper…");
-                    prepared=await CaptureFullPresetAsync();
+                if(attach&&String.IsNullOrEmpty(CurrentLayoutBackdrop)&&!IsDesignPreview&&!IsDesignSelfTest){
+                    if(fullscreenPaused){presetMessage.Text=L("Выйди из полноэкранного режима, чтобы сохранить обои.","Leave full screen to capture the wallpaper.");return;}
+                    presetMessage.Text=L("Считываю текущие обои…","Reading the current wallpaper…");
+                    prepared=await CaptureFreshPresetArtwork(folder,()=>ReadMapDesktopArtwork(true));
+                    if(!String.IsNullOrEmpty(CurrentLayoutBackdrop)){
+                        presetMessage.Text=L("Фон схемы изменился. Нажми «С обоями» ещё раз.","The map backdrop changed. Click With wallpaper again.");return;
+                    }
                 }
                 error=RememberLayout(name,attach,replace?name:null,prepared);
                 presetMessage.Text=error??(replace?L("Пресет обновлён.","Preset updated."):L("Пресет сохранён.","Preset saved."));
@@ -583,7 +587,7 @@ public partial class Desk {
                 }
             }catch(IOException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
             catch(UnauthorizedAccessException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
-            finally{RemoveUnreferencedWallpaper(prepared);savingPreset=false;}
+            finally{if(prepared!=null)RemoveUnreferencedWallpaper(prepared.Key);savingPreset=false;}
         };
         var presetSave=new WrapPanel();
         var without=StudioButton(L("Без обоев","Without wallpaper"),()=>persistPreset(false,false));without.Name="SaveLayoutWithoutWallpaper";
