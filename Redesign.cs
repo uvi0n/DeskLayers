@@ -350,25 +350,23 @@ public partial class Desk {
             if((pending.Length>0||changedBackdrop)&&SaveProfile()&&changedBackdrop)RemoveUnreferencedWallpaper(oldBackdrop);
         }finally{ClearDesktopDraft();}
     }
-    string RememberLayout(string name,bool withWallpaper=false){
+    string RememberLayout(string name,bool withWallpaper=false,string replace=null,string preparedSnapshot=null){
         name=(name??"").Trim();
-        if(name.Length<1||name.Length>32)return L("Введите имя от 1 до 32 символов.","Enter a name between 1 and 32 characters.");
-        if(p.LayoutPresets.Keys.Any(k=>String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))return L("Такое имя уже есть.","That name is already in use.");
-        if(p.LayoutPresets.Count>=16)return L("Можно сохранить до 16 раскладок.","You can save up to 16 layouts.");
+        var error=ValidateWallpaperLayoutName(name,replace,replace==null);
+        if(error!=null)return error;
+        if(replace!=null&&!String.Equals(replace,name,StringComparison.Ordinal))
+            return L("Сначала выберите раскладку для обновления.","Select the layout to update first.");
         var snapshot=p.Layout.Where(entry=>DesktopMapVisible(entry.Key)&&tiles.ContainsKey(entry.Key)).ToDictionary(entry=>entry.Key,entry=>{
             Point d=LayoutTilePoint(entry.Key);
             Size size;bool staged=layoutSizeDraft.TryGetValue(entry.Key,out size);
             return new StudioCoordinate{X=d.X,Y=d.Y,Width=staged?size.Width:entry.Value.Width,Height=staged?size.Height:entry.Value.Height};
         });
-        if(snapshot.Count==0)return L("Нет виджетов для сохранения.","There are no widgets to save.");
-        var engineProject=withWallpaper&&String.IsNullOrEmpty(CurrentLayoutBackdrop)?currentDesktopEnginePath:null;var wallpaper=withWallpaper?CaptureMapBackdrop():null;
-        if(withWallpaper&&wallpaper==null)return L("Фон не готов. Обновите обои или выберите фон из библиотеки.","The backdrop isn't ready. Refresh the wallpaper or pick one from the library.");
-        p.LayoutPresets[name]=snapshot;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;if(!String.IsNullOrEmpty(engineProject))WallpaperPresetEnginePaths[name]=engineProject;
-        if(!IsDesignSelfTest&&!SaveProfile()){
-            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);WallpaperPresetEnginePaths.Remove(name);RemoveUnreferencedWallpaper(wallpaper);
-            return L("Не удалось записать раскладку.","Could not save the layout.");
-        }
-        return null;
+        if(snapshot.Count==0&&!withWallpaper)return L("Нет виджетов для сохранения.","There are no widgets to save.");
+        var engineProject=withWallpaper&&preparedSnapshot==null&&String.IsNullOrEmpty(CurrentLayoutBackdrop)?currentDesktopEnginePath:null;
+        var wallpaper=withWallpaper?(preparedSnapshot??CaptureMapBackdrop()):null;
+        if(withWallpaper&&(wallpaper==null||snapshot.Count==0&&wallpaper==NeutralLayoutKey))
+            return L("Фон не готов. Обновите обои или выберите фон из библиотеки.","The backdrop isn't ready. Refresh the wallpaper or pick one from the library.");
+        return WriteWallpaperLayout(replace,name,snapshot,wallpaper,engineProject);
     }
     bool PreviewLayout(string name,Rect area){
         Dictionary<string,StudioCoordinate> saved;
@@ -518,16 +516,25 @@ public partial class Desk {
         sourceActions.Children.Add(StudioButton(L("Без фона","Neutral"),()=>{layoutWallpaperDraft=p.StudioNeutralLayout?null:NeutralLayoutKey;draw();}));
         controls.Children.Add(sourceActions);
         controls.Children.Add(StudioButton(L("Библиотека обоев","Wallpaper library"),ShowWallpaperLibrary));
-        presetBox.Children.Add(StudioTitle(L("Раскладки","Layouts"),17));
+        presetBox.Children.Add(StudioTitle(L("Мои пресеты","My presets"),17));
+        var presetHelp=Label(L("Сохраняются текущие размеры и позиции, включая изменения на схеме.","Saves the current sizes and positions, including changes on the map."),11,StudioMuted);
+        presetHelp.TextWrapping=TextWrapping.Wrap;presetBox.Children.Add(presetHelp);
         var presetMessage=Label("",12,StudioMuted);presetMessage.TextWrapping=TextWrapping.Wrap;
         var presetSelector=new ComboBox{Margin=new Thickness(0,5,0,2),MinHeight=27,ToolTip=L("Сохранённые варианты","Saved layouts")};presetBox.Children.Add(presetSelector);
         Action fillPresets=()=>{var selected=presetSelector.SelectedItem;presetSelector.ItemsSource=p.LayoutPresets.Keys.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
             if(selected!=null)presetSelector.SelectedItem=selected;};
-        var attachmentLabel=Label("",11,StudioMuted);presetBox.Children.Add(attachmentLabel);
-        presetSelector.SelectionChanged+=(sender,args)=>{
+        var attachmentLabel=Label("",11,StudioMuted);attachmentLabel.TextWrapping=TextWrapping.Wrap;presetBox.Children.Add(attachmentLabel);
+        Action describePreset=()=>{
             var name=presetSelector.SelectedItem as string;
-            attachmentLabel.Text=name==null?"":WallpaperPresetKeys.ContainsKey(name)?L("Фон сохранён в раскладке","Backdrop included"):L("Только положение и размеры","Positions and sizes only");
+            Dictionary<string,StudioCoordinate> entries;
+            if(name==null||!p.LayoutPresets.TryGetValue(name,out entries)){attachmentLabel.Text="";return;}
+            string backdrop;WallpaperPresetKeys.TryGetValue(name,out backdrop);
+            var description=String.IsNullOrEmpty(backdrop)?L("без обоев","without wallpaper"):
+                backdrop==NeutralLayoutKey?L("нейтральный фон схемы","neutral map backdrop"):
+                Slot12PresetUsesEngine(name)?L("живые обои","live wallpaper"):L("с обоями","with wallpaper");
+            attachmentLabel.Text=String.Format(L("Виджетов: {0} · {1}","Widgets: {0} · {1}"),entries==null?0:entries.Count,description);
         };
+        presetSelector.SelectionChanged+=(sender,args)=>describePreset();
         fillPresets();var restore=StudioButton(L("Предпросмотр раскладки","Preview layout"),()=>{
             if(presetSelector.SelectedItem==null){presetMessage.Text=L("Выберите раскладку.","Select a layout.");return;}
             if(PreviewLayout((string)presetSelector.SelectedItem,RealLayoutBounds())){draw();presetMessage.Text=L("Проверьте позиции и нажмите «Применить».","Review the positions, then click Apply layout.");}
@@ -552,31 +559,70 @@ public partial class Desk {
         wallpaperOnly.Name="Slot12ApplyWallpaperOnly";wallpaperAndLayout.Name="Slot12ApplyPairedPreset";
         applyPresetActions.Children.Add(wallpaperOnly);applyPresetActions.Children.Add(wallpaperAndLayout);
         presetBox.Children.Add(applyPresetActions);
-        var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя новой раскладки","New layout name")};
-        System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя новой раскладки","New layout name"));
+        var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя нового пресета","New preset name")};
+        System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя нового пресета","New preset name"));
         presetBox.Children.Add(nameBox);
-        Action<bool> savePreset=attach=>{
-            string name=nameBox.Text.Trim();string error=RememberLayout(name,attach);presetMessage.Text=error??L("Раскладка сохранена.","Layout saved.");
-            if(error==null){fillPresets();presetSelector.SelectedItem=name;nameBox.Clear();}
+        bool savingPreset=false;
+        Action<bool,bool> persistPreset=async (attach,replace)=>{
+            if(savingPreset)return;
+            var name=replace?presetSelector.SelectedItem as string:nameBox.Text.Trim();
+            if(name==null)return;
+            var error=ValidateWallpaperLayoutName(name,replace?name:null,!replace);
+            if(error!=null){presetMessage.Text=error;return;}
+            savingPreset=true;string prepared=null;
+            try{
+                if(attach){
+                    presetMessage.Text=L("Сохраняю обои…","Saving wallpaper…");
+                    prepared=await CaptureFullPresetAsync();
+                }
+                error=RememberLayout(name,attach,replace?name:null,prepared);
+                presetMessage.Text=error??(replace?L("Пресет обновлён.","Preset updated."):L("Пресет сохранён.","Preset saved."));
+                if(error==null){
+                    if(replace)describePreset();
+                    else{fillPresets();presetSelector.SelectedItem=name;nameBox.Clear();}
+                }
+            }catch(IOException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
+            catch(UnauthorizedAccessException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
+            finally{RemoveUnreferencedWallpaper(prepared);savingPreset=false;}
         };
         var presetSave=new WrapPanel();
-        var without=StudioButton(L("Без обоев","Without wallpaper"),()=>savePreset(false));without.Name="SaveLayoutWithoutWallpaper";
-        var with=StudioButton(L("С обоями","With wallpaper"),()=>savePreset(true));with.Name="SaveLayoutWithWallpaper";
+        var without=StudioButton(L("Без обоев","Without wallpaper"),()=>persistPreset(false,false));without.Name="SaveLayoutWithoutWallpaper";
+        var with=StudioButton(L("С обоями","With wallpaper"),()=>persistPreset(true,false));with.Name="SaveLayoutWithWallpaper";
         presetSave.Children.Add(without);presetSave.Children.Add(with);presetBox.Children.Add(presetSave);
+        var manage=new StackPanel();
+        var manageName=new TextBox{MaxLength=32,Margin=new Thickness(0,4,0,4),ToolTip=L("Новое имя для переименования или копии","New name for rename or copy")};
+        System.Windows.Automation.AutomationProperties.SetName(manageName,L("Новое имя для переименования или копии","New name for rename or copy"));
+        manage.Children.Add(manageName);
+        var nameActions=new WrapPanel();manage.Children.Add(nameActions);
+        Action<bool> renameOrCopy=copy=>{
+            if(savingPreset)return;
+            var selected=presetSelector.SelectedItem as string;var name=manageName.Text.Trim();
+            var error=RenameOrCopyWallpaperLayout(selected,name,copy);
+            presetMessage.Text=error??(copy?L("Копия сохранена.","Copy saved."):L("Пресет переименован.","Preset renamed."));
+            if(error==null){fillPresets();presetSelector.SelectedItem=name;manageName.Clear();}
+        };
+        var renamePreset=StudioButton(L("Переименовать","Rename"),()=>renameOrCopy(false));renamePreset.Name="RenameWallpaperPreset";nameActions.Children.Add(renamePreset);
+        var copyPreset=StudioButton(L("Создать копию","Duplicate"),()=>renameOrCopy(true));copyPreset.Name="DuplicateWallpaperPreset";nameActions.Children.Add(copyPreset);
+        var updateHint=Label(L("Обновить выбранный пресет текущей схемой:","Replace selected preset with the current layout:"),11,StudioMuted);
+        updateHint.TextWrapping=TextWrapping.Wrap;manage.Children.Add(updateHint);
+        var updateActions=new WrapPanel();manage.Children.Add(updateActions);
+        var replaceWith=StudioButton(L("С обоями","With wallpaper"),()=>persistPreset(true,true));replaceWith.Name="UpdateWallpaperPresetWithBackdrop";updateActions.Children.Add(replaceWith);
+        var replaceWithout=StudioButton(L("Без обоев","Without wallpaper"),()=>persistPreset(false,true));replaceWithout.Name="UpdateWallpaperPresetWithoutBackdrop";updateActions.Children.Add(replaceWithout);
         var remove=StudioButton(L("Удалить раскладку","Delete layout"),()=>{
-            string name=presetSelector.SelectedItem as string;if(name==null)return;
-            Dictionary<string,StudioCoordinate> old;
-            if(!p.LayoutPresets.TryGetValue(name,out old))return;
-            string wallpaper,engine;WallpaperPresetKeys.TryGetValue(name,out wallpaper);WallpaperPresetEnginePaths.TryGetValue(name,out engine);
-            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);
-            if(!IsDesignSelfTest&&!SaveProfile()){
-                p.LayoutPresets[name]=old;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;if(engine!=null)WallpaperPresetEnginePaths[name]=engine;
-                presetMessage.Text=L("Не удалось удалить раскладку.","Could not delete the layout.");return;
-            }
-            RemoveUnreferencedWallpaper(wallpaper);presetSelector.SelectedIndex=-1;fillPresets();presetMessage.Text="";
-        });remove.Name="DeleteWallpaperLayout";remove.IsEnabled=false;
-        presetSelector.SelectionChanged+=(sender,args)=>remove.IsEnabled=presetSelector.SelectedIndex>=0;
-        presetBox.Children.Add(remove);presetBox.Children.Add(presetMessage);
+            if(savingPreset)return;
+            var name=presetSelector.SelectedItem as string;if(name==null)return;
+            var error=WriteWallpaperLayout(name,null,null,null,null);
+            presetMessage.Text=error??L("Пресет удалён.","Preset deleted.");
+            if(error==null){presetSelector.SelectedIndex=-1;fillPresets();}
+        });remove.Name="DeleteWallpaperLayout";manage.Children.Add(remove);
+        var management=new Expander{Header=L("Управление пресетом","Manage preset"),Content=manage,Margin=new Thickness(0,6,0,4)};
+        Action enablePresetActions=()=>{
+            var name=presetSelector.SelectedItem as string;
+            management.IsEnabled=restore.IsEnabled=name!=null;
+            wallpaperOnly.IsEnabled=wallpaperAndLayout.IsEnabled=CanApplySlot12PresetWallpaper(name);
+        };
+        presetSelector.SelectionChanged+=(sender,args)=>enablePresetActions();
+        enablePresetActions();presetBox.Children.Add(management);presetBox.Children.Add(presetMessage);
         var viewport=CreateDesktopMapViewport(map,mapSize,scale=>{mapVisualScale=scale;paintGrid();zoomControls();},out setZoom);
         var frame=StudioCard(viewport,8);frame.ClipToBounds=true;page.Children.Add(frame);
         var monitorRects=DesktopMonitorRects(area);
