@@ -255,6 +255,11 @@ public partial class Desk {
             StudioTestClick(appearance,"← Назад");
             var calColor=d.p.Layout["calendar"];var oldCalColors=calColor.Look.Copy();var calendarWasVisible=calColor.Visible;
             calColor.Look.Colors["unified-ink"]="#22AA55";calColor.Look.Colors["days"]="#CC2299";calColor.Look.Colors["border"]="#2255AA";
+            var readyCalendar=calColor.Draft();
+            ApplyCalendarColorScheme(readyCalendar,false);
+            CheckStudio(WidgetColor(readyCalendar,"calendar-weekend")=="#FF6B72"&&WidgetColor(readyCalendar,"calendar-holiday")=="#F7BE75"&&
+                WidgetColor(readyCalendar,"unified-ink")==null&&WidgetColor(readyCalendar,"border")=="#2255AA"&&WidgetColor(calColor,"unified-ink")=="#22AA55",
+                "Ready calendar palettes set separate colors and respect the background and unsaved draft");
             d.EditWidget("calendar");var calDrawer=(Grid)d.stage.Children[1];StudioTestClick(calDrawer,"Шрифт и цвета");
             var calRoles=StudioTestChildren(calDrawer).OfType<ComboBox>().Single(x=>x.Name=="WidgetColorRole");
             calRoles.SelectedItem="Рамка";measure();capture("17-calendar-color-highlight");
@@ -590,7 +595,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.5","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.6","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
