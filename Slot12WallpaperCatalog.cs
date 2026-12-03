@@ -27,6 +27,9 @@ public partial class Desk {
         public SlotWallTopic(string ru,string en,string query){Ru=ru;En=en;Query=query;}
     }
     static readonly SlotWallTopic[] WallpaperTopics={
+        new SlotWallTopic("Зимний вайб","Winter vibes","winter snow landscape"),
+        new SlotWallTopic("Ночь в Токио","Tokyo at night","Tokyo night"),
+        new SlotWallTopic("Машины","Cars","sports cars"),
         new SlotWallTopic("Космос","Space","nebula Hubble"),
         new SlotWallTopic("Северное сияние","Aurora","aurora borealis"),
         new SlotWallTopic("Ночной город","City at night","city skyline night"),
@@ -69,7 +72,17 @@ public partial class Desk {
         {"космос","space"},{"горы","mountains"},{"гора","mountain"},{"лес","forest"},{"ночь","night"},{"город","city"},
         {"океан","ocean"},{"море","sea"},{"дождь","rain"},{"снег","snow"},{"закат","sunset"},{"рассвет","sunrise"},
         {"минимализм","minimalism"},{"пустыня","desert"},{"туман","mist"},{"звёзды","stars"},{"звезды","stars"},
-        {"абстракция","abstract"},{"синий","blue"},{"тёмный","dark"},{"темный","dark"},{"зелёный","green"},{"черный","black"}
+        {"абстракция","abstract"},{"синий","blue"},{"тёмный","dark"},{"темный","dark"},{"зелёный","green"},{"черный","black"},
+        {"нось","night"},{"ночью","night"},{"ночной","night"},{"ночная","night"},{"токио","Tokyo"},{"сеул","Seoul"},
+        {"япония","Japan"},{"луна","moon"},{"зима","winter"},{"зимой","winter"},{"зимний","winter"},{"зимняя","winter"},
+        {"зимние","winter"},{"зимнийвайб","winter snow"},{"снежный","snow"},{"снежная","snow"},
+        {"машины","cars"},{"машина","car"},{"авто","cars"},{"автомобиль","car"},{"автомобили","cars"},
+        {"дрифт","drift"},{"гоночные","racing"},{"неон","neon"},{"неоновый","neon"},{"киберпанк","cyberpunk"},
+        {"аниме","anime"},{"арт","art"},{"животные","animals"},{"кот","cat"},{"коты","cats"},{"собаки","dogs"},
+        {"пейзаж","landscape"},{"пейзажи","landscape"},{"природа","nature"},{"осень","autumn"},{"осенний","autumn"},
+        {"лето","summer"},{"весна","spring"},{"цветы","flowers"},{"пляж","beach"},{"волны","waves"},{"дюны","dunes"},
+        {"париж","Paris"},{"москва","Moscow"},{"северное","northern"},{"сияние","lights"},{"эстетика",""},{"вайб",""},
+        {"на",""},{"в",""},{"для",""},{"обои",""},{"картинки",""},{"wallpaper",""},{"wallpapers",""},{"vibes",""},{"wallpaper4k",""}
     };
     sealed class SlotWallItem {
         public string Key{get;set;} public string Title{get;set;} public string Artist{get;set;} public string License{get;set;}
@@ -118,7 +131,28 @@ public partial class Desk {
     }
     static string SlotWallQueryText(string input){
         var tokens=SlotWallTokens(input);
-        return String.Join(" ",tokens.Select(w=>{string translated;return SlotWallRussian.TryGetValue(w,out translated)?translated:w;}));
+        var translated=tokens.Select(w=>{string value;return SlotWallRussian.TryGetValue(w,out value)?value:w;}).Where(w=>w.Length>0).ToArray();
+        // Keep arbitrary words, names, product models and scripts; drop only generic search filler.
+        if(translated.Length==0)return String.Join(" ",tokens);
+        if(translated.Length==1&&translated[0]=="winter"&&tokens.Contains("вайб"))return "winter snow landscape";
+        return String.Join(" ",translated.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+    static Uri SlotWallExternalSearch(string provider,string input){
+        var raw=SlotWallText(input,150);
+        if(SlotWallTokens(raw).Length==0)return null;
+        var translated=SlotWallQueryText(raw);
+        string target;
+        switch(provider){
+            case "Pinterest":target="https://www.pinterest.com/search/pins/?q="+Uri.EscapeDataString(raw);break;
+            case "Openverse":target="https://openverse.org/search/image?q="+Uri.EscapeDataString(translated);break;
+            case "Flickr":target="https://www.flickr.com/search/?text="+Uri.EscapeDataString(translated);break;
+            case "Unsplash":
+                var slug=String.Join("-",SlotWallTokens(translated).Select(Uri.EscapeDataString));
+                if(slug.Length==0)return null;
+                target="https://unsplash.com/s/photos/"+slug;break;
+            default:return null;
+        }
+        return new Uri(target,UriKind.Absolute);
     }
     static string SlotWallField(SlotWallInfo i,string key){
         SlotWallValue value;
@@ -601,13 +635,33 @@ public partial class Desk {
         var targetMonitor=StaticWallpaperMonitorPicker("SlotOnlineWallpaperMonitor");
         filters.Children.Add(targetMonitor);
         var input=new TextBox{Name="WallpaperCatalogSearch",MinWidth=185,MaxLength=150,MinHeight=34,Margin=new Thickness(0,0,7,0),
-            VerticalContentAlignment=VerticalAlignment.Center,ToolTip=L("Например: лес или ночной город","For example: forest or city at night")};
+            VerticalContentAlignment=VerticalAlignment.Center,ToolTip=L("Например: зимний вайб, ночь в Токио, машины","For example: winter vibes, Tokyo at night, cars")};
         var searchShell=new Grid();
-        var watermark=Label(L("Поиск обоев…","Search wallpapers…"),13,StudioMuted);
+        var watermark=Label(L("Зимний вайб, ночь в Токио, машины…","Winter vibes, Tokyo at night, cars…"),13,StudioMuted);
+        watermark.TextTrimming=TextTrimming.CharacterEllipsis;
         watermark.Margin=new Thickness(12,0,10,0);watermark.VerticalAlignment=VerticalAlignment.Center;watermark.IsHitTestVisible=false;
         searchShell.Children.Add(input);searchShell.Children.Add(watermark);searchRow.Children.Add(searchShell);
         System.Windows.Automation.AutomationProperties.SetName(input,L("Поиск обоев","Search wallpapers"));
-        input.TextChanged+=(s,e)=>watermark.Visibility=ShowIf(input.Text.Length==0);
+        var elsewhere=new WrapPanel{Name="WallpaperWebSources",Margin=new Thickness(0,0,0,4)};
+        head.Children.Insert(head.Children.IndexOf(searchRow)+1,elsewhere);
+        var elsewhereLabel=GuideText(L("Искать также:","Also search:"),12,StudioMuted);
+        elsewhereLabel.VerticalAlignment=VerticalAlignment.Center;elsewhereLabel.Margin=new Thickness(0,0,8,0);elsewhere.Children.Add(elsewhereLabel);
+        var externalButtons=new List<Button>();
+        foreach(var provider in new[]{"Pinterest","Openverse","Unsplash","Flickr"}){
+            string site=provider;
+            var link=StudioButton(site+" ↗",()=>{
+                var url=SlotWallExternalSearch(site,input.Text);
+                if(url!=null&&!IsDesignPreview&&!IsDesignSelfTest)OpenDeskLink(url.AbsoluteUri);
+            });
+            link.Name="WallpaperSearch"+site;link.IsEnabled=false;
+            link.ToolTip=L("Откроет этот запрос на сайте. Скачивание и импорт вручную.","Opens this search on the site. Download and import manually.");
+            externalButtons.Add(link);elsewhere.Children.Add(link);
+        }
+        input.TextChanged+=(s,e)=>{
+            watermark.Visibility=ShowIf(input.Text.Length==0);
+            bool hasQuery=SlotWallTokens(input.Text).Length>0;
+            foreach(var button in externalButtons)button.IsEnabled=hasQuery;
+        };
         Func<string[],ComboBox> select=values=>{var box=new ComboBox{ItemsSource=values,SelectedIndex=0,MinHeight=32,Margin=new Thickness(0,0,5,0)};filters.Children.Add(box);return box;};
         var source=select(new[]{L("Коллекция Slot","Slot collection"),"Wikimedia Commons",L("Избранное","Favorites"),L("Музей Чикаго","Chicago art museum"),L("Обзор Wikimedia","Discover Wikimedia"),L("Фотообои Wikimedia","Wikimedia photo wallpapers")});
         source.Name="SlotWallpaperCatalogSource";
@@ -618,7 +672,7 @@ public partial class Desk {
         string[] colors={null,"dark","warm","cool","green","neutral"};
         var references=new WrapPanel{Margin=new Thickness(0,0,0,3)};
         var refs=new[]{
-            new[]{"Openverse","https://openverse.org/"},
+
             new[]{"Smithsonian CC0","https://www.si.edu/openaccess"},
             new[]{"NASA Earth","https://science.nasa.gov/resource/blue-marble-2002/"}
         };
@@ -651,7 +705,7 @@ public partial class Desk {
         fitWidgets.Name="SlotWallWidgetFit";filters.Children.Add(fitWidgets);
         Action startSearch=()=>{
             if(searching)return;
-            if((source.SelectedIndex==0||source.SelectedIndex==4)&&SlotWallQueryText(input.Text).Length>0)source.SelectedIndex=1;
+            if((source.SelectedIndex==0||source.SelectedIndex==4||source.SelectedIndex==5)&&SlotWallQueryText(input.Text).Length>0)source.SelectedIndex=1;
             var task=run(false);GC.KeepAlive(task);
         };
         Action showNative=()=>{
@@ -684,7 +738,9 @@ public partial class Desk {
             selectTopic.ToolTip=L("Открыть онлайн-подборку Wikimedia Commons","Browse this Wikimedia Commons collection");
             collections.Children.Add(selectTopic);
         }
-        var search=StudioButton(L("Найти","Search"),startSearch,true);searchActions.Children.Add(search);
+        var search=StudioButton(L("Найти","Search"),startSearch,true);search.Name="WallpaperSearchInSlot";
+        search.ToolTip=L("Показать результаты в Slot. Поиск по интернету использует Wikimedia Commons.","Show results in Slot. Online search uses Wikimedia Commons.");
+        searchActions.Children.Add(search);
         var filterToggle=StudioButton(L("Фильтры","Filters"),()=>{});filterToggle.Name="WallpaperCatalogFilters";
         filterToggle.Click+=(s,e)=>{
             bool opened=details.Visibility!=Visibility.Visible;
@@ -859,7 +915,7 @@ public partial class Desk {
                 status.Text=items.Count==0?L("Нет подходящих работ. Попробуй ещё страницу, другую тему или ослабь фильтры.","No qualifying images. Try another page or collection, or relax the filters."):
                     L("Загружено: ","Loaded: ")+items.Count+(curated?
                     L(" · фото из подборок Wikimedia"," · photographs from Wikimedia collections"):discovering?
-                    L(" · подборки из 18 тем Wikimedia"," · collections across 18 Wikimedia themes"):
+                    L(" · подборки Wikimedia"," · Wikimedia collections"):
                     L(" · показываются подходящие под фильтры"," · showing images that pass the filters"));
             }catch(Exception e){
                 if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
@@ -888,7 +944,17 @@ public partial class Desk {
         return page;
     }
     void CheckSlot12WallpaperCatalog(){
-        CheckStudio(SlotWallQueryText("Ночь, горы; лес")=="night mountains forest","Wallpaper queries normalize Russian keywords safely");
+        CheckStudio(SlotWallQueryText("Ночь, горы; лес")=="night mountains forest"&&
+            SlotWallQueryText("зимний вайб")=="winter snow landscape"&&SlotWallQueryText("нось Токио")=="night Tokyo"&&
+            SlotWallQueryText("машины Porsche 911")=="cars porsche 911"&&SlotWallQueryText("山")=="山","Wallpaper queries adapt Russian phrases without dropping arbitrary words");
+        var pin=SlotWallExternalSearch("Pinterest","Ночь & Токио #1");
+        CheckStudio(pin.Host=="www.pinterest.com"&&pin.AbsolutePath=="/search/pins/"&&
+            Uri.UnescapeDataString(pin.Query)=="?q=Ночь & Токио #1"&&pin.Fragment==""&&
+            SlotWallExternalSearch("Openverse","зимний вайб").Query=="?q=winter%20snow%20landscape"&&
+            SlotWallExternalSearch("Unsplash","ночь в Токио").AbsolutePath=="/s/photos/night-tokyo"&&
+            SlotWallExternalSearch("Flickr","машины").Query=="?text=cars"&&
+            SlotWallExternalSearch("Pinterest"," &/?")==null&&SlotWallExternalSearch("other","cars")==null,
+            "External wallpaper searches use fixed HTTPS sites, escaping and an intentional query");
         CheckStudio(SlotWallUri("https://upload.wikimedia.org.evil.test/wikipedia/commons/x","upload.wikimedia.org","/wikipedia/commons/")==null&&
             SlotWallUri("https://bad@upload.wikimedia.org/wikipedia/commons/x","upload.wikimedia.org","/wikipedia/commons/")==null,"Wallpaper hosts and paths are allowlisted exactly");
         CheckStudio(SlotMuseumSelection().Length==3&&SlotMuseumSelection().All(i=>i.License=="Public domain"&&i.Width>3840&&SlotWallThumbnail(i)!=null&&SlotWallSourcePage(i)!=null&&SlotWallMatches(i,3,0,1,null)),

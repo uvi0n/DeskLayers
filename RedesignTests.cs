@@ -717,6 +717,14 @@ public partial class Desk {
             var wallpaperSource=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="SlotWallpaperCatalogSource");
             var catalogSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
             CheckStudio(catalogSearch.ActualWidth>300&&((StackPanel)((WrapPanel)wallpaperSource.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper search is prominent and advanced filters start collapsed");
+            var catalogSites=StudioTestChildren(catalogRoot).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperWebSources");
+            var externalLinks=catalogSites.Children.OfType<Button>().ToArray();
+            CheckStudio(externalLinks.Length==4&&externalLinks.All(b=>!b.IsEnabled),"Website searches do not open without a real query");
+            catalogSearch.Text="ночь в Токио";measure();
+            CheckStudio(externalLinks.All(b=>b.IsEnabled)&&externalLinks.Any(b=>b.Name=="WallpaperSearchPinterest"),"Free text immediately enables matching site shortcuts");
+            StudioTestClick(catalogRoot,"Найти");
+            CheckStudio(wallpaperSource.SelectedIndex==1,"Free-text submit picks the native internet catalog");
+            catalogSearch.Clear();wallpaperSource.SelectedIndex=0;measure();
             capture("23-online-wallpapers");
             wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
             CheckStudio(wallpaperSource.ActualWidth>0,"Wallpaper filters can be opened");
