@@ -16,7 +16,7 @@ public partial class Desk {
     void SizeCards(double width){
         int columns=width>=780?3:width>=500?2:1;
         foreach(Border card in cards.Children){
-            card.Width=Math.Max(200,(width-28)/columns-12);
+            card.Width=Math.Max(220,(width-28)/columns-12);
             card.Height=Math.Max(222,Math.Min(315,card.Width*.81));
         }
     }
