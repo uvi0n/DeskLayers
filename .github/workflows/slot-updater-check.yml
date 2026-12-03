@@ -99,7 +99,9 @@ jobs:
       - name: Require visual wave samples
         shell: pwsh
         run: |
-          if (!(Test-Path checks/slot-wave-frames.png)) { throw 'Motion frame contact sheet missing' }
+          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png') {
+            if (!(Test-Path (Join-Path 'checks' $file))) { throw "Visual QA sample missing: $file" }
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

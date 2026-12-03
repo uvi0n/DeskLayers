@@ -628,6 +628,16 @@ public partial class Desk {
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");
+            d.editor.Close();d.OpenWallpaper12Tab(1);measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotOnlineWallpaperCatalog"),"1.2 online catalog opens from the wallpaper navigation");
+            capture("23-online-wallpapers");
+            d.OpenWallpaper12Tab(2);measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
+            capture("24-live-wallpapers");
+            d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
+            CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
+            capture("25-new-mixer");d.editor.Close();
+            log.Add("PASS Slot 1.2 wallpaper sections, mixer editor, twenty widget scenarios and offline previews");
             log.Add("PASS");
         }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}
         File.WriteAllLines(path,log);

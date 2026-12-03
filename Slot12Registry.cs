@@ -155,6 +155,8 @@ public partial class Desk {
         host.Children.Add(result);
     }
     void CheckSlot12Registry(){
+        CheckStudio(slot12Cards.Count==17&&slot12Cards.Keys.All(x=>tiles.ContainsKey(x)&&covers.ContainsKey(x))&&
+            new[]{"network","battery","calendar"}.All(x=>tiles.ContainsKey(x)),"All twenty approved widget scenarios are reachable from the library");
         var draft=new Placement();draft.Extra.Values["mode"]="A";var copy=draft.Draft();copy.Extra.Values["mode"]="B";
         CheckStudio(draft.Extra.Values["mode"]=="A"&&Slot12ValidId("s12-example")&&!Slot12ValidId("s12-../bad"),"Slot 1.2 registry keys and independent preferences");
         var layout=new Profile();
