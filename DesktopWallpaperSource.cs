@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -14,8 +14,10 @@ using System.Windows.Media.Imaging;
 sealed class DesktopWallpaperBackdrop {
     public readonly BitmapSource Preview;
     public readonly bool? IsAnimated;
+    // Canonical project.json, only for a locally validated Scene/Video project Slot can reapply.
+    public readonly string ProjectPath;
     public string Provider {get{return "Wallpaper Engine";}}
-    public DesktopWallpaperBackdrop(BitmapSource preview,bool? isAnimated){Preview=preview;IsAnimated=isAnimated;}
+    public DesktopWallpaperBackdrop(BitmapSource preview,bool? isAnimated,string projectPath=null){Preview=preview;IsAnimated=isAnimated;ProjectPath=projectPath;}
 }
 
 static class DesktopWallpaperSource {
@@ -51,12 +53,14 @@ static class DesktopWallpaperSource {
                 var output=QueryPath(executable,running);
                 var preview=ResolvePreview(executable,output,true);
                 if(preview==null){ForgetPreview();return null;}
+                var project=DesktopWallpaperInstall.TryReadProject(executable,output);
+                var projectPath=project==null?null:project.Manifest;
                 var stamp=File.GetLastWriteTimeUtc(preview);
-                if(cachedImage!=null&&String.Equals(preview,cachedPath,StringComparison.OrdinalIgnoreCase)&&stamp==cachedStamp)return new DesktopWallpaperBackdrop(cachedImage,AnimationHint(output));
+                if(cachedImage!=null&&String.Equals(preview,cachedPath,StringComparison.OrdinalIgnoreCase)&&stamp==cachedStamp)return new DesktopWallpaperBackdrop(cachedImage,AnimationHint(output),projectPath);
                 ForgetPreview();
                 cachedImage=ReadPreviewImage(preview);
                 if(cachedImage!=null){cachedStamp=stamp;cachedPath=preview;}
-                return cachedImage==null?null:new DesktopWallpaperBackdrop(cachedImage,AnimationHint(output));
+                return cachedImage==null?null:new DesktopWallpaperBackdrop(cachedImage,AnimationHint(output),projectPath);
             }
         }catch(Exception e){
             if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
@@ -105,9 +109,9 @@ static class DesktopWallpaperSource {
             IsFixedLocalPath(file)&&NoReparsePoints(file);
     }
 
-    internal static string QueryPath(string file,Process running){
+    internal static string QueryPath(string file,Process running,int? monitor=null){
         if(running.HasExited)return null;
-        var start=new ProcessStartInfo(file,"-control getWallpaper"){
+        var start=new ProcessStartInfo(file,"-control getWallpaper"+MonitorArgument(monitor)){
             UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
             RedirectStandardOutput=true,WorkingDirectory=Path.GetDirectoryName(file)
         };
@@ -123,6 +127,10 @@ static class DesktopWallpaperSource {
             if(child.ExitCode!=0||!reply.Wait(250)||reply.Result==null)return null;
             return DecodeReply(reply.Result);
         }
+    }
+    internal static string MonitorArgument(int? monitor){
+        return monitor.HasValue&&monitor.Value>=0&&monitor.Value<32?
+            " -monitor "+monitor.Value.ToString(System.Globalization.CultureInfo.InvariantCulture):"";
     }
     internal static byte[] ReadBounded(Stream source,int limit){
         using(var result=new MemoryStream()){

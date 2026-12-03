@@ -116,7 +116,7 @@ public partial class Desk {
         if(kind=="pulse")AddPulseOptions(elements,draft,()=>redraw());
         if(kind=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
         if(kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
-        if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());
+        if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());AddSlot12Options(id,elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());
         if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
@@ -175,9 +175,9 @@ public partial class Desk {
                 var activeTasks=(pos.Tasks??new TodayTasksOptions()).Copy();
                 pos.Tasks=(draft.Tasks??new TodayTasksOptions()).Copy();pos.Tasks.Items=activeTasks.Items;
             }
-            pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.FollowsLibrarySurface=draft.FollowsLibrarySurface;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
+            pos.Extra=(draft.Extra??new Slot12Options()).Copy();pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.FollowsLibrarySurface=draft.FollowsLibrarySurface;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
             pos.Locked=locked.IsChecked==true;pos.AlwaysOnTop=draft.AlwaysOnTop;if(kind=="calendar"){SaveCalendarGridOptions(id,pos,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
-            ApplyTheme();if(fitMini!=null&&fitMini.IsChecked==true){FitMusicMiniWindow(id,pos);fitMini.IsChecked=false;}if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
+            RefreshSlot12Widget(id);ApplyTheme();if(fitMini!=null&&fitMini.IsChecked==true){FitMusicMiniWindow(id,pos);fitMini.IsChecked=false;}if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
             if(!IsDesignSelfTest)SyncDesktop();
             if(IsUtilityWidget(kind)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
             Save();var saved=w.Tag as Action;if(saved!=null)saved();

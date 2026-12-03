@@ -12,12 +12,12 @@ public partial class Desk {
     readonly HashSet<string> layoutAddedDraft=new HashSet<string>(StringComparer.Ordinal);
     string layoutWallpaperDraft;
     BitmapSource currentDesktopArt;
-    string currentDesktopArtSource="";
+    string currentDesktopArtSource="",currentDesktopEnginePath;
     DateTime desktopArtReadAt;
     Task<DesktopArtwork> pendingDesktopArt;
     sealed class DesktopArtwork{
         public BitmapSource Bitmap;
-        public string Source;
+        public string Source,EngineProject;
     }
     const string NeutralLayoutKey="neutral";
     static string WallpaperSnapshotPath(string targetFolder,string key){
@@ -89,6 +89,34 @@ public partial class Desk {
             if(file.Exists&&file.Directory!=null&&(file.Directory.Attributes&FileAttributes.ReparsePoint)==0&&(file.Attributes&FileAttributes.ReparsePoint)==0)file.Delete();
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
+    Dictionary<string,string> WallpaperPresetEnginePaths {
+        get{
+            if(p.LayoutPresetEnginePaths==null)p.LayoutPresetEnginePaths=new Dictionary<string,string>();
+            return p.LayoutPresetEnginePaths;
+        }
+    }
+    bool CanApplySlot12PresetWallpaper(string name){
+        string key;
+        return !String.IsNullOrEmpty(name)&&WallpaperPresetKeys.TryGetValue(name,out key)&&
+            !String.IsNullOrEmpty(key)&&key!=NeutralLayoutKey;
+    }
+    async Task<DesktopWallpaperInstallResult> ApplySlot12PresetWallpaper(string name){
+        if(!CanApplySlot12PresetWallpaper(name)||IsDesignPreview)return new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.InvalidImage);
+        string project;
+        if(WallpaperPresetEnginePaths.TryGetValue(name,out project)&&!String.IsNullOrEmpty(project))
+            return await DesktopWallpaperInstall.ApplyWallpaperEngineProjectAsync(project);
+        var key=WallpaperPresetKeys[name];var card=FindWallpaperCard(key);
+        if(card!=null&&card.Category=="animated")
+            return await DesktopWallpaperInstall.ApplyBuiltInAnimatedAsync(
+                DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(card),1920,1080),card.TintC);
+        var image=card!=null&&card.Category=="static"?DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(card),3840,2160):ReadSavedBackdrop(folder,key);
+        return image==null?new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.InvalidImage):await DesktopWallpaperInstall.ApplyBitmapAsync(image);
+    }
+    bool Slot12PresetUsesEngine(string name){
+        string key;
+        if(!WallpaperPresetKeys.TryGetValue(name,out key))return false;
+        var card=FindWallpaperCard(key);return WallpaperPresetEnginePaths.ContainsKey(name)||card!=null&&card.Category=="animated";
+    }
     string CaptureMapBackdrop(){
         var key=CurrentLayoutBackdrop;
         if(!String.IsNullOrEmpty(key)){
@@ -157,7 +185,7 @@ public partial class Desk {
     }
     async Task<DesktopArtwork> ReadMapDesktopArtwork(){
         var engine=await DesktopWallpaperSource.TryGetBackdropAsync().ConfigureAwait(false);
-        if(engine!=null&&engine.Preview!=null)return new DesktopArtwork{Bitmap=engine.Preview,Source=engine.IsAnimated==false?"engine-static":"engine"};
+        if(engine!=null&&engine.Preview!=null)return new DesktopArtwork{Bitmap=engine.Preview,Source=engine.IsAnimated==false?"engine-static":"engine",EngineProject=engine.ProjectPath};
         return await Task.Run(delegate{
             try{
                 var path=LocalWallpaperFile();
@@ -179,8 +207,8 @@ public partial class Desk {
         try{
             var artwork=await task;
             if(!ReferenceEquals(task,pendingDesktopArt)&&pendingDesktopArt!=null)return;
-            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;
-        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";}
+            currentDesktopArt=artwork.Bitmap;currentDesktopArtSource=artwork.Source;currentDesktopEnginePath=artwork.EngineProject;
+        }catch(Exception){currentDesktopArt=null;currentDesktopArtSource="";currentDesktopEnginePath=null;}
         finally{
             if(ReferenceEquals(task,pendingDesktopArt)){pendingDesktopArt=null;desktopArtReadAt=DateTime.UtcNow;}
         }

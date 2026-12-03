@@ -16,10 +16,10 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 
-public class Placement { public int CopyOrdinal; public bool? CopyCalendarGrid,CopyCalendarMonday,CopyCalendarWeekends; public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public NetworkHealthOptions NetworkHealth=new NetworkHealthOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();copy.NetworkHealth=(NetworkHealth??new NetworkHealthOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public bool FollowsLibrarySurface; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked,AlwaysOnTop; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
+public class Placement { public Slot12Options Extra=new Slot12Options(); public int CopyOrdinal; public bool? CopyCalendarGrid,CopyCalendarMonday,CopyCalendarWeekends; public PulseOptions Pulse=new PulseOptions(); public LauncherOptions Launcher=new LauncherOptions(); public TodayTasksOptions Tasks=new TodayTasksOptions(); public BatteryOptions Battery=new BatteryOptions(); public NetworkHealthOptions NetworkHealth=new NetworkHealthOptions(); public MarketOptions Markets=new MarketOptions(); public WidgetLook Look=new WidgetLook(); public Placement Draft(){var copy=(Placement)MemberwiseClone();copy.Extra=(Extra??new Slot12Options()).Copy();copy.Look=Look==null?new WidgetLook():Look.Copy();copy.Markets=(Markets??new MarketOptions()).Copy();copy.Pulse=(Pulse??new PulseOptions()).Copy();copy.Launcher=(Launcher??new LauncherOptions()).Copy();copy.Tasks=(Tasks??new TodayTasksOptions()).Copy();copy.Battery=(Battery??new BatteryOptions()).Copy();copy.NetworkHealth=(NetworkHealth??new NetworkHealthOptions()).Copy();return copy;} public bool StudioMusicArt=true,StudioMusicGlow=true,StudioLyrics=true,StudioAutoLyrics=false; public double StudioMusicLight=.72; public string Material; public bool FollowsLibrarySurface; public double MaterialOpacity=.8, MaterialRadius=16; public double X,Y, Width, Height; public string MediaPath="",Fit="Заполнить",Ratio="16:9"; public bool TrackBar=true; public bool Visible,Locked,AlwaysOnTop; public string Theme; public double Scale; public bool Art=true, Title=true, Artist=true, Player=true, Time=true, Controls=true, Volume=true; }
 public class Profile {
     public Dictionary<string,Placement> Layout = new Dictionary<string,Placement>();
-    public string UiLanguage = "ru";
+    public string UiLanguage = "ru"; public Dictionary<string,Dictionary<string,Slot12ModeEntry>> DesktopModes=new Dictionary<string,Dictionary<string,Slot12ModeEntry>>();
     public string Theme = "Midnight", Accent = "", City = "", Zone = "";
     public double X = 50, Y = 60, Scale = 1, Latitude, Longitude;
     public Dictionary<string,string> ThemeAccents=new Dictionary<string,string>(); public bool AutoUpdate=true, HideSwitcher=true, StayDesktop=true, MonthGrid=true, Monday=true, Weekends=true; public string ImageFile="",GifFile=""; public Dictionary<string,string> Titles=new Dictionary<string,string>(); public Dictionary<string,string[]> Blocks=new Dictionary<string,string[]>();
@@ -34,7 +34,7 @@ public class Profile {
     public bool PauseOnFullscreen=true;
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
     public string StudioSelectedWallpaper="";
-    public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();
+    public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();public Dictionary<string,string> LayoutPresetEnginePaths=new Dictionary<string,string>();
     [ScriptIgnore] public bool FreshInstall; // A missing file, not just a missing field.
     public Dictionary<string,Dictionary<string,StudioCoordinate>> LayoutPresets = new Dictionary<string,Dictionary<string,StudioCoordinate>>(); public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
     public DateTime Updated;
@@ -448,7 +448,7 @@ public partial class Desk : Window {
         advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
         advanced.Children.Add(BuildSlotUpdatePanel(w));
-        advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
+
         advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/Slot/releases/latest/download/Slot.exe")));
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
         var message=Label("",13,StudioMuted);

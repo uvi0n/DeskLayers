@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -29,7 +29,17 @@ public partial class Desk {
     const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
     const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024;
     static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromHours(4);
+    const string SilentUpdateRestartArg="--update-background";
+    static readonly TimeSpan AutoUpdateMinIdle=TimeSpan.FromMinutes(2), AutoInstallPoll=TimeSpan.FromSeconds(5);
     readonly DispatcherTimer updateTimer=new DispatcherTimer(DispatcherPriority.Background);
+    readonly DispatcherTimer autoInstallTimer=new DispatcherTimer(DispatcherPriority.ApplicationIdle){Interval=AutoInstallPoll};
+    DateTime autoInstallRetryAfter=DateTime.MinValue;
+    // Keep a failed helper from restarting the same copy repeatedly.
+    static readonly TimeSpan AutoInstallRetryDelay=TimeSpan.FromMinutes(30);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct SlotUpdateLastInput { public uint Size, Tick; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref SlotUpdateLastInput input);
     CancellationTokenSource updateAttempt;
     PendingSlotUpdate pendingSlotUpdate;
     int updateFailures;
@@ -99,13 +109,16 @@ public partial class Desk {
         if(IsDesignPreview)return;
         if(!startedUpdates){
             updateTimer.Tick+=delegate {updateTimer.Stop();CheckUpdate();};
+            autoInstallTimer.Tick+=delegate {TryAutoInstallSlotUpdate();};
             FullscreenActivityChanged+=HandleUpdateFullscreenChanged;
             previousInstallerIssue=ReadPreviousInstallerIssue();
+            if(previousInstallerIssue!=null)autoInstallRetryAfter=DateTime.UtcNow+AutoInstallRetryDelay;
             startedUpdates=true;
         }
         // Unrelated Settings saves must not reset the timer or start another HTTP request.
         if(updatesEnabled==p.AutoUpdate)return;
         updatesEnabled=p.AutoUpdate;
+        ReconcileAutoInstallTimer();
         updateFailures=0;
         ScheduleUpdate(FirstUpdateDelay);
         if(!updatesEnabled){
@@ -256,7 +269,7 @@ public partial class Desk {
             manualUpdateRequested=false;
             updateFailures=0;
             ChangeUpdatePanel(UpdatePanelState.Ready);
-            WriteUpdateStatus("ready-on-exit "+ver.ToString(3));
+            WriteUpdateStatus("ready "+ver.ToString(3));
         }catch(Exception e){
             if(UpdateAllowed(p.AutoUpdate,manualUpdateRequested)&&!quitting&&!fullscreenPaused&&!activeUpdatePaused){
                 if(p.AutoUpdate)next=UpdateRetryDelay(++updateFailures);
@@ -273,6 +286,7 @@ public partial class Desk {
             if(activeUpdatePaused&&manualUpdateRequested&&!fullscreenPaused&&!quitting)
                 Dispatcher.BeginInvoke(new Action(CheckUpdate),DispatcherPriority.Background);
             else ScheduleUpdate(activeUpdatePaused?FirstUpdateDelay:next);
+            ReconcileAutoInstallTimer();
         }
     }
     static bool ValidStagedUpdate(string path,Version version,string digest){
@@ -282,7 +296,84 @@ public partial class Desk {
             return assembly.Name=="Slot"&&assembly.Version==version;
         }catch(IOException){return false;}catch(InvalidDataException){return false;}catch(UnauthorizedAccessException){return false;}catch(BadImageFormatException){return false;}
     }
-    bool TryStartPendingUpdate(){
+    static TimeSpan UpdateIdleFor(uint now,uint last){
+        uint elapsed=unchecked(now-last);
+        return elapsed<=int.MaxValue?TimeSpan.FromMilliseconds(elapsed):TimeSpan.Zero;
+    }
+    static bool SlotAutoInstallAllowed(bool automatic,bool staged,bool previewOrShuttingDown,
+        bool libraryVisible,bool modal,bool widgetInteraction,bool desktopDraft,bool fullscreen,
+        TimeSpan idle){
+        return automatic&&staged&&!previewOrShuttingDown&&!libraryVisible&&!modal&&!widgetInteraction&&
+            !desktopDraft&&!fullscreen&&idle>=AutoUpdateMinIdle;
+    }
+    bool SlotAutoInstallNow(){
+        if(IsDesignPreview||quitting||!p.AutoUpdate||pendingSlotUpdate==null||updateAttempt!=null||
+            DateTime.UtcNow<autoInstallRetryAfter||IsVisible||IsActive||editor!=null||DesktopDraftCount()!=0||studioFocus||
+            fullscreenPaused||System.Windows.Input.Mouse.Captured!=null)return false;
+        try{
+            var input=new SlotUpdateLastInput{Size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(SlotUpdateLastInput))};
+            if(!GetLastInputInfo(ref input))return false;
+            TimeSpan idle=UpdateIdleFor(unchecked((uint)Environment.TickCount),input.Tick);
+            if(idle<AutoUpdateMinIdle)return false;
+            var foreground=GetForegroundWindow();uint owner=0;
+            if(foreground!=IntPtr.Zero&&GetWindowThreadProcessId(foreground,out owner)!=0&&owner==gameSlotPid)return false;
+            bool widgetInteraction=false;
+            foreach(var tile in tiles.Values){
+                if(tile.IsVisible&&(tile.IsActive||tile.IsKeyboardFocusWithin)){
+                    widgetInteraction=true;break;
+                }
+            }
+            bool modal=stage!=null&&stage.Children.Count>1;
+            var app=System.Windows.Application.Current;
+            if(app==null)return false;
+            foreach(System.Windows.Window window in app.Windows){
+                if(window.IsVisible&&!ReferenceEquals(window,this)&&!tiles.ContainsValue(window)){
+                    modal=true;break;
+                }
+            }
+            // Respect presentation/game state even when the regular background pause preference is off.
+            int shellState;
+            bool presentation=SHQueryUserNotificationState(out shellState)==0&&shellState>=1&&shellState<=4;
+            return SlotAutoInstallAllowed(p.AutoUpdate,pendingSlotUpdate!=null,IsDesignPreview||quitting,
+                IsVisible,modal,widgetInteraction,DesktopDraftCount()!=0,presentation||ForegroundBlocksSlot(),idle);
+        }catch(Exception){return false;}
+    }
+    void ReconcileAutoInstallTimer(){
+        if(!IsDesignPreview&&p.AutoUpdate&&!quitting&&pendingSlotUpdate!=null){
+            if(!autoInstallTimer.IsEnabled)autoInstallTimer.Start();
+        }else autoInstallTimer.Stop();
+    }
+    void TryAutoInstallSlotUpdate(){
+        if(!SlotAutoInstallNow())return;
+        if(!IsSlotUpdateFile(Path.GetFileName(OwnPath))){
+            autoInstallTimer.Stop();
+            autoInstallRetryAfter=DateTime.UtcNow+AutoInstallRetryDelay;
+            ChangeUpdatePanel(UpdatePanelState.InstallPathUnsupported);
+        }else if(!PersistBeforeAutoRestart()){
+            autoInstallRetryAfter=DateTime.UtcNow+AutoInstallRetryDelay;
+            WriteUpdateStatus("installer-save-incomplete");
+            ChangeUpdatePanel(UpdatePanelState.InstallFailed);
+        }else if(TryStartPendingUpdate(true)){
+            // TryStartPendingUpdate re-checks input and windows immediately before the helper starts.
+            // Notes and the profile were already flushed on this dispatcher turn.
+            Quit(true);
+        }else if(pendingSlotUpdate==null){
+            ChangeUpdatePanel(UpdatePanelState.VerificationFailed);
+            ReconcileAutoInstallTimer();
+            ScheduleUpdate(UpdateRetryDelay(1));
+        }else if(SlotAutoInstallNow()){
+            autoInstallRetryAfter=DateTime.UtcNow+AutoInstallRetryDelay;
+            ChangeUpdatePanel(UpdatePanelState.InstallFailed);
+        }
+    }
+    bool PersistBeforeAutoRestart(){
+        try{
+            foreach(var note in notes.Values)note.Flush();
+            foreach(var note in notes.Values)if(note.HasUnsavedChanges)return false;
+            return SaveProfile();
+        }catch(Exception){return false;}
+    }
+    bool TryStartPendingUpdate(bool resumeBackground=false){
         if(updateHelperStarted)return true;
         var pending=pendingSlotUpdate;
         if(pending==null||!UpdateAllowed(p.AutoUpdate,pending.Manual))return false;
@@ -297,7 +388,9 @@ public partial class Desk {
                 WriteUpdateStatus("staged-payload-unavailable");
                 return false;
             }
-            string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" exit "+pending.Digest;
+            if(resumeBackground&&!SlotAutoInstallNow())return false;
+            string mode=resumeBackground?"auto":"exit";
+            string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" "+mode+" "+pending.Digest;
             using(var helper=Process.Start(new ProcessStartInfo(pending.Path,arguments){UseShellExecute=false,CreateNoWindow=true})){
                 updateHelperStarted=helper!=null;
                 if(!updateHelperStarted)WriteUpdateStatus("installer-start-failed");
@@ -314,6 +407,7 @@ public partial class Desk {
     }
     void ApplyPendingUpdateOnExit(){
         updateTimer.Stop();
+        autoInstallTimer.Stop();
         if(updateAttempt!=null)updateAttempt.Cancel();
         TryStartPendingUpdate();
     }
@@ -349,8 +443,11 @@ public partial class Desk {
                 case UpdatePanelState.Paused: status.Text=L("Пауза на время полноэкранного режима. Продолжу после выхода.","Paused while an app is in full screen. Resumes when you leave full screen.");break;
                 case UpdatePanelState.Ready:
                     string version=ready?pendingSlotUpdate.Version.ToString(3):"";
-                    status.Text=L("Версия "+version+" скачана. Установится при выходе через значок в трее. Настройки сохранятся.",
-                        "Version "+version+" is ready. It installs when you quit from the tray. Your settings are kept.");
+                    status.Text=p.AutoUpdate?
+                        L("Версия "+version+" скачана. Slot обновится в фоне, когда вы не пользуетесь компьютером.",
+                            "Version "+version+" is ready. Slot updates in the background when the computer is idle."):
+                        L("Версия "+version+" скачана. Установится при выходе через значок в трее.",
+                            "Version "+version+" is ready. It installs when you quit from the tray.");
                     if(previousInstallerIssue!=null){
                         status.Text+=" "+L("Прошлая попытка установки не завершилась. Можно повторить.","The last installation did not complete. You can try again.");
                         status.Foreground=StudioError;
@@ -380,6 +477,28 @@ public partial class Desk {
         return panel;
     }
     static async Task CheckUpdateTransfer(){
+        var idle=AutoUpdateMinIdle;
+        CheckStudio(SlotAutoInstallAllowed(true,true,false,false,false,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(false,true,false,false,false,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,false,false,false,false,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,true,false,false,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,true,false,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,false,true,false,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,true,false,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,false,true,false,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,false,false,true,idle)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,false,false,false,idle-TimeSpan.FromMilliseconds(1)),
+            "A staged slot update restarts only after idle with auto updates enabled, library hidden, and no interaction or fullscreen");
+        CheckStudio(UpdateIdleFor(100,unchecked(uint.MaxValue-99u))==TimeSpan.FromMilliseconds(200)&&
+            UpdateIdleFor(100,101)==TimeSpan.Zero,"Last input age tolerates tick wrap and ignores anomalous future input");
+        bool hashed,autoResume;string sampleDigest=new String('a',64);
+        CheckStudio(UpdateHelperFlags(new[]{"--install","1","Slot.exe","auto",sampleDigest},out hashed,out autoResume)&&hashed&&autoResume&&
+            UpdateHelperFlags(new[]{"--install","1","Slot.exe","exit",sampleDigest},out hashed,out autoResume)&&hashed&&!autoResume&&
+            UpdateHelperFlags(new[]{"--install","1","Slot.exe","background"},out hashed,out autoResume)&&!hashed&&!autoResume&&
+            UpdateHelperFlags(new[]{"--install","1","Slot.exe","library"},out hashed,out autoResume)&&!hashed&&!autoResume&&
+            !UpdateHelperFlags(new[]{"--install","1","Slot.exe","auto"},out hashed,out autoResume)&&
+            !UpdateHelperFlags(new[]{"--install","1","Slot.exe","auto","bad"},out hashed,out autoResume),
+            "Automatic restart requires a SHA-256, preserves manual exit mode and accepts the legacy four arguments");
         CheckStudio(!UpdateAllowed(false,false)&&UpdateAllowed(false,true)&&UpdateAllowed(true,false),
             "Manual update is allowed on explicit request without enabling automatic updates");
         var bytes=new byte[UpdateChunkBytes*2+37];
@@ -443,16 +562,33 @@ public partial class Desk {
         string expected=Path.Combine(folder,"updates",Assembly.GetExecutingAssembly().GetName().Version.ToString(),"Slot.exe");
         if(String.Equals(OwnPath,expected,StringComparison.OrdinalIgnoreCase))WriteUpdateStatus(state);
     }
+    static bool UpdateHelperFlags(string[] args,out bool hashed,out bool autoResume){
+        autoResume=args.Length==5&&args[3]=="auto"&&UsableUpdateDigest(args[4]);
+        hashed=autoResume||(args.Length==5&&args[3]=="exit"&&UsableUpdateDigest(args[4]));
+        return hashed||(args.Length==4&&(args[3]=="background"||args[3]=="library"));
+    }
+    static void ResumeSlotUpdateInBackground(string target){
+        using(var app=Process.Start(new ProcessStartInfo(target,"--background "+SilentUpdateRestartArg){
+            UseShellExecute=false,CreateNoWindow=true})){
+            if(app==null)WriteInstallerStatus("installer-background-start-failed");
+        }
+    }
     static bool InstallUpdate(string[] args){
         if(args.Length==0 || args[0]!="--install")return false;
-        bool onExit=args.Length==5&&args[3]=="exit"&&UsableUpdateDigest(args[4]);
-        if(!onExit&&!(args.Length==4&&(args[3]=="background"||args[3]=="library")))return true;
+        bool hashed,autoResume;
+        if(!UpdateHelperFlags(args,out hashed,out autoResume))return true;
+        string target=null;
+        bool parentExited=false;
         try{
-            string target=Path.GetFullPath(args[2]);
+            target=Path.GetFullPath(args[2]);
             if(!IsSlotUpdateFile(Path.GetFileName(target)))return true;
+            var candidate=Assembly.GetExecutingAssembly().GetName();
             var old=AssemblyName.GetAssemblyName(target);
-            if(!CanReplaceSlotAssembly(old,Assembly.GetExecutingAssembly().GetName()))return true;
+            if(!CanReplaceSlotAssembly(old,candidate))return true;
             int pid;if(!int.TryParse(args[1],out pid)||pid<=0)return true;
+            if(autoResume&&!String.Equals(UpdateFileHash(OwnPath),args[4],StringComparison.OrdinalIgnoreCase)){
+                WriteInstallerStatus("installer-integrity-failed");return true;
+            }
             try{
                 using(var process=Process.GetProcessById(pid)){
                     try{
@@ -463,15 +599,21 @@ public partial class Desk {
                     if(!process.WaitForExit(30000)){WriteInstallerStatus("installer-exit-timeout");return true;}
                 }
             }catch(ArgumentException){}
+            parentExited=true;
             string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 File.Copy(OwnPath,temp);
-                if(onExit&&!String.Equals(UpdateFileHash(temp),args[4],StringComparison.OrdinalIgnoreCase)){
+                if(hashed&&!String.Equals(UpdateFileHash(temp),args[4],StringComparison.OrdinalIgnoreCase)){
                     WriteInstallerStatus("installer-integrity-failed");return true;
                 }
                 // Retry a briefly locked EXE, e.g. while Windows is releasing the last handle.
                 for(int retries=0;;retries++){
-                    try{File.Replace(temp,target,null);break;}
+                    try{
+                        // Another updater must not overwrite a newer copy that won the race.
+                        if(!CanReplaceSlotAssembly(AssemblyName.GetAssemblyName(target),candidate))return true;
+                        File.Replace(temp,target,null);
+                        break;
+                    }
                     catch(IOException e){
                         int code=e.HResult&0xFFFF;
                         if(retries>=5||!(code==32||code==33))throw;
@@ -480,8 +622,16 @@ public partial class Desk {
                 }
             }finally{if(File.Exists(temp))File.Delete(temp);}
             WriteInstallerStatus("installed "+InstalledVersion);
-            if(!onExit)Process.Start(target,args[3]=="background"?"--background":"");
-        }catch(Exception e){WriteInstallerStatus("installer-"+e.GetType().Name);}
+            if(autoResume)ResumeSlotUpdateInBackground(target);
+            else if(!hashed)Process.Start(target,args[3]=="background"?"--background":"");
+        }catch(Exception e){
+            WriteInstallerStatus("installer-"+e.GetType().Name);
+            // After a failed atomic replacement, reopen the unchanged copy quietly, never the temporary payload.
+            if(autoResume&&parentExited&&target!=null){
+                try{ResumeSlotUpdateInBackground(target);}
+                catch(Exception){WriteInstallerStatus("installer-background-recovery-failed");}
+            }
+        }
         return true;
     }
 }
