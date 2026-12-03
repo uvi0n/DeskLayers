@@ -1240,7 +1240,7 @@ public partial class Desk {
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
-        AddAlternateLyricsOptions(panel,edit);
+        AddAlternateLyricsOptions(panel,edit,saved);
         var state=Label("",12,StudioMuted);state.Name="LyricAutomaticStatus";state.TextWrapping=TextWrapping.Wrap;panel.Children.Add(state);
         var variants=new ComboBox{Name="LyricRecordingVariants",Margin=new Thickness(0,5,0,3),Visibility=Visibility.Collapsed};panel.Children.Add(variants);
         LyricsRecord[] shown=null;
