@@ -392,6 +392,47 @@ public partial class Desk {
         var rail=home.Children.OfType<Border>().FirstOrDefault();
         if(rail!=null)rail.Visibility=ShowIf(!expanded);
     }
+    StackPanel NewWallpaperPresetForm(TextBox nameBox,Action<bool> save){
+        var form=new StackPanel{Name="NewWallpaperPresetForm",Margin=new Thickness(0,7,0,3)};
+        var caption=L("Имя нового пресета","New preset name");
+        form.Children.Add(Label(caption,11,StudioMuted));
+        nameBox.Name="NewWallpaperPresetName";
+        nameBox.Margin=new Thickness(0,3,0,3);
+        nameBox.MaxLength=32;
+        System.Windows.Automation.AutomationProperties.SetName(nameBox,caption);
+        form.Children.Add(nameBox);
+        var attach=Option(form,L("С обоями","Include wallpaper"),false);
+        attach.Name="NewWallpaperPresetIncludesWallpaper";
+        attach.ToolTip=L("Пресет запомнит текущий фон схемы или обои рабочего стола.","Keep the current map backdrop or desktop wallpaper in this preset.");
+        Action submit=()=>{if(form.IsEnabled&&!String.IsNullOrWhiteSpace(nameBox.Text))save(attach.IsChecked==true);};
+        var button=StudioButton(L("Сохранить пресет","Save preset"),submit,true);
+        button.Name="SaveWallpaperPreset";
+        button.HorizontalAlignment=HorizontalAlignment.Stretch;
+        button.IsEnabled=!String.IsNullOrWhiteSpace(nameBox.Text);
+        nameBox.TextChanged+=(sender,args)=>button.IsEnabled=!String.IsNullOrWhiteSpace(nameBox.Text);
+        nameBox.KeyDown+=(sender,args)=>{
+            if(args.Key!=Key.Enter||Keyboard.Modifiers!=ModifierKeys.None)return;
+            args.Handled=true;submit();
+        };
+        form.Children.Add(button);
+        return form;
+    }
+    void CheckNewWallpaperPresetForm(){
+        var nameBox=new TextBox();
+        var submissions=new List<bool>();
+        var form=NewWallpaperPresetForm(nameBox,submissions.Add);
+        var button=form.Children.OfType<Button>().Single();
+        var attach=form.Children.OfType<CheckBox>().Single();
+        CheckStudio(!button.IsEnabled&&button.Name=="SaveWallpaperPreset"&&
+            !String.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(nameBox)),
+            "New preset exposes one labelled save action and requires a name");
+        nameBox.Text="Fixture";
+        bool enabled=button.IsEnabled;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        attach.IsChecked=true;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(enabled&&submissions.SequenceEqual(new[]{false,true}),"Preset save uses the explicit wallpaper checkbox");
+    }
     void ShowStudioPlacements(){
         if(editor!=null)editor.Close();
         var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle(SectionName("Мои виджеты"),31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
@@ -559,9 +600,8 @@ public partial class Desk {
         wallpaperOnly.Name="Slot12ApplyWallpaperOnly";wallpaperAndLayout.Name="Slot12ApplyPairedPreset";
         applyPresetActions.Children.Add(wallpaperOnly);applyPresetActions.Children.Add(wallpaperAndLayout);
         presetBox.Children.Add(applyPresetActions);
-        var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя нового пресета","New preset name")};
-        System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя нового пресета","New preset name"));
-        presetBox.Children.Add(nameBox);
+        var nameBox=new TextBox();
+        StackPanel presetSave=null;
         bool savingPreset=false;
         Action<bool,bool> persistPreset=async (attach,replace)=>{
             if(savingPreset)return;
@@ -569,14 +609,14 @@ public partial class Desk {
             if(name==null)return;
             var error=ValidateWallpaperLayoutName(name,replace?name:null,!replace);
             if(error!=null){presetMessage.Text=error;return;}
-            savingPreset=true;PresetArtworkCapture prepared=null;
+            savingPreset=true;presetSave.IsEnabled=false;PresetArtworkCapture prepared=null;
             try{
                 if(attach&&String.IsNullOrEmpty(CurrentLayoutBackdrop)&&!IsDesignPreview&&!IsDesignSelfTest){
                     if(fullscreenPaused){presetMessage.Text=L("Выйди из полноэкранного режима, чтобы сохранить обои.","Leave full screen to capture the wallpaper.");return;}
                     presetMessage.Text=L("Считываю текущие обои…","Reading the current wallpaper…");
                     prepared=await CaptureFreshPresetArtwork(folder,()=>ReadMapDesktopArtwork(true));
                     if(!String.IsNullOrEmpty(CurrentLayoutBackdrop)){
-                        presetMessage.Text=L("Фон схемы изменился. Нажми «С обоями» ещё раз.","The map backdrop changed. Click With wallpaper again.");return;
+                        presetMessage.Text=L("Фон схемы изменился. Повтори сохранение.","The map backdrop changed. Save again.");return;
                     }
                 }
                 error=RememberLayout(name,attach,replace?name:null,prepared);
@@ -587,12 +627,9 @@ public partial class Desk {
                 }
             }catch(IOException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
             catch(UnauthorizedAccessException){presetMessage.Text=L("Не удалось сохранить обои.","Couldn't save the wallpaper.");}
-            finally{if(prepared!=null)RemoveUnreferencedWallpaper(prepared.Key);savingPreset=false;}
+            finally{if(prepared!=null)RemoveUnreferencedWallpaper(prepared.Key);savingPreset=false;presetSave.IsEnabled=true;}
         };
-        var presetSave=new WrapPanel();
-        var without=StudioButton(L("Без обоев","Without wallpaper"),()=>persistPreset(false,false));without.Name="SaveLayoutWithoutWallpaper";
-        var with=StudioButton(L("С обоями","With wallpaper"),()=>persistPreset(true,false));with.Name="SaveLayoutWithWallpaper";
-        presetSave.Children.Add(without);presetSave.Children.Add(with);presetBox.Children.Add(presetSave);
+        presetSave=NewWallpaperPresetForm(nameBox,attach=>persistPreset(attach,false));presetBox.Children.Add(presetSave);
         var manage=new StackPanel();
         var manageName=new TextBox{MaxLength=32,Margin=new Thickness(0,4,0,4),ToolTip=L("Новое имя для переименования или копии","New name for rename or copy")};
         System.Windows.Automation.AutomationProperties.SetName(manageName,L("Новое имя для переименования или копии","New name for rename or copy"));

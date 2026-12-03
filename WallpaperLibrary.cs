@@ -253,7 +253,7 @@ public partial class Desk {
     }
     FrameworkElement Wallpaper12Navigation(int active){
         var bar=new WrapPanel{Margin=new Thickness(0,8,0,10)};
-        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine")};
+        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine"),L("Мои обои","My wallpapers")};
         for(int i=0;i<titles.Length;i++){
             int index=i;
             var button=StudioButton(titles[i],()=>OpenWallpaper12Tab(index),index==active);
@@ -269,7 +269,7 @@ public partial class Desk {
         var header=new StackPanel();
         header.Children.Add(StudioTitle(L("Библиотека обоев","Wallpaper library"),31));
         header.Children.Add(Wallpaper12Navigation(index));DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
-        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():BuildSlot12LiveWallpaper());
+        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():index==2?BuildSlot12LiveWallpaper():BuildSlotPersonalWallpapers());
         SetStudioSection("Обои",page);
     }
     void ShowWallpaperLibrary(){
@@ -306,6 +306,8 @@ public partial class Desk {
             if(input.ShowDialog(this)==true)await run(()=>DesktopWallpaperInstall.ApplyLocalImageAsync(input.FileName),false);
         });
         localPhoto.Name="WallpaperLocalPhoto";localActions.Children.Add(localPhoto);
+        var savedPhotos=StudioButton(L("Добавить в мои обои…","Add to my wallpapers…"),()=>OpenWallpaper12Tab(3));
+        savedPhotos.Name="WallpaperMyPhotos";localActions.Children.Add(savedPhotos);
         var engineProject=StudioButton(L("Открыть в Wallpaper Engine…","Open in Wallpaper Engine…"),async ()=>{
             if(IsDesignSelfTest)return;
             var input=new OpenFileDialog{Title=L("Установленный проект Wallpaper Engine","Installed Wallpaper Engine project"),
