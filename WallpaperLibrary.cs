@@ -253,10 +253,11 @@ public partial class Desk {
         var card=StudioCard(body,0);card.Tag=spec.Key;card.Name="WallpaperLibraryCard";card.ClipToBounds=true;card.Margin=new Thickness(0,0,10,10);return card;
     }
     FrameworkElement Wallpaper12Navigation(int active){
-        var bar=new WrapPanel{Margin=new Thickness(0,8,0,10)};
-        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine"),L("Мои обои","My wallpapers"),L("Расписание и история","Schedule and history")};
-        for(int i=0;i<titles.Length;i++){
-            int index=i;
+        var bar=new WrapPanel{Name="WallpaperWorkspaceNav",Margin=new Thickness(0,0,0,13)};
+        var tabs=new[]{1,5,3,0};
+        var titles=new[]{L("Поиск обоев","Wallpaper search"),L("Избранное","Favorites"),L("Мои обои","My wallpapers"),L("Коллекция Slot","Slot collection")};
+        for(int i=0;i<tabs.Length;i++){
+            int index=tabs[i];
             var button=StudioButton(titles[i],()=>OpenWallpaper12Tab(index),index==active);
             button.Name="Wallpaper12Tab"+index;button.IsEnabled=index!=active;
             bar.Children.Add(button);
@@ -264,16 +265,21 @@ public partial class Desk {
         return bar;
     }
     void OpenWallpaper12Tab(int index){
-        if(index==0){ShowWallpaperLibrary();return;}
         if(editor!=null)editor.Close();refreshPlacementPage=null;
-        var page=new DockPanel{Name="Wallpaper12Workspace",Margin=new Thickness(24,0,14,12)};
-        var header=new StackPanel();
-        header.Children.Add(StudioTitle(L("Библиотека обоев","Wallpaper library"),31));
-        header.Children.Add(Wallpaper12Navigation(index));DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
-        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():index==2?BuildSlot12LiveWallpaper():index==3?BuildSlotPersonalWallpapers():BuildSlotWallpaperRoutines());
+        if(index<0||index>5)index=1;
+        var page=new DockPanel{Name="Wallpaper12Workspace",Margin=new Thickness(24,5,14,12)};
+        var nav=Wallpaper12Navigation(index);DockPanel.SetDock(nav,Dock.Top);page.Children.Add(nav);
+        if(index==0){
+            var box=new StackPanel{Margin=new Thickness(10)};
+            box.Children.Add(StudioTitle(L("Коллекция Slot","Slot collection"),32));
+            var state=GuideText(L("Здесь появятся обои, отобранные для Slot.","Wallpapers selected for Slot will appear here."),14,StudioMuted);
+            state.Name="SlotEmptyWallpaperCollection";state.Margin=new Thickness(0,10,0,0);box.Children.Add(state);
+            page.Children.Add(box);
+        }else page.Children.Add(index==1||index==5?BuildSlot12WallpaperCatalog(index==5):index==2?BuildSlot12LiveWallpaper():index==3?BuildSlotPersonalWallpapers():BuildSlotWallpaperRoutines());
         SetStudioSection("Обои",page);
     }
-    void ShowWallpaperLibrary(){
+    void ShowWallpaperLibrary(){OpenWallpaper12Tab(1);}
+    void ShowLegacyWallpaperLibrary(){
         if(editor!=null)editor.Close();refreshPlacementPage=null;
         var page=new DockPanel{Name="WallpaperLibraryPage",Margin=new Thickness(24,0,14,12)};
         var header=new StackPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
@@ -406,7 +412,7 @@ public partial class Desk {
         SetStudioSection("Обои",page);populate();
     }
     void CheckWallpaperLibrary(){
-        ShowWallpaperLibrary();
+        ShowLegacyWallpaperLibrary();
         var cards=StudioTestChildren(studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperLibraryCards");
         CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=22&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
             "Offline gallery has at least twenty-two distinct wallpaper and preset entries");
