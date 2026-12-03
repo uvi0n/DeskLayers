@@ -201,6 +201,27 @@ public partial class Desk {
         actions.Children.Add(choose);text.Children.Add(actions);body.Children.Add(text);
         var card=StudioCard(body,0);card.Tag=spec.Key;card.Name="WallpaperLibraryCard";card.ClipToBounds=true;card.Margin=new Thickness(0,0,10,10);return card;
     }
+    FrameworkElement Wallpaper12Navigation(int active){
+        var bar=new WrapPanel{Margin=new Thickness(0,8,0,10)};
+        string[] titles={L("Коллекции Slot","Slot collections"),L("Поиск и избранное","Search and favorites"),L("Живые и Wallpaper Engine","Live and Wallpaper Engine")};
+        for(int i=0;i<titles.Length;i++){
+            int index=i;
+            var button=StudioButton(titles[i],()=>OpenWallpaper12Tab(index),index==active);
+            button.Name="Wallpaper12Tab"+index;button.IsEnabled=index!=active;
+            bar.Children.Add(button);
+        }
+        return bar;
+    }
+    void OpenWallpaper12Tab(int index){
+        if(index==0){ShowWallpaperLibrary();return;}
+        if(editor!=null)editor.Close();refreshPlacementPage=null;
+        var page=new DockPanel{Name="Wallpaper12Workspace",Margin=new Thickness(24,0,14,12)};
+        var header=new StackPanel();
+        header.Children.Add(StudioTitle(L("Библиотека обоев","Wallpaper library"),31));
+        header.Children.Add(Wallpaper12Navigation(index));DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
+        page.Children.Add(index==1?BuildSlot12WallpaperCatalog():BuildSlot12LiveWallpaper());
+        SetStudioSection("Обои",page);
+    }
     void ShowWallpaperLibrary(){
         if(editor!=null)editor.Close();refreshPlacementPage=null;
         var page=new DockPanel{Name="WallpaperLibraryPage",Margin=new Thickness(24,0,14,12)};
@@ -208,7 +229,7 @@ public partial class Desk {
         var title=StudioTitle(L("Библиотека обоев","Wallpaper library"),31);header.Children.Add(title);
         var hint=Label(L("Выбирай обои для рабочего стола Windows или открывай готовую раскладку и проверяй её перед применением.",
             "Set a wallpaper on your Windows desktop or preview a ready-made widget layout before applying it."),13,StudioMuted);
-        hint.TextWrapping=TextWrapping.Wrap;header.Children.Add(hint);
+        hint.TextWrapping=TextWrapping.Wrap;header.Children.Add(hint);header.Children.Add(Wallpaper12Navigation(0));
         var choices=new WrapPanel{Margin=new Thickness(0,8,0,0)};header.Children.Add(choices);
         var localActions=new WrapPanel{Margin=new Thickness(0,6,0,0)};header.Children.Add(localActions);
         var notification=GuideText("",12,StudioMuted);notification.Name="DesktopWallpaperInstallStatus";notification.Visibility=Visibility.Collapsed;

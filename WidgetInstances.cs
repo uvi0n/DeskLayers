@@ -16,7 +16,7 @@ public partial class Desk {
         if(String.IsNullOrEmpty(id))return id??"";
         var separator=id.IndexOf('~');Guid key;
         return separator>0&&Guid.TryParseExact(id.Substring(separator+1),"N",out key)&&
-            replicableWidgets.Contains(id.Substring(0,separator))?id.Substring(0,separator):id;
+            (replicableWidgets.Contains(id.Substring(0,separator))||Slot12ValidId(id.Substring(0,separator)))?id.Substring(0,separator):id;
     }
     static bool IsWidgetCopy(string id){return !String.Equals(id,WidgetKind(id),StringComparison.Ordinal);}
     IEnumerable<string> WidgetInstances(string kind){
@@ -24,7 +24,7 @@ public partial class Desk {
         return p.Layout.Keys.Where(id=>WidgetKind(id)==use&&p.Layout[id]!=null);
     }
     bool WidgetKindOnDesktop(string kind){return WidgetInstances(kind).Any(id=>tiles.ContainsKey(id)&&p.Layout[id].Visible);}
-    bool CanAddWidgetCopy(string id){return replicableWidgets.Contains(id)&&WidgetInstances(id).Count()<=MaxWidgetCopies;}
+    bool CanAddWidgetCopy(string id){return (replicableWidgets.Contains(id)||Slot12Descriptor(id)!=null)&&WidgetInstances(id).Count()<=MaxWidgetCopies;}
     static bool IsDynamicWidget(string id){
         if(IsWidgetCopy(id)||id=="media-legacy")return true;
         int split=id.IndexOf('-');Guid key;
@@ -79,7 +79,7 @@ public partial class Desk {
             if(p.Layout.TryGetValue(id,out pos)&&pos!=null)continue;
             var old=tiles[id];
             if(IsNote(id)&&notes.ContainsKey(id)){notes[id].Flush();notes.Remove(id);}
-            old.Close();tiles.Remove(id);replicaReadouts.Remove(id);replicaMusic.Remove(id);
+            old.Close();tiles.Remove(id);slot12Hosts.Remove(id);replicaReadouts.Remove(id);replicaMusic.Remove(id);
             if(covers.ContainsKey(id)){cards.Children.Remove(covers[id]);covers.Remove(id);}
             blockPanels.Remove(id);desktopCardActions.Remove(id);desktopCardBadges.Remove(id);
             ForgetDesktopWidgetDraft(id);layoutSelection.Remove(id);

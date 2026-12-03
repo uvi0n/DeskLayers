@@ -126,7 +126,7 @@ public partial class Desk {
                 w.Left=location.X;w.Top=location.Y;
                 if(pos.Width>0&&pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=Math.Max(w.MinWidth,pos.Width);w.Height=Math.Max(w.MinHeight,pos.Height);}
                 else {w.Width=size.Width;var kind=WidgetKind(entry.Key);if(IsMedia(entry.Key)||kind=="calendar"){w.Height=Double.NaN;w.SizeToContent=SizeToContent.Height;}else{w.Height=size.Height;w.SizeToContent=SizeToContent.Manual;}}
-                SwitchStyle(w);Sync(entry.Key);
+                SwitchStyle(w);Sync(entry.Key);RefreshSlot12Widget(entry.Key);
             }
             InvalidateLyrics();ConfigureUpdates();CheckFullscreenState(true);UpdateSuppressedWindows();SyncNetworkHealthTimer();ClearDesktopDraft();
             ApplyTheme();UpdateWeatherFields();UpdateExtras();Tick();SyncDesktop();Filter();

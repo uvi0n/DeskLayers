@@ -216,7 +216,7 @@ public partial class Desk {
         configure.Name="WidgetCardSettings";configure.MinHeight=31;configure.Padding=new Thickness(4,4,4,4);configure.Margin=new Thickness(3,0,0,0);
         System.Windows.Automation.AutomationProperties.SetName(configure,L("Настроить: ","Customize: ")+name);
         Grid.SetColumn(configure,1);foot.Children.Add(configure);
-        if(replicableWidgets.Contains(id)){
+        if(replicableWidgets.Contains(id)||!IsWidgetCopy(id)&&Slot12Descriptor(id)!=null){
             var more=StudioButton(L("＋ Добавить ещё один","＋ Add another"),()=>CopyWidget(id));
             more.Name="WidgetAddAnother";more.Padding=new Thickness(6,4,6,4);more.Margin=new Thickness(0,4,0,0);
             more.IsEnabled=CanAddWidgetCopy(id);
@@ -240,7 +240,7 @@ public partial class Desk {
     }
     FrameworkElement StudioGalleryArt(string id){
         string kind=WidgetKind(id);
-        if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
+        var slot12Art=Slot12Preview(id,new Placement());if(slot12Art!=null)return new Viewbox{Stretch=Stretch.Uniform,Child=slot12Art};if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
         if(WidgetKind(id)=="network")return new Viewbox{Stretch=Stretch.Uniform,Child=NetworkHealthWidgetPreview(new Placement())};if(IsUtilityWidget(id)){
             var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             string example=id=="pulse"?"CPU   GPU   RAM":id=="launcher"?"↗  "+L("Открыть","Open"):id=="tasks"?L("☑   Сделано 2 из 4","☑   2 of 4 done"):"▱   85%";
@@ -361,11 +361,11 @@ public partial class Desk {
             return new StudioCoordinate{X=d.X,Y=d.Y,Width=staged?size.Width:entry.Value.Width,Height=staged?size.Height:entry.Value.Height};
         });
         if(snapshot.Count==0)return L("Нет виджетов для сохранения.","There are no widgets to save.");
-        var wallpaper=withWallpaper?CaptureMapBackdrop():null;
+        var engineProject=withWallpaper&&String.IsNullOrEmpty(CurrentLayoutBackdrop)?currentDesktopEnginePath:null;var wallpaper=withWallpaper?CaptureMapBackdrop():null;
         if(withWallpaper&&wallpaper==null)return L("Фон не готов. Обновите обои или выберите фон из библиотеки.","The backdrop isn't ready. Refresh the wallpaper or pick one from the library.");
-        p.LayoutPresets[name]=snapshot;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;
+        p.LayoutPresets[name]=snapshot;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;if(!String.IsNullOrEmpty(engineProject))WallpaperPresetEnginePaths[name]=engineProject;
         if(!IsDesignSelfTest&&!SaveProfile()){
-            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);RemoveUnreferencedWallpaper(wallpaper);
+            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);WallpaperPresetEnginePaths.Remove(name);RemoveUnreferencedWallpaper(wallpaper);
             return L("Не удалось записать раскладку.","Could not save the layout.");
         }
         return null;
@@ -377,7 +377,7 @@ public partial class Desk {
         string key;if(WallpaperPresetKeys.TryGetValue(name,out key)&&(key==NeutralLayoutKey||FindWallpaperCard(key)!=null||ReadSavedBackdrop(folder,key)!=null))layoutWallpaperDraft=key;
         foreach(var item in saved){
             Placement pos;Window tile;
-            if(item.Value==null||!p.Layout.TryGetValue(item.Key,out pos)||!tiles.TryGetValue(item.Key,out tile)||pos.Locked||!pos.Visible)continue;
+            if(item.Value==null||!p.Layout.TryGetValue(item.Key,out pos)||!tiles.TryGetValue(item.Key,out tile)||pos.Locked)continue;if(!pos.Visible&&!StageWidgetOnMap(item.Key))continue;
             double x=item.Value.X,y=item.Value.Y;
             if(Double.IsNaN(x)||Double.IsInfinity(x)||Double.IsNaN(y)||Double.IsInfinity(y))continue;
             if(ValidDesktopDimension(item.Value.Width)&&ValidDesktopDimension(item.Value.Height))SetDesktopSizeDraft(item.Key,new Size(item.Value.Width,item.Value.Height));
@@ -532,6 +532,26 @@ public partial class Desk {
             if(presetSelector.SelectedItem==null){presetMessage.Text=L("Выберите раскладку.","Select a layout.");return;}
             if(PreviewLayout((string)presetSelector.SelectedItem,RealLayoutBounds())){draw();presetMessage.Text=L("Проверьте позиции и нажмите «Применить».","Review the positions, then click Apply layout.");}
         });presetBox.Children.Add(restore);
+        var applyPresetActions=new WrapPanel();
+        Action<bool> useWallpaper=async withLayout=>{
+            var name=presetSelector.SelectedItem as string;
+            if(!CanApplySlot12PresetWallpaper(name)){
+                presetMessage.Text=L("Выбери раскладку, сохранённую с обоями.","Select a layout saved with wallpaper.");return;
+            }
+            if(IsDesignPreview){presetMessage.Text=L("Проверка без смены обоев.","Test without changing wallpaper.");return;}
+            applyPresetActions.IsEnabled=false;
+            try{
+                var result=await ApplySlot12PresetWallpaper(name);
+                presetMessage.Text=WallpaperInstallMessage(result,Slot12PresetUsesEngine(name));
+                if(result.Success&&withLayout&&PreviewLayout(name,RealLayoutBounds())){CommitLayoutDraft();draw();}
+            }catch(Exception){presetMessage.Text=L("Не удалось применить сохранённые обои.","Couldn't apply the saved wallpaper.");}
+            finally{applyPresetActions.IsEnabled=true;}
+        };
+        var wallpaperOnly=StudioButton(L("Только обои","Wallpaper only"),()=>useWallpaper(false));
+        var wallpaperAndLayout=StudioButton(L("Обои и раскладку","Wallpaper and layout"),()=>useWallpaper(true));
+        wallpaperOnly.Name="Slot12ApplyWallpaperOnly";wallpaperAndLayout.Name="Slot12ApplyPairedPreset";
+        applyPresetActions.Children.Add(wallpaperOnly);applyPresetActions.Children.Add(wallpaperAndLayout);
+        presetBox.Children.Add(applyPresetActions);
         var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя новой раскладки","New layout name")};
         System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя новой раскладки","New layout name"));
         presetBox.Children.Add(nameBox);
@@ -547,10 +567,10 @@ public partial class Desk {
             string name=presetSelector.SelectedItem as string;if(name==null)return;
             Dictionary<string,StudioCoordinate> old;
             if(!p.LayoutPresets.TryGetValue(name,out old))return;
-            string wallpaper;WallpaperPresetKeys.TryGetValue(name,out wallpaper);
+            string wallpaper,engine;WallpaperPresetKeys.TryGetValue(name,out wallpaper);WallpaperPresetEnginePaths.TryGetValue(name,out engine);
             p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);
             if(!IsDesignSelfTest&&!SaveProfile()){
-                p.LayoutPresets[name]=old;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;
+                p.LayoutPresets[name]=old;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;if(engine!=null)WallpaperPresetEnginePaths[name]=engine;
                 presetMessage.Text=L("Не удалось удалить раскладку.","Could not delete the layout.");return;
             }
             RemoveUnreferencedWallpaper(wallpaper);presetSelector.SelectedIndex=-1;fillPresets();presetMessage.Text="";

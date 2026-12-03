@@ -21,7 +21,7 @@ public partial class Desk {
     static Brush Slate=ColorBrush("#182538");
     string DisplayName(string id){
         string title;if(p.Titles.TryGetValue(id,out title)&&!String.IsNullOrWhiteSpace(title))return title;
-        string kind=WidgetKind(id);var index=Array.IndexOf(ids,kind);
+        string kind=WidgetKind(id);var title12=Slot12Name(id);if(title12!=null)return title12+(IsWidgetCopy(id)?" · "+WidgetCopyNumber(id):"");var index=Array.IndexOf(ids,kind);
         if(index<0)return IsMedia(id)?L("Медиа","Media"):IsNote(id)?L("Заметка","Note"):L("Свой виджет","Custom widget");
         return DefaultWidgetName(index)+(IsWidgetCopy(id)?" · "+WidgetCopyNumber(id):"");
     }

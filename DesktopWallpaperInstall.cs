@@ -67,7 +67,7 @@ static class DesktopWallpaperInstall {
         });
     }
 
-    internal static Task<DesktopWallpaperInstallResult> ApplyWallpaperEngineProjectAsync(string explicitlySelectedPath){
+    internal static Task<DesktopWallpaperInstallResult> ApplyWallpaperEngineProjectAsync(string explicitlySelectedPath,int? monitor=null){
         var selected=DesktopWallpaperSource.LocalAbsolute(explicitlySelectedPath);
         if(selected==null)return Completed(DesktopWallpaperInstallStatus.InvalidProject);
         return InBackground(()=>{
@@ -78,7 +78,7 @@ static class DesktopWallpaperInstall {
                     if(!DesktopWallpaperSource.IsEngineExecutable(executable))return Result(DesktopWallpaperInstallStatus.WallpaperEngineNotRunning);
                     var project=TryReadProject(executable,selected);
                     if(project==null)return Result(DesktopWallpaperInstallStatus.InvalidProject,true);
-                    return ApplyVerifiedProject(running,executable,project);
+                    return ApplyVerifiedProject(running,executable,project,monitor);
                 }
             }catch(System.ComponentModel.Win32Exception){return Result(DesktopWallpaperInstallStatus.WallpaperEngineRejected);}
             catch(InvalidOperationException){return Result(DesktopWallpaperInstallStatus.WallpaperEngineRejected);}
@@ -87,7 +87,41 @@ static class DesktopWallpaperInstall {
         });
     }
 
-    internal static Task<DesktopWallpaperInstallResult> ApplyBuiltInAnimatedAsync(BitmapSource bitmap,string tintHex){
+
+    internal static Task<DesktopWallpaperInstallResult> ApplySelectedMp4Async(string selected,int? monitor){
+        var file=DesktopWallpaperSource.LocalAbsolute(selected);
+        if(file==null||!String.Equals(Path.GetExtension(file),".mp4",StringComparison.OrdinalIgnoreCase))
+            return Completed(DesktopWallpaperInstallStatus.InvalidProject);
+        return InBackground(()=>{
+            if(!DesktopWallpaperSource.SafeFile(file,Path.GetDirectoryName(file))||!IsLocalMp4(file))
+                return Result(DesktopWallpaperInstallStatus.InvalidProject);
+            using(var running=DesktopWallpaperSource.FindRunningEngine()){
+                if(running==null||running.HasExited)return Result(DesktopWallpaperInstallStatus.WallpaperEngineNotRunning);
+                var executable=DesktopWallpaperSource.LocalAbsolute(running.MainModule.FileName);
+                if(!DesktopWallpaperSource.IsEngineExecutable(executable))return Result(DesktopWallpaperInstallStatus.WallpaperEngineNotRunning);
+                string args="-control openWallpaper -file \""+file+"\""+DesktopWallpaperSource.MonitorArgument(monitor);
+                if(!InvokeOpen(executable,args))return Result(DesktopWallpaperInstallStatus.WallpaperEngineRejected,true);
+                for(int i=0;i<3;i++){
+                    Thread.Sleep(400);
+                    if(String.Equals(file,DesktopWallpaperSource.LocalAbsolute(DesktopWallpaperSource.QueryPath(executable,running,monitor)),StringComparison.OrdinalIgnoreCase)){
+                        DesktopWallpaperSource.InvalidatePreview();
+                        return Result(DesktopWallpaperInstallStatus.Applied,true);
+                    }
+                }
+                return Result(DesktopWallpaperInstallStatus.WallpaperEngineUnverified,true);
+            }
+        });
+    }
+    static bool IsLocalMp4(string path){
+        using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            if(input.Length<16||input.Length>8L*1024*1024*1024)return false;
+            var header=new byte[12];
+            if(input.Read(header,0,header.Length)!=header.Length)return false;
+            return header[4]=='f'&&header[5]=='t'&&header[6]=='y'&&header[7]=='p';
+        }
+    }
+
+    internal static Task<DesktopWallpaperInstallResult> ApplyBuiltInAnimatedAsync(BitmapSource bitmap,string tintHex,int? monitor=null){
         if(!IsUsableBitmap(bitmap))return Completed(DesktopWallpaperInstallStatus.InvalidImage);
         if(!bitmap.IsFrozen){
             bitmap=bitmap.CloneCurrentValue();
@@ -102,16 +136,16 @@ static class DesktopWallpaperInstall {
                 if(!DesktopWallpaperSource.IsEngineExecutable(executable))return Result(DesktopWallpaperInstallStatus.WallpaperEngineNotRunning);
                 var project=CreateAnimatedProject(artwork,Path.Combine(DefaultStore(),"Animated"),tintHex);
                 if(project==null)return Result(DesktopWallpaperInstallStatus.LocalStorageError,true);
-                return ApplyVerifiedProject(running,executable,project);
+                return ApplyVerifiedProject(running,executable,project,monitor);
             }
         });
     }
 
-    static DesktopWallpaperInstallResult ApplyVerifiedProject(Process running,string executable,EngineProject project){
+    static DesktopWallpaperInstallResult ApplyVerifiedProject(Process running,string executable,EngineProject project,int? monitor=null){
         if(running.HasExited)return Result(DesktopWallpaperInstallStatus.WallpaperEngineNotRunning);
         try{
-            var verified=ApplyEngineProject(project,()=>InvokeOpen(executable,project),()=>{
-                try{return DesktopWallpaperSource.QueryPath(executable,running);}
+            var verified=ApplyEngineProject(project,()=>InvokeOpen(executable,BuildOpenArguments(project,monitor)),()=>{
+                try{return DesktopWallpaperSource.QueryPath(executable,running,monitor);}
                 catch(InvalidOperationException){return null;}catch(System.ComponentModel.Win32Exception){return null;}
                 catch(IOException){return null;}catch(AggregateException){return null;}catch(ArgumentException){return null;}
             },()=>Thread.Sleep(400));
@@ -267,8 +301,8 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
     }
 
     internal sealed class EngineProject {
-        public readonly string Manifest,Payload;
-        public EngineProject(string manifest,string payload){Manifest=manifest;Payload=payload;}
+        public readonly string Manifest,Payload,Title,Type;
+        public EngineProject(string manifest,string payload,string title=null,string type=null){Manifest=manifest;Payload=payload;Title=title;Type=type;}
     }
     // Only installed projects with safe in-project Scene/Video assets. Explicitly excludes native app and web projects.
     internal static EngineProject TryReadProject(string executable,string selected){
@@ -297,17 +331,17 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
             var suffix=Path.GetExtension(payload).ToLowerInvariant();
             if(type=="scene"&&suffix!=".pkg"&&suffix!=".json"||type=="video"&&!new[]{".mp4",".webm",".avi",".m4v",".mov",".wmv",".mkv"}.Contains(suffix))return null;
             if(!String.Equals(file,manifest,StringComparison.OrdinalIgnoreCase)&&!String.Equals(file,payload,StringComparison.OrdinalIgnoreCase))return null;
-            return new EngineProject(manifest,payload);
+            object title;fields.TryGetValue("title",out title);return new EngineProject(manifest,payload,title as string,type);
         }catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
         catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
     }
-    internal static string BuildOpenArguments(EngineProject project){
+    internal static string BuildOpenArguments(EngineProject project,int? monitor=null){
         var manifest=project==null?null:DesktopWallpaperSource.LocalAbsolute(project.Manifest);
         if(manifest==null||!String.Equals(Path.GetFileName(manifest),"project.json",StringComparison.OrdinalIgnoreCase))return null;
-        return "-control openWallpaper -file \""+manifest+"\"";
+        return "-control openWallpaper -file \""+manifest+"\""+DesktopWallpaperSource.MonitorArgument(monitor);
     }
-    static bool InvokeOpen(string executable,EngineProject project){
-        string args=BuildOpenArguments(project);
+    static bool InvokeOpen(string executable,string args){
+
         if(args==null)return false;
         using(var command=Process.Start(new ProcessStartInfo(executable,args){
             WorkingDirectory=Path.GetDirectoryName(executable),UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden
