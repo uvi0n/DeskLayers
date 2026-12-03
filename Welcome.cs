@@ -40,6 +40,9 @@ public partial class Desk {
         wrap.Children.Add(GuideStep("01",L("Добавь из библиотеки","Add widgets from the Library"),L("Нажми «Добавить» на карточке. «Убрать» скроет виджет, не стирая его настройки и данные.","Click Add on a card. Remove hides the widget without deleting its settings or data.")));
         wrap.Children.Add(GuideStep("02",L("Разложи по местам","Arrange your widgets"),L("Перетащи виджет на рабочем столе или в «Моих виджетах». Размер меняется за края.","Drag a widget on the desktop or in My Widgets. Drag its edges to resize it.")));
         wrap.Children.Add(GuideStep("03",L("Настрой под себя","Make it your own"),L("Открой «Настроить» на карточке: там фон, шрифт и элементы. «Фокус» временно скрывает все виджеты.","Use Customize on a card to change the background, font, and visible elements. Focus temporarily hides all widgets.")));
+        wrap.Children.Add(GuideStep("04",L("Текст песен","Song lyrics"),L(
+            "Чтобы найти текст, автопоиск передаёт LRCLIB название трека, исполнителя, альбом и длительность. Его можно выключить в настройках виджета «Музыка».",
+            "Auto lookup sends the track title, artist, album and duration to LRCLIB. You can turn it off in the Music widget settings.")));
         panel.Children.Add(new ScrollViewer{Content=wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var shade=new Grid{Name="WelcomeOverlay",Background=ColorBrush("#8910151C")};
         var surface=StudioCard(panel,0);surface.HorizontalAlignment=HorizontalAlignment.Center;surface.VerticalAlignment=VerticalAlignment.Center;shade.Children.Add(surface);

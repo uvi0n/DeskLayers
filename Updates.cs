@@ -4,43 +4,144 @@ using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("0.10.33.0")]
-[assembly: AssemblyFileVersion("0.10.33.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
     class ReleaseInfo { public string version {get;set;} public string sha256 {get;set;} }
-    readonly DispatcherTimer updateTimer=new DispatcherTimer {Interval=TimeSpan.FromHours(12)};
-    bool checking,startedUpdates;
+    const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
+    const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024;
+    static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(60), RegularUpdateInterval=TimeSpan.FromHours(12);
+    readonly DispatcherTimer updateTimer=new DispatcherTimer(DispatcherPriority.Background);
+    CancellationTokenSource updateAttempt;
+    bool startedUpdates,updatesEnabled;
     static string InstalledVersion {get{return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}}
     static string OwnPath {get{return Assembly.GetExecutingAssembly().Location;}}
     static string Hash(byte[] data){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");}
     void ConfigureUpdates(){
         if(IsDesignPreview)return;
-        if(!startedUpdates){updateTimer.Tick+=delegate {CheckUpdate();};startedUpdates=true;}
+        if(!startedUpdates){
+            updateTimer.Tick+=delegate {
+                if(updateTimer.Interval!=RegularUpdateInterval)updateTimer.Interval=RegularUpdateInterval;
+                CheckUpdate();
+            };
+            startedUpdates=true;
+        }
+        // Unrelated Settings saves must not reset the timer or start another HTTP request.
+        if(updatesEnabled==p.AutoUpdate)return;
+        updatesEnabled=p.AutoUpdate;
         updateTimer.Stop();
-        if(p.AutoUpdate){updateTimer.Start();CheckUpdate();}
+        if(updatesEnabled){updateTimer.Interval=FirstUpdateDelay;updateTimer.Start();}
+        else if(updateAttempt!=null)updateAttempt.Cancel();
+    }
+    static bool UsableUpdateDigest(string expected){
+        if(expected==null||expected.Length!=64)return false;
+        foreach(char digit in expected)if(!Uri.IsHexDigit(digit))return false;
+        return true;
+    }
+    static async Task<string> CopyUpdateAsync(Stream source,Stream target,int byteLimit,int rate,
+        CancellationToken stop,Func<int,CancellationToken,Task> pause){
+        var buffer=new byte[UpdateChunkBytes];int total=0;
+        using(var sha=SHA256.Create()){
+            while(true){
+                stop.ThrowIfCancellationRequested();
+                int count=await source.ReadAsync(buffer,0,Math.Min(buffer.Length,byteLimit-total+1),stop).ConfigureAwait(false);
+                if(count==0)break;
+                if(count>byteLimit-total)throw new InvalidDataException("Update exceeds its size limit.");
+                total+=count;
+                sha.TransformBlock(buffer,0,count,buffer,0);
+                await target.WriteAsync(buffer,0,count,stop).ConfigureAwait(false);
+                // Back-pressure before the next socket read. Fixed per-chunk pacing
+                // deliberately does not accumulate burst credit after a slow read.
+                if(rate>0)await pause((int)Math.Ceiling(count*1000.0/rate),stop).ConfigureAwait(false);
+            }
+            if(total==0)throw new InvalidDataException("Empty update response.");
+            sha.TransformFinalBlock(buffer,0,0);
+            return BitConverter.ToString(sha.Hash).Replace("-","");
+        }
+    }
+    static async Task<string> ReadUpdateResponseAsync(string url,Stream target,int byteLimit,int rate,CancellationToken stop){
+        using(var request=new HttpRequestMessage(HttpMethod.Get,url))
+        using(var reply=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,stop).ConfigureAwait(false)){
+            reply.EnsureSuccessStatusCode();
+            var size=reply.Content.Headers.ContentLength;
+            if(size.HasValue&&(size.Value<=0||size.Value>byteLimit))throw new InvalidDataException("Invalid update content length.");
+            // Disposing the response also interrupts framework HTTP streams whose ReadAsync
+            // may otherwise wait for data even after their cancellation token is signalled.
+            using(stop.Register(reply.Dispose))
+            using(var stream=await reply.Content.ReadAsStreamAsync().ConfigureAwait(false)){
+                return await CopyUpdateAsync(stream,target,byteLimit,rate,stop,Task.Delay).ConfigureAwait(false);
+            }
+        }
     }
     async void CheckUpdate(){
-        if(checking || !p.AutoUpdate)return;checking=true;
+        if(updateAttempt!=null||!p.AutoUpdate||quitting)return;
+        var attempt=new CancellationTokenSource(TimeSpan.FromMinutes(15));updateAttempt=attempt;
+        string temporary=null;
         try{
-            var release=json.Deserialize<ReleaseInfo>(await http.GetStringAsync(repository+"main/update.json"));
+            ReleaseInfo release;
+            using(var manifest=new MemoryStream()){
+                await ReadUpdateResponseAsync(repository+"main/update.json",manifest,UpdateManifestLimit,0,attempt.Token);
+                release=json.Deserialize<ReleaseInfo>(Encoding.UTF8.GetString(manifest.ToArray()).TrimStart('\uFEFF'));
+            }
             Version ver;
-            if(!Version.TryParse(release.version,out ver) || ver<=Assembly.GetExecutingAssembly().GetName().Version || !p.AutoUpdate)return;
-            var bytes=await http.GetByteArrayAsync(repository+"v"+ver.ToString(3)+"/Slot.exe");
-            if(!p.AutoUpdate || !String.Equals(Hash(bytes),release.sha256,StringComparison.OrdinalIgnoreCase))return;
+            if(release==null||!UsableUpdateDigest(release.sha256)||!Version.TryParse(release.version,out ver)||
+                ver.Build<0||ver<=Assembly.GetExecutingAssembly().GetName().Version||!p.AutoUpdate||quitting)return;
+            attempt.Token.ThrowIfCancellationRequested();
             string cache=Path.Combine(folder,"updates",ver.ToString());Directory.CreateDirectory(cache);
-            string staged=Path.Combine(cache,"Slot.exe");File.WriteAllBytes(staged,bytes);
-            if(AssemblyName.GetAssemblyName(staged).Version!=ver || !p.AutoUpdate || quitting)return;
+            string staged=Path.Combine(cache,"Slot.exe");
+            temporary=Path.Combine(cache,Guid.NewGuid().ToString("N")+".download");
+            string digest;
+            using(var payload=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None,UpdateChunkBytes,true)){
+                digest=await ReadUpdateResponseAsync(repository+"v"+ver.ToString(3)+"/Slot.exe",payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token);
+            }
+            if(!String.Equals(digest,release.sha256,StringComparison.OrdinalIgnoreCase)||!p.AutoUpdate||quitting)return;
+            attempt.Token.ThrowIfCancellationRequested();
+            var assembly=AssemblyName.GetAssemblyName(temporary);
+            if(assembly.Name!="Slot"||assembly.Version!=ver)return;
+            if(File.Exists(staged))File.Replace(temporary,staged,null);else File.Move(temporary,staged);
+            temporary=null;
             string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" "+(IsVisible?"library":"background");
-            Process.Start(new ProcessStartInfo(staged,arguments){UseShellExecute=false});Quit();
-        }catch(Exception e){Trace.TraceWarning("Update: "+e.Message);}finally{checking=false;}
+            if(Process.Start(new ProcessStartInfo(staged,arguments){UseShellExecute=false})!=null)Quit();
+        }catch(Exception e){if(!attempt.IsCancellationRequested)Trace.TraceWarning("Update: "+e.Message);}
+        finally{
+            if(temporary!=null)try{File.Delete(temporary);}catch(IOException){}catch(UnauthorizedAccessException){}
+            updateAttempt=null;attempt.Dispose();
+        }
+    }
+    static async Task CheckUpdateTransfer(){
+        var bytes=new byte[UpdateChunkBytes*2+37];
+        for(int i=0;i<bytes.Length;i++)bytes[i]=(byte)(i%251);
+        using(var output=new MemoryStream()){
+            var waits=new System.Collections.Generic.List<int>();
+            var digest=await CopyUpdateAsync(new MemoryStream(bytes),output,bytes.Length,UpdateChunkBytes*2,CancellationToken.None,
+                (milliseconds,stop)=>{waits.Add(milliseconds);return Task.FromResult(0);}).ConfigureAwait(false);
+            CheckStudio(waits.Count==3&&waits[0]==500&&waits[1]==500&&waits[2]==5&&
+                Hash(output.ToArray())==digest&&digest==Hash(bytes)&&UsableUpdateDigest(digest)&&!UsableUpdateDigest(new String('z',64)),"Paced transfer and full SHA-256 integrity");
+        }
+        bool capped=false;
+        using(var output=new MemoryStream()){
+            try{await CopyUpdateAsync(new MemoryStream(bytes),output,UpdateChunkBytes,0,CancellationToken.None,Task.Delay).ConfigureAwait(false);}
+            catch(InvalidDataException){capped=true;}
+            CheckStudio(capped&&output.Length<=UpdateChunkBytes,"Oversized payload is stopped before writing past the bound");
+        }
+        using(var stop=new CancellationTokenSource())
+        using(var output=new MemoryStream()){
+            bool canceled=false;
+            try{await CopyUpdateAsync(new MemoryStream(bytes),output,bytes.Length,UpdateChunkBytes*2,stop.Token,(ms,token)=>{
+                stop.Cancel();return Task.Delay(ms,token);
+            }).ConfigureAwait(false);}catch(OperationCanceledException){canceled=true;}
+            CheckStudio(canceled&&output.Length==UpdateChunkBytes,"Cancel after the first chunk stops background transfer");
+        }
     }
     static bool IsSlotUpdateFile(string filename){
         return String.Equals(filename,"Slot.exe",StringComparison.OrdinalIgnoreCase)||

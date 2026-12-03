@@ -12,7 +12,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
-public class StudioCoordinate {public double X,Y;}
+public class StudioCoordinate {public double X,Y,Width,Height;}
 public partial class Desk {
     static bool IsDesignPreview, IsDesignSelfTest;
     StackPanel studioNav;
@@ -35,6 +35,7 @@ public partial class Desk {
     }
     void SetStudioSection(string name,UIElement view,bool animate=true){
         studioSection=name;studioContent.Content=view;
+        SetDesktopMapRail(name=="Мои виджеты"&&layoutExpanded);
         if(studioNav!=null)foreach(var b in studioNav.Children.OfType<Button>()){
             bool selected=Equals(b.Tag,name);
             b.Background=selected?StudioSelected:Brushes.Transparent;b.Foreground=StudioText;
@@ -45,10 +46,10 @@ public partial class Desk {
         studioNav=new StackPanel{Margin=new Thickness(10,8,10,8)};
         var brand=new DockPanel{Margin=new Thickness(8,10,0,24)};var logo=new Image{Source=Sample("Mark"),Width=32,Height=32,Margin=new Thickness(0,0,8,0)};
         brand.Children.Add(logo);brand.Children.Add(StudioTitle(BrandName,20));studioNav.Children.Add(brand);
-        string[] labels={"Библиотека","Мои виджеты","Конструктор","Настройки"},glyphs={ "\uE80A","\uE7F4","\uE81E","\uE713" };
+        string[] labels={"Библиотека","Мои виджеты","Конструктор","Обои","Настройки"},glyphs={ "\uE80A","\uE7F4","\uE81E","\uEB9F","\uE713" };
         for(int i=0;i<labels.Length;i++){
             int index=i;string label=labels[i];
-            var b=Flat("",SectionName(label),()=>{if(index==0)ShowStudioLibrary();else if(index==1)ShowStudioPlacements();else if(index==2)Builder(null);else Settings();});
+            var b=Flat("",SectionName(label),()=>{if(index==0)ShowStudioLibrary();else if(index==1)ShowStudioPlacements();else if(index==2)Builder(null);else if(index==3)ShowWallpaperLibrary();else Settings();});
             var row=new StackPanel{Orientation=Orientation.Horizontal};row.Children.Add(new TextBlock{Text=glyphs[i],FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,Width=27,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioMuted});row.Children.Add(new TextBlock{Text=SectionName(label),VerticalAlignment=VerticalAlignment.Center});
             b.Content=row;b.Tag=label;b.FontSize=14;b.Height=43;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(0,0,0,5);studioNav.Children.Add(b);
         }
@@ -262,6 +263,10 @@ public partial class Desk {
         return 1;
     }
     Size LayoutTileSize(string id){
+        Size staged;if(layoutSizeDraft.TryGetValue(id,out staged))return staged;
+        return LayoutLiveTileSize(id);
+    }
+    Size LayoutLiveTileSize(string id){
         var pos=p.Layout[id];var tile=tiles[id];var start=StudioStartingSize(id);
         return new Size(Math.Max(tile.MinWidth,LayoutDimension(tile.ActualWidth,tile.Width,pos.Width,start.Width)),
                         Math.Max(tile.MinHeight,LayoutDimension(tile.ActualHeight,tile.Height,pos.Height,start.Height)));
@@ -280,7 +285,7 @@ public partial class Desk {
         return new Size(area.Width*scale,area.Height*scale);
     }
     static readonly Lazy<ControlTemplate> DesktopMapButton=new Lazy<ControlTemplate>(()=>(ControlTemplate)System.Windows.Markup.XamlReader.Parse(
-        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Grid Background='Transparent' ClipToBounds='True'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Stretch'/><Border Name='edge' IsHitTestVisible='False' BorderThickness='1.5' BorderBrush='{TemplateBinding BorderBrush}' Opacity='0'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='Opacity' Value='0.8'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger></ControlTemplate.Triggers></ControlTemplate>"));
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Grid Background='Transparent' ClipToBounds='True'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Stretch'/><Border Name='edge' IsHitTestVisible='False' BorderThickness='1.5' BorderBrush='{TemplateBinding BorderBrush}' Opacity='0'/></Grid><ControlTemplate.Triggers><Trigger Property='Selector.IsSelected' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='Opacity' Value='0.8'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='edge' Property='Opacity' Value='1'/></Trigger></ControlTemplate.Triggers></ControlTemplate>"));
     void PaintDesktopMapWidget(Button button,string id,Canvas map,Rect area){
         var size=LayoutTileSize(id);var tile=tiles[id];var source=(Border)tile.Content;
         if(!tile.IsVisible&&(source.RenderSize.Width<=0||source.RenderSize.Height<=0)){
@@ -294,45 +299,69 @@ public partial class Desk {
         double scale=map.Width/area.Width;var at=LayoutTilePoint(id);
         button.Width=size.Width*scale;button.Height=size.Height*scale;
         Canvas.SetLeft(button,(at.X-area.Left)*scale);Canvas.SetTop(button,(at.Y-area.Top)*scale);
-        button.BorderBrush=layoutDraft.ContainsKey(id)?StudioMint:StudioEdge;
+        bool selected=layoutSelection.Contains(id);
+        button.BorderBrush=selected?StudioMint:DesktopAnyPending(id)?ColorBrush("#FFD290"):StudioEdge;
+        button.SetValue(Selector.IsSelectedProperty,selected||DesktopAnyPending(id));
+        System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?L("Выбран","Selected"):"");
     }
     bool SetLayoutDraft(string id,Point position){
-        var pos=p.Layout[id];if(!pos.Visible||pos.Locked)return false;
+        if(!DesktopWidgetCanArrange(id))return false;
+        var pos=p.Layout[id];
         var tile=tiles[id];double x=Double.IsNaN(tile.Left)?pos.X:tile.Left,y=Double.IsNaN(tile.Top)?pos.Y:tile.Top;
         if(Math.Abs(x-position.X)<.5&&Math.Abs(y-position.Y)<.5)return layoutDraft.Remove(id);
         layoutDraft[id]=position;return true;
     }
     void CommitLayoutDraft(){
         try{
-            foreach(var pair in layoutDraft){
-                Placement pos;Window tile;
-                if(!p.Layout.TryGetValue(pair.Key,out pos)||!tiles.TryGetValue(pair.Key,out tile)||pos.Locked||!pos.Visible)continue;
-                pos.X=pair.Value.X;pos.Y=pair.Value.Y;tile.Left=pos.X;tile.Top=pos.Y;
+            var additions=layoutAddedDraft.ToArray();
+            var pending=layoutDraft.Keys.Union(layoutSizeDraft.Keys).Union(additions).ToArray();
+            foreach(string id in pending){
+                if(!DesktopWidgetCanArrange(id))continue;
+                var pos=p.Layout[id];var tile=tiles[id];
+                Point point;if(layoutDraft.TryGetValue(id,out point)){pos.X=point.X;pos.Y=point.Y;tile.Left=pos.X;tile.Top=pos.Y;}
+                Size size;if(layoutSizeDraft.TryGetValue(id,out size)){
+                    tile.SizeToContent=SizeToContent.Manual;pos.Width=tile.Width=Math.Max(tile.MinWidth,size.Width);
+                    pos.Height=tile.Height=Math.Max(tile.MinHeight,size.Height);
+                }
             }
-            if(layoutDraft.Count>0)Save();
-        }finally{layoutDraft.Clear();}
+            bool changedBackdrop=layoutWallpaperDraft!=null;
+            var oldBackdrop=p.StudioSelectedWallpaper;
+            if(changedBackdrop)SetMapBackdrop(layoutWallpaperDraft);
+            RevealReadyLayoutWidgets(additions);
+            if((pending.Length>0||changedBackdrop)&&SaveProfile()&&changedBackdrop)RemoveUnreferencedWallpaper(oldBackdrop);
+        }finally{ClearDesktopDraft();}
     }
-    string RememberLayout(string name){
+    string RememberLayout(string name,bool withWallpaper=false){
         name=(name??"").Trim();
         if(name.Length<1||name.Length>32)return L("Введите имя от 1 до 32 символов.","Enter a name between 1 and 32 characters.");
         if(p.LayoutPresets.Keys.Any(k=>String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))return L("Такое имя уже есть.","That name is already in use.");
         if(p.LayoutPresets.Count>=16)return L("Можно сохранить до 16 раскладок.","You can save up to 16 layouts.");
-        var snapshot=p.Layout.Where(entry=>entry.Value.Visible&&tiles.ContainsKey(entry.Key)).ToDictionary(entry=>entry.Key,entry=>{
+        var snapshot=p.Layout.Where(entry=>DesktopMapVisible(entry.Key)&&tiles.ContainsKey(entry.Key)).ToDictionary(entry=>entry.Key,entry=>{
             Point d=LayoutTilePoint(entry.Key);
-            return new StudioCoordinate{X=d.X,Y=d.Y};
+            Size size;bool staged=layoutSizeDraft.TryGetValue(entry.Key,out size);
+            return new StudioCoordinate{X=d.X,Y=d.Y,Width=staged?size.Width:entry.Value.Width,Height=staged?size.Height:entry.Value.Height};
         });
         if(snapshot.Count==0)return L("Нет виджетов для сохранения.","There are no widgets to save.");
-        p.LayoutPresets[name]=snapshot;Save();return null;
+        var wallpaper=withWallpaper?CaptureMapBackdrop():null;
+        if(withWallpaper&&wallpaper==null)return L("Фон не готов. Обновите обои или выберите фон из библиотеки.","The backdrop isn't ready. Refresh the wallpaper or pick one from the library.");
+        p.LayoutPresets[name]=snapshot;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;
+        if(!IsDesignSelfTest&&!SaveProfile()){
+            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);RemoveUnreferencedWallpaper(wallpaper);
+            return L("Не удалось записать раскладку.","Could not save the layout.");
+        }
+        return null;
     }
     bool PreviewLayout(string name,Rect area){
         Dictionary<string,StudioCoordinate> saved;
         if(!p.LayoutPresets.TryGetValue(name,out saved)||saved==null)return false;
-        layoutDraft.Clear();
+        ClearDesktopDraft();
+        string key;if(WallpaperPresetKeys.TryGetValue(name,out key)&&(key==NeutralLayoutKey||FindWallpaperCard(key)!=null||ReadSavedBackdrop(folder,key)!=null))layoutWallpaperDraft=key;
         foreach(var item in saved){
             Placement pos;Window tile;
             if(item.Value==null||!p.Layout.TryGetValue(item.Key,out pos)||!tiles.TryGetValue(item.Key,out tile)||pos.Locked||!pos.Visible)continue;
             double x=item.Value.X,y=item.Value.Y;
             if(Double.IsNaN(x)||Double.IsInfinity(x)||Double.IsNaN(y)||Double.IsInfinity(y))continue;
+            if(ValidDesktopDimension(item.Value.Width)&&ValidDesktopDimension(item.Value.Height))SetDesktopSizeDraft(item.Key,new Size(item.Value.Width,item.Value.Height));
             SetLayoutDraft(item.Key,LimitTilePosition(area,LayoutTileSize(item.Key),new Point(x,y)));
         }
         return true;
@@ -342,48 +371,164 @@ public partial class Desk {
         if(actual)try{var path=LocalWallpaperFile();if(path!=null)return new ImageBrush(Still(path,1200)){Stretch=Stretch.UniformToFill};}catch(Exception){}
         return StudioNeutral;
     }
+    void SetDesktopMapRail(bool expanded){
+        var rail=home.Children.OfType<Border>().FirstOrDefault();
+        if(rail!=null)rail.Visibility=ShowIf(!expanded);
+    }
     void ShowStudioPlacements(){
         if(editor!=null)editor.Close();
         var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle(SectionName("Мои виджеты"),31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
         var desc=Label(L("Перетащите виджеты на схеме. Изменения попадут на рабочий стол после применения.","Drag widgets on the map. Apply the layout to move them on your desktop."),14,StudioMuted);desc.Margin=new Thickness(0,3,0,12);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
-        var sideBody=new DockPanel();var side=StudioCard(sideBody,13);side.Width=234;side.Margin=new Thickness(12,0,0,0);DockPanel.SetDock(side,Dock.Right);page.Children.Add(side);
-        var controls=new StackPanel();DockPanel.SetDock(controls,Dock.Bottom);sideBody.Children.Add(controls);
-        var right=new StackPanel();sideBody.Children.Add(new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        var feedback=Label("",13,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;controls.Children.Add(feedback);
-        var snap=Option(controls,L("Привязка к сетке","Snap to grid"),true);
-        Action draw=null;
-        var apply=StudioButton(L("Применить раскладку","Apply layout"),()=>{CommitLayoutDraft();draw();},true);
-        var cancel=StudioButton(L("Сбросить изменения","Discard changes"),()=>{layoutDraft.Clear();draw();});controls.Children.Add(apply);controls.Children.Add(cancel);
+        var toolbar=new WrapPanel{Name="DesktopGridToolbar",Margin=new Thickness(0,0,0,6)};
+        DockPanel.SetDock(toolbar,Dock.Top);page.Children.Add(toolbar);
+        var feedback=Label("",12,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=new Thickness(0,0,0,8);
+        DockPanel.SetDock(feedback,Dock.Top);page.Children.Add(feedback);
+        var sideBody=new DockPanel();var side=StudioCard(sideBody,12);side.Name="DesktopMapSidebar";side.Width=244;side.Margin=new Thickness(12,0,0,0);DockPanel.SetDock(side,Dock.Right);page.Children.Add(side);
+        var tabs=new UniformGrid{Name="DesktopMapSidebarTabs",Columns=3,Margin=new Thickness(0,0,0,9)};
+        DockPanel.SetDock(tabs,Dock.Top);sideBody.Children.Add(tabs);
+        var paneGrid=new Grid();sideBody.Children.Add(paneGrid);
+        var controls=new StackPanel();
+        var right=new StackPanel();
+        var widgetScroll=new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var backdropScroll=new ScrollViewer{Content=controls,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var presetBox=new StackPanel();
+        var layoutScroll=new ScrollViewer{Content=presetBox,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var panes=new[]{widgetScroll,layoutScroll,backdropScroll};
+        foreach(var pane in panes)paneGrid.Children.Add(pane);
+        Action<int> selectPane=index=>{
+            layoutSidebarSection=index;
+            for(int i=0;i<panes.Length;i++){
+                panes[i].Visibility=ShowIf(i==index);
+                if(i<tabs.Children.Count){var tab=(Button)tabs.Children[i];tab.Background=i==index?StudioSelected:StudioPanel;
+                    System.Windows.Automation.AutomationProperties.SetItemStatus(tab,i==index?L("Открыто","Selected"):"");}
+            }
+        };
+        var sideLabels=new[]{L("Виджеты","Widgets"),L("Раскладки","Layouts"),L("Фон","Backdrop")};
+        for(int i=0;i<sideLabels.Length;i++){
+            int index=i;
+            var tab=StudioButton(sideLabels[i],()=>selectPane(index));tab.Padding=new Thickness(3,5,3,5);tab.Margin=new Thickness(0,0,3,0);
+            tabs.Children.Add(tab);
+        }
+        selectPane(layoutSidebarSection);
+        Action draw=null;Action updateSelection=null;
         var area=RealLayoutBounds();var mapSize=DesktopMapSize(area);
-        var map=new Canvas{Name="DesktopWidgetMap",Width=mapSize.Width,Height=mapSize.Height,
-            Background=LayoutWallpaper(!p.StudioNeutralLayout&&!IsDesignSelfTest),ClipToBounds=true};
-        var ownWallpaper=Option(controls,L("Показывать мои обои","Show my wallpaper"),!p.StudioNeutralLayout);
-        Action wallpaper=()=>{p.StudioNeutralLayout=ownWallpaper.IsChecked!=true;map.Background=LayoutWallpaper(!p.StudioNeutralLayout&&!IsDesignSelfTest);Save();};
-        ownWallpaper.Checked+=(s,e)=>wallpaper();ownWallpaper.Unchecked+=(s,e)=>wallpaper();
-        var presetBox=new StackPanel{Margin=new Thickness(0,0,0,10)};
-        DockPanel.SetDock(presetBox,Dock.Top);sideBody.Children.Insert(1,presetBox);
+        var map=new Canvas{Name="DesktopWidgetMap",Width=mapSize.Width,Height=mapSize.Height,Background=StudioNeutral,ClipToBounds=true};
+        var backdropLayer=new Border{Name="DesktopMapBackdrop",Width=mapSize.Width,Height=mapSize.Height,IsHitTestVisible=false};
+        var backdropSource=Label("",11,StudioMuted);backdropSource.Name="DesktopWallpaperSourceLabel";
+        Action paintBackdrop=()=>PaintWallpaperMap(backdropLayer,backdropSource);
+        var grid=new Border{Name="DesktopMapGrid",Width=mapSize.Width,Height=mapSize.Height,IsHitTestVisible=false};
+        Action paintGrid=()=>{grid.Visibility=ShowIf(layoutShowGrid);if(layoutShowGrid)grid.Background=DesktopGridInk(mapSize,area,layoutGridStep);};
+        var expand=StudioButton("",()=>{});
+        expand.Name="DesktopMapExpand";toolbar.Children.Add(expand);
+        Action expanded=()=>{
+            side.Visibility=ShowIf(!layoutExpanded);if(studioSection=="Мои виджеты")SetDesktopMapRail(layoutExpanded);
+            expand.Content=layoutExpanded?L("Свернуть схему","Collapse map"):L("Развернуть схему","Expand map");
+            System.Windows.Automation.AutomationProperties.SetName(expand,expand.Content.ToString());
+        };
+        expand.Click+=(sender,args)=>{layoutExpanded=!layoutExpanded;expanded();};expanded();
+        var toggles=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(5,2,4,0)};toolbar.Children.Add(toggles);
+        var visibleGrid=Option(toggles,L("Сетка","Grid"),layoutShowGrid);visibleGrid.Name="DesktopGridVisible";visibleGrid.Margin=new Thickness(0,2,8,2);
+        var snap=Option(toggles,L("Магнит","Snap"),layoutSnapGrid);snap.Name="DesktopGridMagnet";snap.Margin=new Thickness(0,2,8,2);
+        snap.ToolTip=L("Привязывает при перетаскивании независимо от видимости сетки","Snap while dragging, even if the grid is hidden");
+        visibleGrid.Checked+=(s,e)=>{layoutShowGrid=true;paintGrid();};visibleGrid.Unchecked+=(s,e)=>{layoutShowGrid=false;paintGrid();};
+        snap.Checked+=(s,e)=>layoutSnapGrid=true;snap.Unchecked+=(s,e)=>layoutSnapGrid=false;
+        var steps=new[]{8,16,24,32,64};
+        var stepChoice=new ComboBox{Name="DesktopGridStep",ItemsSource=steps,SelectedItem=layoutGridStep,Width=76,MinHeight=27,Margin=new Thickness(0,4,7,3),ToolTip=L("Шаг сетки","Grid spacing")};
+        System.Windows.Automation.AutomationProperties.SetName(stepChoice,L("Шаг сетки в пикселях","Grid spacing in pixels"));
+        stepChoice.SelectionChanged+=(sender,args)=>{if(stepChoice.SelectedItem is int){layoutGridStep=(int)stepChoice.SelectedItem;paintGrid();}};
+        toolbar.Children.Add(stepChoice);paintGrid();
+        var buttons=new Dictionary<string,Button>();
+        foreach(var item in new[]{
+            new[]{"snap",L("К сетке","Snap now"),L("Привязать каждый выбранный виджет к сетке","Snap every selected widget to the grid")},
+            new[]{"left",L("По левому краю","Align left"),L("Выровнять по левому краю первого выбранного","Align to the first selected widget’s left edge")},
+            new[]{"top",L("По верхнему краю","Align top"),L("Выровнять по верхнему краю первого выбранного","Align to the first selected widget’s top edge")},
+            new[]{"width",L("Равная ширина","Equal widths"),L("Сделать ширину одинаковой","Make selected widgets equally wide")},
+            new[]{"height",L("Равная высота","Equal heights"),L("Сделать высоту одинаковой","Make selected widgets equally tall")}
+        }){
+            string command=item[0];
+            var tool=StudioButton(item[1],()=>{ApplyDesktopGridCommand(command,area);updateSelection();});
+            tool.Name="DesktopGridCommand_"+command;tool.ToolTip=item[2];
+            tool.Padding=new Thickness(8,3,8,3);tool.MinHeight=30;toolbar.Children.Add(tool);buttons[command]=tool;
+        }
+        var pickAll=StudioButton(L("Выбрать все","Select all"),()=>{foreach(var key in tiles.Keys)SetDesktopSelection(key,true);updateSelection();});
+        pickAll.Name="DesktopGridSelectAll";toolbar.Children.Add(pickAll);
+        var unselect=StudioButton(L("Снять выбор","Clear selection"),()=>{layoutSelection.Clear();updateSelection();});
+        unselect.Name="DesktopGridClearSelection";toolbar.Children.Add(unselect);
+        var apply=StudioButton(L("Применить раскладку","Apply layout"),()=>{CommitLayoutDraft();draw();},true);
+        var cancel=StudioButton(L("Сбросить изменения","Discard changes"),()=>{ClearDesktopDraft();draw();});toolbar.Children.Add(apply);toolbar.Children.Add(cancel);
+        controls.Children.Add(StudioTitle(L("Фон схемы","Map backdrop"),14));controls.Children.Add(backdropSource);
+        backdropSource.TextWrapping=TextWrapping.Wrap;
+        var sourceActions=new WrapPanel{Margin=new Thickness(0,3,0,3)};
+        var follow=StudioButton(L("Мои обои","My wallpaper"),async ()=>{
+            layoutWallpaperDraft=String.IsNullOrEmpty(p.StudioSelectedWallpaper)&&!p.StudioNeutralLayout?null:"";draw();
+            await LoadMapDesktopArtwork(true,()=>{if(studioSection=="Мои виджеты")paintBackdrop();});
+        });
+        follow.Name="DesktopMapFollowWallpaper";follow.ToolTip=L("Загрузить превью из Wallpaper Engine или фон Windows","Load the Wallpaper Engine preview or Windows wallpaper");
+        sourceActions.Children.Add(follow);
+        sourceActions.Children.Add(StudioButton(L("Без фона","Neutral"),()=>{layoutWallpaperDraft=p.StudioNeutralLayout?null:NeutralLayoutKey;draw();}));
+        controls.Children.Add(sourceActions);
+        controls.Children.Add(StudioButton(L("Библиотека обоев","Wallpaper library"),ShowWallpaperLibrary));
         presetBox.Children.Add(StudioTitle(L("Раскладки","Layouts"),17));
         var presetMessage=Label("",12,StudioMuted);presetMessage.TextWrapping=TextWrapping.Wrap;
         var presetSelector=new ComboBox{Margin=new Thickness(0,5,0,2),MinHeight=27,ToolTip=L("Сохранённые варианты","Saved layouts")};presetBox.Children.Add(presetSelector);
         Action fillPresets=()=>{var selected=presetSelector.SelectedItem;presetSelector.ItemsSource=p.LayoutPresets.Keys.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
             if(selected!=null)presetSelector.SelectedItem=selected;};
+        var attachmentLabel=Label("",11,StudioMuted);presetBox.Children.Add(attachmentLabel);
+        presetSelector.SelectionChanged+=(sender,args)=>{
+            var name=presetSelector.SelectedItem as string;
+            attachmentLabel.Text=name==null?"":WallpaperPresetKeys.ContainsKey(name)?L("Фон сохранён в раскладке","Backdrop included"):L("Только положение и размеры","Positions and sizes only");
+        };
         fillPresets();var restore=StudioButton(L("Предпросмотр раскладки","Preview layout"),()=>{
             if(presetSelector.SelectedItem==null){presetMessage.Text=L("Выберите раскладку.","Select a layout.");return;}
             if(PreviewLayout((string)presetSelector.SelectedItem,RealLayoutBounds())){draw();presetMessage.Text=L("Проверьте позиции и нажмите «Применить».","Review the positions, then click Apply layout.");}
         });presetBox.Children.Add(restore);
         var nameBox=new TextBox{Margin=new Thickness(0,6,0,2),MaxLength=32,ToolTip=L("Имя новой раскладки","New layout name")};
         System.Windows.Automation.AutomationProperties.SetName(nameBox,L("Имя новой раскладки","New layout name"));
-        presetBox.Children.Add(nameBox);presetBox.Children.Add(StudioButton(L("Сохранить текущую","Save current layout"),()=>{
-            string name=nameBox.Text.Trim();string error=RememberLayout(name);presetMessage.Text=error??L("Раскладка сохранена.","Layout saved.");
+        presetBox.Children.Add(nameBox);
+        Action<bool> savePreset=attach=>{
+            string name=nameBox.Text.Trim();string error=RememberLayout(name,attach);presetMessage.Text=error??L("Раскладка сохранена.","Layout saved.");
             if(error==null){fillPresets();presetSelector.SelectedItem=name;nameBox.Clear();}
-        }));presetBox.Children.Add(presetMessage);
+        };
+        var presetSave=new WrapPanel();
+        var without=StudioButton(L("Без обоев","Without wallpaper"),()=>savePreset(false));without.Name="SaveLayoutWithoutWallpaper";
+        var with=StudioButton(L("С обоями","With wallpaper"),()=>savePreset(true));with.Name="SaveLayoutWithWallpaper";
+        presetSave.Children.Add(without);presetSave.Children.Add(with);presetBox.Children.Add(presetSave);
+        var remove=StudioButton(L("Удалить раскладку","Delete layout"),()=>{
+            string name=presetSelector.SelectedItem as string;if(name==null)return;
+            Dictionary<string,StudioCoordinate> old;
+            if(!p.LayoutPresets.TryGetValue(name,out old))return;
+            string wallpaper;WallpaperPresetKeys.TryGetValue(name,out wallpaper);
+            p.LayoutPresets.Remove(name);WallpaperPresetKeys.Remove(name);
+            if(!IsDesignSelfTest&&!SaveProfile()){
+                p.LayoutPresets[name]=old;if(wallpaper!=null)WallpaperPresetKeys[name]=wallpaper;
+                presetMessage.Text=L("Не удалось удалить раскладку.","Could not delete the layout.");return;
+            }
+            RemoveUnreferencedWallpaper(wallpaper);presetSelector.SelectedIndex=-1;fillPresets();presetMessage.Text="";
+        });remove.Name="DeleteWallpaperLayout";remove.IsEnabled=false;
+        presetSelector.SelectionChanged+=(sender,args)=>remove.IsEnabled=presetSelector.SelectedIndex>=0;
+        presetBox.Children.Add(remove);presetBox.Children.Add(presetMessage);
         var frame=StudioCard(new Viewbox{Stretch=Stretch.Uniform,Child=map},10);frame.ClipToBounds=true;page.Children.Add(frame);
-        Action status=()=>{bool has=layoutDraft.Count>0;apply.IsEnabled=cancel.IsEnabled=has;feedback.Text=has?L("Изменено: ","Changes: ")+layoutDraft.Count+L(" · ещё не применено"," · not applied yet"):L("Перетаскивайте карточки или используйте стрелки.","Drag the cards or use the arrow keys.") ;};
+        var selectors=new Dictionary<string,CheckBox>();var mapButtons=new Dictionary<string,Button>();bool syncingSelection=false;
+        Action status=()=>{
+            int changes=DesktopDraftCount(),selected=layoutSelection.Count;
+            apply.IsEnabled=cancel.IsEnabled=changes>0;pickAll.IsEnabled=tiles.Keys.Any(DesktopWidgetCanArrange);unselect.IsEnabled=selected>0;
+            foreach(var pair in buttons)pair.Value.IsEnabled=selected>=(pair.Key=="snap"?1:2);
+            string hint=selected>0?L("Выбрано: ","Selected: ")+selected+L(" · первый: "," · first: ")+DisplayName(layoutSelection[0]):
+                L("Ctrl + клик для выбора нескольких. Перетаскивайте карточки или используйте стрелки.","Ctrl + click to select multiple. Drag the cards or use the arrow keys.");
+            feedback.Text=changes>0?L("Изменено: ","Changes: ")+changes+L(" · ещё не применено.  "," · not applied yet.  ")+hint:hint;
+        };
+        updateSelection=()=>{
+            syncingSelection=true;
+            try{
+                foreach(var pair in selectors)pair.Value.IsChecked=layoutSelection.Contains(pair.Key);
+                foreach(var pair in mapButtons)PaintDesktopMapWidget(pair.Value,pair.Key,map,area);
+            }finally{syncingSelection=false;}status();
+        };
         draw=delegate{
             if(studioSection!="Мои виджеты")return;
-            right.Children.Clear();map.Children.Clear();
-            var active=tiles.Keys.Where(id=>p.Layout[id].Visible).ToArray();
-            foreach(var missing in layoutDraft.Keys.Except(active).ToArray())layoutDraft.Remove(missing);
+            right.Children.Clear();map.Children.Clear();map.Children.Add(backdropLayer);map.Children.Add(grid);paintBackdrop();selectors.Clear();mapButtons.Clear();
+            var active=tiles.Keys.Where(DesktopMapVisible).ToArray();
+            foreach(var missing in layoutDraft.Keys.Union(layoutSizeDraft.Keys).Concat(layoutSelection).Distinct().Where(id=>!DesktopWidgetCanArrange(id)).ToArray())ForgetDesktopWidgetDraft(missing);
             right.Children.Add(StudioTitle(L("Размещено · ","On desktop · ")+active.Length,17));
             var focus=StudioButton(studioFocus?L("Вернуть виджеты","Show widgets again"):L("Фокус: скрыть виджеты","Focus: hide widgets"),()=>SetStudioFocus(!studioFocus));
             focus.ToolTip=L("Временно скрывает виджеты, не меняя сохранённую раскладку.","Temporarily hides widgets without changing the saved layout.");right.Children.Add(focus);
@@ -392,46 +537,57 @@ public partial class Desk {
             if(active.Length==0)right.Children.Add(Label(L("На столе пока пусто.","Nothing on your desktop yet."),13,StudioMuted));
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
-                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)layoutDraft.Remove(key);if(key=="music")RefreshMusicResizeGrips(pos);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
-                var hide=StudioButton("◉",()=>Toggle(key));hide.ToolTip=L("Скрыть с рабочего стола","Hide from desktop");DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
+                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)ForgetDesktopWidgetDraft(key);if(key=="music")RefreshMusicResizeGrips(pos);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
+                var hide=StudioButton("◉",()=>{if(layoutAddedDraft.Contains(key)){ForgetDesktopWidgetDraft(key);draw();}else Toggle(key);});hide.ToolTip=L("Скрыть с рабочего стола","Hide from desktop");DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
+                var select=new CheckBox{IsChecked=layoutSelection.Contains(key),IsEnabled=!pos.Locked,VerticalAlignment=VerticalAlignment.Center,ToolTip=L("Выбрать для выравнивания","Select for alignment")};
+                System.Windows.Automation.AutomationProperties.SetName(select,L("Выбрать ","Select ")+DisplayName(key));DockPanel.SetDock(select,Dock.Left);row.Children.Insert(0,select);
+                selectors[key]=select;
+                Action selection=()=>{if(syncingSelection)return;SetDesktopSelection(key,select.IsChecked==true);updateSelection();};
+                select.Checked+=(sender,args)=>selection();select.Unchecked+=(sender,args)=>selection();
                 row.Children.Add(StudioButton(DisplayName(key),()=>EditWidget(key)));right.Children.Add(row);
                 var positionButton=new Button{Tag="layout:"+key,Padding=new Thickness(0),MinWidth=0,MinHeight=0,Margin=new Thickness(0),
                     Template=DesktopMapButton.Value,ToolTip=DisplayName(key),Cursor=pos.Locked?Cursors.Arrow:Cursors.SizeAll,
                     Content=new Border{Name="LayoutWidgetVisual",IsHitTestVisible=false}};
                 System.Windows.Automation.AutomationProperties.SetName(positionButton,DisplayName(key));
-                Point orig=new Point();Point at=new Point();bool moved=false;
+                Point orig=new Point();bool moved=false;Dictionary<string,Point> original=null;
                 Action position=()=>PaintDesktopMapWidget(positionButton,key,map,area);position();
                 var tile=tiles[key];EventHandler onLocation=(sender,args)=>position();SizeChangedEventHandler onSize=(sender,args)=>position();
                 positionButton.Loaded+=(sender,args)=>{tile.LocationChanged+=onLocation;tile.SizeChanged+=onSize;position();};
                 positionButton.Unloaded+=(sender,args)=>{tile.LocationChanged-=onLocation;tile.SizeChanged-=onSize;};
                 positionButton.PreviewMouseLeftButtonDown+=(sender,e)=>{
                     if(e.ClickCount==2){EditWidget(key);e.Handled=true;return;}if(pos.Locked)return;
-                    positionButton.Focus();orig=e.GetPosition(map);at=LayoutPosition(key,area,0,0);moved=false;
+                    positionButton.Focus();
+                    if((Keyboard.Modifiers&ModifierKeys.Control)!=0){SetDesktopSelection(key,!layoutSelection.Contains(key));updateSelection();e.Handled=true;return;}
+                    if(!layoutSelection.Contains(key)){layoutSelection.Clear();SetDesktopSelection(key,true);updateSelection();}
+                    orig=e.GetPosition(map);moved=false;
+                    original=layoutSelection.Where(DesktopWidgetCanArrange).ToDictionary(id=>id,LayoutTilePoint);
                     positionButton.CaptureMouse();e.Handled=true;
                 };
                 positionButton.PreviewMouseMove+=(sender,e)=>{
-                    if(!positionButton.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed)return;
+                    if(!positionButton.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed||original==null)return;
                     var delta=e.GetPosition(map)-orig;if(!moved&&delta.Length<3)return;moved=true;
                     double scale=area.Width/map.Width;
-                    double x=at.X+delta.X*scale,y=at.Y+delta.Y*scale;
-                    if(snap.IsChecked==true){x=area.Left+Math.Round((x-area.Left)/16)*16;y=area.Top+Math.Round((y-area.Top)/16)*16;}
-                    var cur=LayoutPosition(key,area,0,0);
-                    SetLayoutDraft(key,LayoutPosition(key,area,x-cur.X,y-cur.Y));position();status();
+                    MoveDesktopSelection(key,original,area,new Vector(delta.X*scale,delta.Y*scale));updateSelection();
                 };
                 positionButton.PreviewMouseLeftButtonUp+=(sender,e)=>{if(!positionButton.IsMouseCaptured)return;positionButton.ReleaseMouseCapture();e.Handled=true;};
                 positionButton.PreviewKeyDown+=(sender,e)=>{
                     if(e.Key==Key.Enter){EditWidget(key);e.Handled=true;return;}
                     if(pos.Locked)return;
-                    var step=(Keyboard.Modifiers&ModifierKeys.Shift)!=0?16:1;
+                    if(e.Key==Key.Space){SetDesktopSelection(key,!layoutSelection.Contains(key));updateSelection();e.Handled=true;return;}
+                    var step=(Keyboard.Modifiers&ModifierKeys.Shift)!=0?layoutGridStep:1;
                     int x=e.Key==Key.Left?-step:e.Key==Key.Right?step:0,y=e.Key==Key.Up?-step:e.Key==Key.Down?step:0;
                     if(x==0&&y==0)return;
                     SetLayoutDraft(key,LayoutPosition(key,area,x,y));position();status();e.Handled=true;
                 };
-                map.Children.Add(positionButton);
+                mapButtons[key]=positionButton;map.Children.Add(positionButton);
             }
-            status();
+            updateSelection();
         };
         refreshPlacementPage=draw;SetStudioSection("Мои виджеты",page);draw();
+        if(String.IsNullOrEmpty(CurrentLayoutBackdrop)&&!IsDesignSelfTest){
+            var reload=LoadMapDesktopArtwork(false,()=>{if(studioSection=="Мои виджеты"&&ReferenceEquals(studioContent.Content,page))paintBackdrop();});
+            GC.KeepAlive(reload);
+        }
     }
     void MountStudioModal(Grid shade,Window token,FrameworkElement panel,double shift){
         AddBlankDismiss(shade,token);

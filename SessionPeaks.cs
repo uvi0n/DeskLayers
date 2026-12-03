@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-// Meter reads only the selected app's scalar playback level, never audio samples or the microphone.
+// The scalar meter is always available as the fallback; samples are read only for an unambiguous supported desktop music process.
 sealed class SessionPeaks {
     [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IDeviceEnum { [PreserveSig]int EnumAudioEndpoints(int flow,int state,out IDevices devices); }
@@ -41,13 +41,20 @@ sealed class SessionPeaks {
     public readonly string Source;
     volatile bool stop;
     volatile int level;
+    volatile ProcessAudioSpectrum spectrum;
+    public double[] Spectrum{get{var source=spectrum;return source==null?null:source.Latest;}}
     public double Level { get {return level/10000.0;} }
     public SessionPeaks(string source){Source=source;var worker=new Thread(Read){IsBackground=true,Name="Slot playback meter"};worker.SetApartmentState(ApartmentState.MTA);worker.Start();}
-    public void Stop(){stop=true;}
+    public void Stop(){stop=true;var source=spectrum;if(source!=null)source.Stop();}
     internal static bool MatchesName(string name,string source){
         if(String.IsNullOrEmpty(name)||String.IsNullOrEmpty(source))return false;
         string stem=source.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)?source.Substring(0,source.Length-4):source;
         return name.Equals(stem,StringComparison.OrdinalIgnoreCase);
+    }
+    internal static bool AllowsSpectrum(string source){
+        string alias=PlayerAudio.DesktopAudioAlias(source);
+        return MatchesName("Spotify",source)||MatchesName("Spotify",alias)||
+            MatchesName("Яндекс Музыка",source)||MatchesName("Яндекс Музыка",alias);
     }
     static bool MatchProcess(uint pid,string source,string alias){
         if(pid==0)return false; // System sounds do not identify a player.
@@ -60,7 +67,7 @@ sealed class SessionPeaks {
             }
         }catch(ArgumentException){return false;}catch(InvalidOperationException){return false;}catch(System.ComponentModel.Win32Exception){return false;}catch(NotSupportedException){return false;}
     }
-    static void FindMeters(IDeviceEnum factory,string source,List<IMeter> meters){
+    static void FindMeters(IDeviceEnum factory,string source,List<IMeter> meters,HashSet<uint> matches){
         IDevices devices;
         if(factory.EnumAudioEndpoints(0,1,out devices)<0||devices==null)return; // active render endpoints only
         try{
@@ -81,7 +88,7 @@ sealed class SessionPeaks {
                             if(control==null||control.GetState(out state)<0||state!=1||control.GetProcessId(out pid)<0)continue;
                             bool match;if(!matching.TryGetValue(pid,out match)){match=MatchProcess(pid,source,alias);matching[pid]=match;}
                             if(!match)continue;
-                            var meter=session as IMeter;if(meter==null)continue;meters.Add(meter);session=null;
+                            var meter=session as IMeter;if(meter==null)continue;meters.Add(meter);matches.Add(pid);session=null;
                         }finally{Release(session);}
                     }
                 }finally{Release(sessions);Release(manager);Release(device);}
@@ -89,14 +96,22 @@ sealed class SessionPeaks {
         }finally{Release(devices);}
     }
     void Read(){
-        IDeviceEnum factory=null;var meters=new List<IMeter>();
+        IDeviceEnum factory=null;var meters=new List<IMeter>();var matches=new HashSet<uint>();
+        bool frequencies=AllowsSpectrum(Source)&&ProcessAudioSpectrum.Available;
         try{
             factory=(IDeviceEnum)Activator.CreateInstance(Type.GetTypeFromCLSID(enumeratorId));
-            var clock=Stopwatch.StartNew();long refresh=0;
+            var clock=Stopwatch.StartNew();long refresh=0,lastActivation=0;
             while(!stop){
                 if(clock.ElapsedMilliseconds>=refresh){
                     foreach(var meter in meters)Release(meter);meters.Clear();
-                    try{FindMeters(factory,Source,meters);}catch(COMException){}
+                    matches.Clear();
+                    try{FindMeters(factory,Source,meters,matches);}catch(COMException){matches.Clear();}
+                    uint pid=0;if(frequencies&&matches.Count==1)foreach(uint only in matches)pid=only;
+                    var previous=spectrum;
+                    if(previous!=null&&(previous.ProcessId!=pid||previous.Finished&&clock.ElapsedMilliseconds-lastActivation>=7000)){
+                        previous.Stop();spectrum=null;
+                    }
+                    if(!stop&&pid!=0&&spectrum==null){lastActivation=clock.ElapsedMilliseconds;spectrum=new ProcessAudioSpectrum(pid);}
                     refresh=clock.ElapsedMilliseconds+(meters.Count==0?1000:2200);
                 }
                 float peak=0,f;
@@ -104,6 +119,6 @@ sealed class SessionPeaks {
                 level=(int)(peak*10000);Thread.Sleep(meters.Count==0?130:33);
             }
         }catch(COMException){}catch(InvalidCastException){}
-        finally{foreach(var meter in meters)Release(meter);Release(factory);level=0;}
+        finally{var source=spectrum;spectrum=null;if(source!=null)source.Stop();foreach(var meter in meters)Release(meter);Release(factory);level=0;}
     }
 }

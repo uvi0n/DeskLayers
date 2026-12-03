@@ -24,6 +24,7 @@ public partial class Desk {
             case "Библиотека":return L(value,"Library");
             case "Мои виджеты":return L(value,"My Widgets");
             case "Конструктор":return L(value,"Builder");
+            case "Обои":return L(value,"Wallpapers");
             case "Настройки":return L(value,"Settings");
             default:return value;
         }
