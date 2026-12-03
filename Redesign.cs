@@ -349,9 +349,9 @@ public partial class Desk {
         if(live==null){live=new VisualBrush(source){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Stretch=Stretch.Fill};preview.Background=live;}
         var viewport=new Rect(new Point(),source.RenderSize.Width>0&&source.RenderSize.Height>0?source.RenderSize:size);
         if(live.Viewbox!=viewport)live.Viewbox=viewport;
-        double scale=map.Width/area.Width;var at=LayoutTilePoint(id);
-        button.Width=size.Width*scale;button.Height=size.Height*scale;
-        Canvas.SetLeft(button,(at.X-area.Left)*scale);Canvas.SetTop(button,(at.Y-area.Top)*scale);
+        var bounds=DesktopMapWidgetBounds(area,new Size(map.Width,map.Height),LayoutTilePoint(id),size);
+        button.Width=bounds.Width;button.Height=bounds.Height;
+        Canvas.SetLeft(button,bounds.Left);Canvas.SetTop(button,bounds.Top);
         bool selected=layoutSelection.Contains(id);
         button.BorderBrush=selected?StudioMint:DesktopAnyPending(id)?ColorBrush("#FFD290"):StudioEdge;
         button.SetValue(Selector.IsSelectedProperty,selected||DesktopAnyPending(id));
@@ -470,11 +470,15 @@ public partial class Desk {
     void ShowStudioPlacements(){
         if(editor!=null)editor.Close();
         var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle(SectionName("Мои виджеты"),31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
-        var desc=Label(L("Перетащите виджеты на схеме. Изменения попадут на рабочий стол после применения.","Drag widgets on the map. Apply the layout to move them on your desktop."),14,StudioMuted);desc.Margin=new Thickness(0,3,0,12);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
+        var desc=Label(L("Перетаскивайте виджеты на схеме.","Drag widgets on the map."),13,StudioMuted);desc.Margin=new Thickness(0,3,0,9);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
         var toolbar=new WrapPanel{Name="DesktopGridToolbar",Margin=new Thickness(0,0,0,6)};
         DockPanel.SetDock(toolbar,Dock.Top);page.Children.Add(toolbar);
-        var feedback=Label("",12,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=new Thickness(0,0,0,8);
-        DockPanel.SetDock(feedback,Dock.Top);page.Children.Add(feedback);
+        var toolsPanel=new StackPanel{Name="DesktopMapAdvancedTools"};
+        var feedback=Label("",12,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=new Thickness(0,0,0,6);
+        DockPanel.SetDock(toolsPanel,Dock.Top);page.Children.Add(toolsPanel);
+        var mapOptions=new WrapPanel{Margin=new Thickness(0,0,0,2)};
+        var arrangementTools=new WrapPanel{Margin=new Thickness(0,0,0,3)};
+        toolsPanel.Children.Add(mapOptions);toolsPanel.Children.Add(arrangementTools);toolsPanel.Children.Add(feedback);
         var sideBody=new DockPanel();var side=StudioCard(sideBody,12);side.Name="DesktopMapSidebar";side.Width=244;side.Margin=new Thickness(12,0,0,0);DockPanel.SetDock(side,Dock.Right);page.Children.Add(side);
         var tabs=new UniformGrid{Name="DesktopMapSidebarTabs",Columns=3,Margin=new Thickness(0,0,0,9)};
         DockPanel.SetDock(tabs,Dock.Top);sideBody.Children.Add(tabs);
@@ -545,7 +549,17 @@ public partial class Desk {
             zoomText.Text=Math.Round(layoutMapZoom*100).ToString("0")+"%";
             minus.IsEnabled=layoutMapZoom>.68;plus.IsEnabled=layoutMapZoom<5.99;fitMap.IsEnabled=Math.Abs(layoutMapZoom-1)>.001;
         };zoomControls();
-        var toggles=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(5,2,4,0)};toolbar.Children.Add(toggles);
+        var tools=StudioButton("",()=>{});tools.Name="DesktopMapToolsToggle";
+        toolbar.Children.Add(tools);
+        Action<bool> showTools=visible=>{
+            toolsPanel.Visibility=ShowIf(visible);
+            tools.Content=visible?L("Скрыть инструменты","Hide tools"):L("Инструменты","Tools");
+            tools.Background=visible?StudioSelected:StudioPanel;
+            System.Windows.Automation.AutomationProperties.SetName(tools,tools.Content.ToString());
+        };
+        tools.Click+=(sender,args)=>showTools(toolsPanel.Visibility!=Visibility.Visible);
+        showTools(false);
+        var toggles=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(1,2,4,0)};mapOptions.Children.Add(toggles);
         var visibleGrid=Option(toggles,L("Сетка","Grid"),layoutShowGrid);visibleGrid.Name="DesktopGridVisible";visibleGrid.Margin=new Thickness(0,2,8,2);
         var snap=Option(toggles,L("К сетке","Grid snap"),layoutSnapGrid);snap.Name="DesktopGridMagnet";snap.Margin=new Thickness(0,2,8,2);
         snap.ToolTip=L("Привязывает к сетке при перетаскивании, даже если линии скрыты","Snap to the grid when dragging, even if lines are hidden");
@@ -559,7 +573,7 @@ public partial class Desk {
         var stepChoice=new ComboBox{Name="DesktopGridStep",ItemsSource=steps,SelectedItem=layoutGridStep,Width=76,MinHeight=27,Margin=new Thickness(0,4,7,3),ToolTip=L("Шаг сетки","Grid spacing")};
         System.Windows.Automation.AutomationProperties.SetName(stepChoice,L("Шаг сетки в пикселях","Grid spacing in pixels"));
         stepChoice.SelectionChanged+=(sender,args)=>{if(stepChoice.SelectedItem is int){layoutGridStep=(int)stepChoice.SelectedItem;paintGrid();}};
-        toolbar.Children.Add(stepChoice);paintGrid();
+        mapOptions.Children.Add(stepChoice);paintGrid();
         var buttons=new Dictionary<string,Button>();
         foreach(var item in new[]{
             new[]{"snap",L("К сетке","Snap now"),L("Привязать каждый выбранный виджет к сетке","Snap every selected widget to the grid")},
@@ -573,14 +587,16 @@ public partial class Desk {
             string command=item[0];
             var tool=StudioButton(item[1],()=>{ApplyDesktopGridCommand(command,area);updateSelection();});
             tool.Name="DesktopGridCommand_"+command.Replace('-','_');tool.ToolTip=item[2];
-            tool.Padding=new Thickness(8,3,8,3);tool.MinHeight=30;toolbar.Children.Add(tool);buttons[command]=tool;
+            tool.Padding=new Thickness(8,3,8,3);tool.MinHeight=30;arrangementTools.Children.Add(tool);buttons[command]=tool;
         }
         var pickAll=StudioButton(L("Выбрать все","Select all"),()=>{foreach(var key in tiles.Keys)SetDesktopSelection(key,true);updateSelection();});
-        pickAll.Name="DesktopGridSelectAll";toolbar.Children.Add(pickAll);
+        pickAll.Name="DesktopGridSelectAll";arrangementTools.Children.Add(pickAll);
         var unselect=StudioButton(L("Снять выбор","Clear selection"),()=>{layoutSelection.Clear();updateSelection();});
-        unselect.Name="DesktopGridClearSelection";toolbar.Children.Add(unselect);
+        unselect.Name="DesktopGridClearSelection";arrangementTools.Children.Add(unselect);
         var apply=StudioButton(L("Применить раскладку","Apply layout"),()=>{CommitLayoutDraft();draw();},true);
-        var cancel=StudioButton(L("Сбросить изменения","Discard changes"),()=>{ClearDesktopDraft();draw();});toolbar.Children.Add(apply);toolbar.Children.Add(cancel);
+        apply.Name="DesktopMapApply";
+        var cancel=StudioButton(L("Сбросить","Discard"),()=>{ClearDesktopDraft();draw();});cancel.Name="DesktopMapDiscard";
+        toolbar.Children.Add(apply);toolbar.Children.Add(cancel);
         controls.Children.Add(StudioTitle(L("Фон схемы","Map backdrop"),14));controls.Children.Add(backdropSource);
         backdropSource.TextWrapping=TextWrapping.Wrap;
         var sourceActions=new WrapPanel{Margin=new Thickness(0,3,0,3)};
@@ -709,13 +725,14 @@ public partial class Desk {
         var selectors=new Dictionary<string,CheckBox>();var mapButtons=new Dictionary<string,Button>();bool syncingSelection=false;
         Action status=()=>{
             int changes=DesktopDraftCount(),selected=layoutSelection.Count;
+            apply.Visibility=cancel.Visibility=ShowIf(changes>0);
             apply.IsEnabled=cancel.IsEnabled=changes>0;pickAll.IsEnabled=tiles.Keys.Any(DesktopWidgetCanArrange);unselect.IsEnabled=selected>0;
             foreach(var pair in buttons)pair.Value.IsEnabled=selected>=DesktopGridCommandMinimum(pair.Key);
             string mapHint=L("Ctrl + колесо: масштаб · средняя кнопка или пробел + перетаскивание: панорама",
                 "Ctrl + wheel: zoom · middle mouse or Space + drag: pan");
             string hint=(selected>0?L("Выбрано: ","Selected: ")+selected+L(" · первый: "," · first: ")+DisplayName(layoutSelection[0])+". ":
                 L("Ctrl + клик для выбора нескольких. ","Ctrl + click to select multiple. "))+mapHint;
-            feedback.Text=changes>0?L("Изменено: ","Changes: ")+changes+L(" · ещё не применено.  "," · not applied yet.  ")+hint:hint;
+            feedback.Text=hint;
         };
         updateSelection=()=>{
             syncingSelection=true;
@@ -789,7 +806,9 @@ public partial class Desk {
                 };
                 mapButtons[key]=positionButton;map.Children.Add(positionButton);
             }
-            map.Children.Add(guideLayer);updateSelection();
+            var depth=DesktopMapBackToFront(active);
+            for(int i=0;i<depth.Length;i++)Panel.SetZIndex(mapButtons[depth[i]],i+1);
+            Panel.SetZIndex(guideLayer,depth.Length+1);map.Children.Add(guideLayer);updateSelection();
         };
         refreshPlacementPage=draw;SetStudioSection("Мои виджеты",page);draw();
         if(String.IsNullOrEmpty(CurrentLayoutBackdrop)&&!IsDesignSelfTest){
