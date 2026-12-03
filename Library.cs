@@ -20,12 +20,25 @@ public partial class Desk {
     bool quitting;
     static readonly Brush pale=ColorBrush("#B9C6DE"), white=Brushes.White;
     const string runKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    static bool StartupEnabled() { using(var k=Registry.CurrentUser.OpenSubKey(runKey)) return k!=null && k.GetValue("DeskLayers")!=null; }
-    static void SetStartup(bool enabled) {
-        using(var k=Registry.CurrentUser.CreateSubKey(runKey)) {
-            if(enabled) k.SetValue("DeskLayers","\""+System.Reflection.Assembly.GetExecutingAssembly().Location+"\" --background");
-            else k.DeleteValue("DeskLayers",false);
-        }
+    static bool StartupEnabled() {
+        if(IsDesignPreview)return false;
+        try{using(var key=Registry.CurrentUser.OpenSubKey(runKey))return key!=null&&key.GetValue("DeskLayers")!=null;}
+        catch(System.Security.SecurityException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        catch(IOException){return false;}
+    }
+    static bool SetStartup(bool enabled) {
+        if(IsDesignPreview)return false;
+        try{
+            using(var key=Registry.CurrentUser.CreateSubKey(runKey)){
+                if(key==null)return false;
+                if(enabled)key.SetValue("DeskLayers","\""+System.Reflection.Assembly.GetExecutingAssembly().Location+"\" --background");
+                else key.DeleteValue("DeskLayers",false);
+            }
+            return StartupEnabled()==enabled;
+        }catch(System.Security.SecurityException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        catch(IOException){return false;}
     }
     public Desk(bool background) {
         p=Read(); englishUi=p.UiLanguage=="en"; Language=System.Windows.Markup.XmlLanguage.GetLanguage(UiCulture.Name);
@@ -35,7 +48,7 @@ public partial class Desk {
         for(int i=0;i<ids.Length;i++) {
             string id=ids[i]; Placement pos;
             if(!p.Layout.TryGetValue(id,out pos)) {
-                pos=new Placement {X=p.X+(i/3)*245,Y=p.Y+(i%3)*130,Visible=!p.StudioWelcomePending&&(id=="music" || (id=="clock" && p.Clock) || (id=="weather" && p.Weather))};
+                pos=InitialPlacement(p,id,i,IsDesignPreview);
                 p.Layout[id]=pos;
             }
             CreateTile(id,pos);
@@ -43,6 +56,7 @@ public partial class Desk {
         }
         RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
         if(IsDesignSelfTest){UpdateClock();UpdateExtras();return;}
+        ProvisionFirstRunStartup();
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text=BrandName; tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();menu.Items.Add(L("Библиотека","Library"),null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add(L("Фокус: скрыть виджеты","Focus: hide widgets"),null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add(L("Выход","Quit"),null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };

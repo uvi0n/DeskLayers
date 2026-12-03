@@ -5,6 +5,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -248,6 +249,8 @@ public partial class Desk {
         return pos.StudioLyrics&&pos.StudioAutoLyrics&&(inspector||(pos.Visible&&!focused));
     }
     bool findingLyrics, studioTrackHasMetadata;
+    CancellationTokenSource pendingAutoLyrics;
+    string pendingAutoLyricsKey;
     static TimedLine[] ReadTimedLyrics(string source){
         if(String.IsNullOrWhiteSpace(source)||source.Length>131072)return new TimedLine[0];
         var output=new List<TimedLine>();double adjustment=0;
@@ -749,7 +752,7 @@ public partial class Desk {
     }
     string CurrentOnlineLyricsKey(){return OnlineLyricsKey(CurrentLyricsTrack(),studioTrackAlbum,LookupDuration());}
     void SetLyricVariants(string key,LyricsRecord[] rows){lyricVariantsKey=key;lyricVariants=rows;}
-    async Task<LyricsRecord> FindLyrics(string title,string artist,string album,int seconds,Func<bool> valid,Action<LyricsRecord[]> ambiguous=null){
+    async Task<LyricsRecord> FindLyrics(string title,string artist,string album,int seconds,Func<bool> valid,Action<LyricsRecord[]> ambiguous=null,CancellationToken cancel=default(CancellationToken)){
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(artist)||seconds>3600)return null;
         var matches=new List<LyricsRecord>();
         var term=displayTitleTag.Replace(title,"").Trim();
@@ -761,9 +764,9 @@ public partial class Desk {
         urls.Add(search+"q="+Uri.EscapeDataString(term));
         for(int i=0;i<urls.Count;i++){
             if(!valid()||DateTime.UtcNow<lyricsRateUntil)break;
-            if(i!=0)await Task.Delay(350);
+            if(i!=0)await Task.Delay(420,cancel);
             if(!valid()||DateTime.UtcNow<lyricsRateUntil)break;
-            var rows=await LyricsResponse(urls[i],!urls[i].Contains("/api/get?"));
+            var rows=await LyricsResponse(urls[i],!urls[i].Contains("/api/get?"),cancel);
             var synced=BestLyricsHit(rows,title,artist,album,seconds);
             if(seconds>0&&synced!=null)return synced;
             matches.AddRange(rows);
@@ -787,10 +790,42 @@ public partial class Desk {
         if(plainLyricsCache.Count>=12)plainLyricsCache.Clear();
         plainLyricsCache[key]=words;return true;
     }
-    async Task<LyricsRecord[]> LyricsResponse(string url,bool multiple){
+    const int LyricsBodyLimit=512*1024;
+    static async Task<string> ReadLyricsPayload(Stream source,int limit,CancellationToken cancel){
+        using(var bytes=new MemoryStream()){
+            var buffer=new byte[8192];
+            while(bytes.Length<=limit){
+                cancel.ThrowIfCancellationRequested();
+                int size=await source.ReadAsync(buffer,0,Math.Min(buffer.Length,limit+1-(int)bytes.Length),cancel).ConfigureAwait(false);
+                if(size==0){
+                    bytes.Position=0;
+                    using(var text=new StreamReader(bytes,Encoding.UTF8,true))return text.ReadToEnd();
+                }
+                bytes.Write(buffer,0,size);
+            }
+            return null;
+        }
+    }
+    static void CheckLyricsTrafficCaps(){
+        using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("песня"))){
+            CheckStudio(ReadLyricsPayload(stream,20,CancellationToken.None).GetAwaiter().GetResult()=="песня","Valid UTF-8 lyric responses are preserved");
+        }
+        using(var stream=new MemoryStream(new byte[64])){
+            CheckStudio(ReadLyricsPayload(stream,32,CancellationToken.None).GetAwaiter().GetResult()==null&&stream.Position==33,"Oversized lyric response stops at the byte cap");
+        }
+        using(var stream=new MemoryStream(new byte[64]))
+        using(var cancel=new CancellationTokenSource()){
+            cancel.Cancel();bool cancelled=false;
+            try{ReadLyricsPayload(stream,32,cancel.Token).GetAwaiter().GetResult();}catch(OperationCanceledException){cancelled=true;}
+            CheckStudio(cancelled&&stream.Position==0,"A cancelled lyric request does not read the body");
+        }
+    }
+    async Task<LyricsRecord[]> LyricsResponse(string url,bool multiple,CancellationToken cancel){
+        using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel))
         using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
+            timeout.CancelAfter(TimeSpan.FromSeconds(9));
             request.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/Slot)");
-            using(var reply=await http.SendAsync(request)){
+            using(var reply=await http.SendAsync(request,System.Net.Http.HttpCompletionOption.ResponseHeadersRead,timeout.Token)){
                 if((int)reply.StatusCode==429){
                     var delay=reply.Headers.RetryAfter;DateTime until=DateTime.UtcNow.AddMinutes(2);
                     if(delay!=null&&delay.Delta.HasValue)until=DateTime.UtcNow+delay.Delta.Value;
@@ -799,8 +834,12 @@ public partial class Desk {
                 }
                 if((int)reply.StatusCode!=404&&(int)reply.StatusCode!=429)reply.EnsureSuccessStatusCode();
                 if(!reply.IsSuccessStatusCode)return new LyricsRecord[0];
-                var raw=await reply.Content.ReadAsStringAsync();
-                if(raw.Length>2097152)return new LyricsRecord[0];
+                if(reply.Content.Headers.ContentLength>LyricsBodyLimit)return new LyricsRecord[0];
+                string raw;
+                using(var stream=await reply.Content.ReadAsStreamAsync())
+                using(timeout.Token.Register(()=>stream.Dispose()))
+                    raw=await ReadLyricsPayload(stream,LyricsBodyLimit,timeout.Token);
+                if(raw==null)return new LyricsRecord[0];
                 return multiple?json.Deserialize<LyricsRecord[]>(raw):new[]{json.Deserialize<LyricsRecord>(raw)};
             }
         }
@@ -810,6 +849,7 @@ public partial class Desk {
         if(IsDesignSelfTest)return;
         var music=p.Layout["music"];string key=CurrentLyricsTrack(),onlineKey=CurrentOnlineLyricsKey();
         bool active=!quitting&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
+        if(pendingAutoLyrics!=null&&(!active||session==null||onlineKey!=pendingAutoLyricsKey))pendingAutoLyrics.Cancel();
         if(!active||session==null||String.IsNullOrWhiteSpace(key)){
             lyricsPoll.Stop();if(!findingLyrics)SetLyricStatus(key,"");return;
         }
@@ -823,10 +863,13 @@ public partial class Desk {
         lyricsRetry[onlineKey]=DateTime.UtcNow.AddSeconds(35);
         string name=lyricTrackTitle,artistName=lyricTrackArtist,album=studioTrackAlbum;
         findingLyrics=true;SetLyricStatus(key,"search");
+        var cancel=new CancellationTokenSource();pendingAutoLyrics=cancel;pendingAutoLyricsKey=onlineKey;
         try{
-            Func<bool> current=()=>onlineKey==CurrentOnlineLyricsKey()&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
+            Func<bool> current=()=>!cancel.IsCancellationRequested&&!quitting&&onlineKey==CurrentOnlineLyricsKey()&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
+            await Task.Delay(420,cancel.Token);
+            if(!current()){lyricsRetry.Remove(onlineKey);return;}
             SetLyricVariants(onlineKey,new LyricsRecord[0]);
-            var match=await FindLyrics(name,artistName,album,span,current,rows=>SetLyricVariants(onlineKey,rows));
+            var match=await FindLyrics(name,artistName,album,span,current,rows=>SetLyricVariants(onlineKey,rows),cancel.Token);
             if(!current()){lyricsRetry.Remove(onlineKey);return;}
             if(!CacheLyrics(onlineKey,match)){
                 bool rate=DateTime.UtcNow<lyricsRateUntil;
@@ -834,8 +877,11 @@ public partial class Desk {
                 SetLyricStatus(key,rate?"rate":lyricVariants.Length>0?"variants":"missing");return;
             }
             InvalidateLyrics();PaintTime();SetLyricStatus(key,lyricsOnlineCache.ContainsKey(onlineKey)?(HasLyricClock()?"ready":"position"):"plain");
-        }catch(Exception){if(key==CurrentLyricsTrack())SetLyricStatus(key,"offline");}
-        finally{findingLyrics=false;}
+        }catch(Exception){
+            if(cancel.IsCancellationRequested)lyricsRetry.Remove(onlineKey);
+            else if(key==CurrentLyricsTrack())SetLyricStatus(key,"offline");
+        }
+        finally{pendingAutoLyrics=null;pendingAutoLyricsKey=null;findingLyrics=false;cancel.Dispose();}
     }
     string AutomaticLyricStatus(){
         if(!p.Layout["music"].StudioAutoLyrics)return L("Включите автопоиск и сохраните один раз.","Turn on auto lookup and save once.");

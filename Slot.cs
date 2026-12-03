@@ -31,6 +31,9 @@ public class Profile {
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
     public List<string> RecentAccents=new List<string>();
     public bool StudioMotion=true, StudioNeutralLayout=false, StudioWelcomePending=false;
+    public string StudioSelectedWallpaper="";
+    public Dictionary<string,string> LayoutPresetBackdrops=new Dictionary<string,string>();
+    [ScriptIgnore] public bool FreshInstall; // A missing file, not just a missing field.
     public Dictionary<string,Dictionary<string,StudioCoordinate>> LayoutPresets = new Dictionary<string,Dictionary<string,StudioCoordinate>>(); public Dictionary<string,StudioBlock[]> StudioBlocks = new Dictionary<string,StudioBlock[]>();
     public DateTime Updated;
 }
@@ -76,13 +79,55 @@ public partial class Desk : Window {
     static Profile ReadProfile(string profilePath){
         bool hasProfile=File.Exists(profilePath)||File.Exists(profilePath+".bak");
         foreach(string path in new[]{profilePath,profilePath+".bak"})try{var loaded=json.Deserialize<Profile>(File.ReadAllText(path));if(loaded!=null)return loaded;}catch(IOException){}catch(ArgumentException){}catch(InvalidOperationException){}
-        return new Profile{StudioWelcomePending=!hasProfile};
+        return new Profile{StudioWelcomePending=!hasProfile,FreshInstall=!hasProfile};
     }
-    void Save() {
-        if(IsDesignSelfTest)return;
+    bool SaveProfile() {
+        if(IsDesignSelfTest)return false;
 
-        try { Directory.CreateDirectory(folder); File.WriteAllText(file+".tmp",json.Serialize(p)); if(File.Exists(file)) File.Replace(file+".tmp",file,file+".bak"); else File.Move(file+".tmp",file); }
-        catch(IOException) { }
+        try { Directory.CreateDirectory(folder); File.WriteAllText(file+".tmp",json.Serialize(p)); if(File.Exists(file)) File.Replace(file+".tmp",file,file+".bak"); else File.Move(file+".tmp",file); return true; }
+        catch(IOException) { return false; }
+        catch(UnauthorizedAccessException) { return false; }
+    }
+    void Save(){SaveProfile();}
+    static Placement InitialPlacement(Profile settings,string id,int index,bool preview){
+        return new Placement{X=settings.X+(index/3)*245,Y=settings.Y+(index%3)*130,
+            Visible=!settings.StudioWelcomePending&&(id=="music"||(id=="clock"&&settings.Clock)||(id=="weather"&&settings.Weather)),
+            StudioAutoLyrics=id=="music"&&settings.FreshInstall&&!preview};
+    }
+    static bool ShouldProvisionStartup(Profile settings,bool preview){return settings.FreshInstall&&!preview;}
+    void ProvisionFirstRunStartup(){
+        if(!ShouldProvisionStartup(p,IsDesignPreview))return;
+        // Persist the fresh settings before touching Run. A later Windows/user opt-out
+        // must never be treated as an unprocessed default on startup.
+        if(!SaveProfile())return;
+        p.FreshInstall=false;
+        if(!StartupEnabled())SetStartup(true);
+    }
+    static void CheckFirstRunDefaults(string filename){
+        var profilePath=filename+".first-run-"+Guid.NewGuid().ToString("N")+".json";
+        var first=ReadProfile(profilePath);
+        var music=InitialPlacement(first,"music",0,false);
+        CheckStudio(first.AutoUpdate&&first.StayDesktop&&first.HideSwitcher&&first.StudioMotion&&first.StudioWelcomePending&&
+            !music.Visible&&music.StudioLyrics&&music.StudioAutoLyrics,"Clean defaults and hidden first-run player");
+        CheckStudio(ShouldProvisionStartup(first,false)&&!ShouldProvisionStartup(first,true)&&!InitialPlacement(first,"music",0,true).StudioAutoLyrics,
+            "Preview never provisions sign-in or default online lyrics");
+        first.Layout["music"]=music;
+        File.WriteAllText(profilePath,json.Serialize(first));
+        var restarted=ReadProfile(profilePath);
+        CheckStudio(!ShouldProvisionStartup(restarted,false)&&restarted.Layout["music"].StudioAutoLyrics&&restarted.StudioWelcomePending,
+            "Fresh defaults persist exactly once, even before onboarding closes");
+        File.WriteAllText(profilePath,"{\"AutoUpdate\":false,\"HideSwitcher\":false,\"StayDesktop\":false,\"StudioMotion\":false,\"Layout\":{\"music\":{\"StudioLyrics\":false,\"StudioAutoLyrics\":false}}}");
+        var saved=ReadProfile(profilePath);
+        CheckStudio(!ShouldProvisionStartup(saved,false)&&!saved.AutoUpdate&&!saved.HideSwitcher&&!saved.StayDesktop&&!saved.StudioMotion&&
+            !saved.Layout["music"].StudioLyrics&&!saved.Layout["music"].StudioAutoLyrics,"Existing saved opt-outs stay off");
+        File.WriteAllText(profilePath,"{\"Layout\":{\"music\":{}}}");
+        var legacy=ReadProfile(profilePath);
+        CheckStudio(!ShouldProvisionStartup(legacy,false)&&legacy.Layout["music"].StudioLyrics&&!legacy.Layout["music"].StudioAutoLyrics&&
+            !InitialPlacement(legacy,"music",0,false).StudioAutoLyrics,"Existing profiles keep their prior effective lookup defaults");
+        File.WriteAllText(profilePath,"{");
+        var unreadable=ReadProfile(profilePath);
+        CheckStudio(!ShouldProvisionStartup(unreadable,false)&&!InitialPlacement(unreadable,"music",0,false).StudioAutoLyrics,
+            "Unreadable old profile is not mistaken for a fresh install");
     }
     async Task Connect() {
         if(quitting||connectingMedia||manager!=null)return;
@@ -395,12 +440,13 @@ public partial class Desk : Window {
             if(hit!=null){lat=hit.latitude;lon=hit.longitude;name=hit.name;}
             else if(name.Length>0&&name!=p.City){message.Text=L("Выберите город из подсказок.","Select a city from the suggestions.");return;}
             try{
-                if(!IsDesignPreview&&StartupEnabled()!=(startup.IsChecked==true))SetStartup(startup.IsChecked==true);
+                bool startupChanged=IsDesignPreview||StartupEnabled()==(startup.IsChecked==true)||SetStartup(startup.IsChecked==true);
+                if(!startupChanged)startup.IsChecked=StartupEnabled();
                 if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";p.WeatherCode=null;p.WeatherIsDay=null;p.WeatherConditionChecked=false;retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;
                 p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
-                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите Slot.","Saved. Restart Slot."):L("Сохранено","Saved");
+                SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=!startupChanged?L("Остальные настройки сохранены. Windows не разрешила изменить автозапуск.","Other settings saved. Windows did not let Slot change startup."):(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите Slot.","Saved. Restart Slot."):L("Сохранено","Saved");
             }catch(Exception){message.Text=L("Не удалось сохранить настройки.","Could not save your settings.");}
         },true);
         StudioSettings(w,appearance,motion,desktop,weatherPanel,advanced,apply,message);

@@ -16,20 +16,17 @@ public partial class Desk {
 
     sealed class MusicWave:FrameworkElement {
         readonly double[] levels=new double[48];
-        readonly double[] rhythm=new double[48];
         readonly double[] phase=new double[48];
         readonly bool preview;
-        int style,count,frame;
+        int style,count;
+        bool frequencyMode;
         double gain,release,widthFraction,x,y;
         bool side,flip;
         Brush ink,edge;
         public MusicWave(bool demo){preview=demo;Name="MusicVisualizer";IsHitTestVisible=false;ClipToBounds=true;
-            // Each column belongs to a fixed horizontal position. Its motion is a stylized session peak, not an FFT.
-            for(int i=0;i<levels.Length;i++){
-                rhythm[i]=.15+((i*37+13)%71)/170.0;
-                phase[i]=((i*53+7)%97)*.0648;
-            }
-            System.Windows.Automation.AutomationProperties.SetName(this,L("Визуализатор звука","Audio visualizer"));
+            // The settings preview is illustrative. Live positions are always stationary frequency bands.
+            for(int i=0;i<levels.Length;i++)phase[i]=((i*53+7)%97)*.0648;
+            SetMode(false);
         }
         public void SetLook(Placement pos,Brush fallbackInk,Brush fallbackAccent){
             var look=pos.Look;
@@ -51,22 +48,36 @@ public partial class Desk {
             edge=secondary==null?fallbackAccent:ColorBrush(secondary);
             InvalidateVisual();
         }
-        public void Clear(){Array.Clear(levels,0,levels.Length);frame=0;InvalidateVisual();}
+        void SetMode(bool spectrum){
+            frequencyMode=spectrum;
+            var state=preview?L("Пример визуализатора","Sample visualizer"):
+                spectrum?L("Частоты: басы слева, высокие справа","Frequency spectrum: lows on the left, highs on the right"):
+                L("Визуализатор: только громкость","Audio visualizer: volume only");
+            System.Windows.Automation.AutomationProperties.SetName(this,state);ToolTip=state;
+        }
+        public void Clear(){Array.Clear(levels,0,levels.Length);SetMode(false);InvalidateVisual();}
+        internal bool HasFrequencyBands{get{return frequencyMode;}}
         double ShapeAt(int i){
             double t=i/(double)Math.Max(1,count-1);
             if(style==1||style==2)return .80+.20*Math.Sin(t*Math.PI);
             return .18+.82*Math.Pow(Math.Sin(t*Math.PI),.60);
         }
-        public void Advance(double raw){
+        public void Advance(double raw,double[] bands=null){
+            bool spectrum=bands!=null&&bands.Length==PlaybackSpectrumAnalyzer.Bands;
             double intensity=raw>.0004?Math.Min(1,Math.Sqrt(raw)*gain):0;
-            frame++;
-            bool changed=false;
+            bool changed=spectrum!=frequencyMode;
+            if(changed){SetMode(spectrum);Array.Clear(levels,0,levels.Length);}
             for(int i=0;i<count;i++){
-                double variation=.20+.80*(.5+.5*Math.Sin(frame*rhythm[i]+phase[i]));
-                double target=intensity*ShapeAt(i)*variation;
+                double target=intensity*ShapeAt(i);
+                if(spectrum){
+                    int first=i*bands.Length/count,last=(i+1)*bands.Length/count;
+                    double maximum=0;
+                    for(int e=first;e<last;e++)maximum=Math.Max(maximum,bands[e]);
+                    target=Math.Min(1,maximum*gain);
+                }
                 double before=levels[i];
                 levels[i]+=(target-before)*(target>before?.92-release*.30:.52-release*.43);
-                if(intensity==0&&levels[i]<.006)levels[i]=0;
+                if(target==0&&levels[i]<.006)levels[i]=0;
                 changed|=before!=levels[i];
             }
             if(changed)InvalidateVisual();
@@ -88,8 +99,15 @@ public partial class Desk {
         protected override void OnRender(DrawingContext dc){
             base.OnRender(dc);
             if(count<2||ActualWidth<4||ActualHeight<4||ink==null)return;
-            double width=(ActualWidth-2)*(side?1:widthFraction),height=(ActualHeight-2)*.82,step=width/count;
-            double x0=1+(ActualWidth-2-width)*(.5+x*.5),y0=1+(ActualHeight-2-height)*(.5+y*.5);
+            bool meterLabel=!preview&&!frequencyMode&&ActualWidth>=28&&ActualHeight>=20;
+            double textSpace=meterLabel?10:0, available=ActualHeight-textSpace;
+            double width=(ActualWidth-2)*(side?1:widthFraction),height=(available-2)*.82,step=width/count;
+            double x0=1+(ActualWidth-2-width)*(.5+x*.5),y0=textSpace+1+(available-2-height)*(.5+y*.5);
+            if(meterLabel){
+                string caption=ActualWidth>=64?L("ГРОМКОСТЬ","VOLUME"):L("ГРОМ.","VOL");
+                var text=new FormattedText(caption,UiCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),8,edge);
+                dc.DrawText(text,new Point(Math.Max(1,ActualWidth-text.Width-1),0));
+            }
             // Side slots reserve their own column; offsets remain inside the element, away from title/controls.
             if(side){width*=.86;step=width/count;x0=1+(ActualWidth-2-width)*(.5+x*.5);}
             double half=y0+height*.5,bottom=y0+height;
@@ -176,8 +194,33 @@ public partial class Desk {
                 draft.Look.WaveSmooth==defaults.WaveSmooth&&!draft.Look.Colors.ContainsKey("wave-accent")&&draft.Look.Colors["text"]=="#332211",
                 "Wave reset only restores the visualizer");
             CheckStudio(System.Linq.Enumerable.Single(System.Linq.Enumerable.OfType<ComboBox>(StudioTestChildren(editor)),v=>v.Name=="MusicWaveSlot").SelectedIndex==0,"Wave reset also refreshes the controls");
+            CheckPlaybackSpectrum(liveWave);
             CheckStudio(SessionPeaks.MatchesName("Spotify","SPOTIFY.exe")&&!SessionPeaks.MatchesName("Game","SPOTIFY.exe"),"Meter matches only the selected app");
         }finally{pos.Look=original;PaintVisualizerLook(pos);ApplyMusicLayout(pos);}
+    }
+
+    static void CheckPlaybackSpectrum(MusicWave live){
+        CheckStudio(SessionPeaks.AllowsSpectrum("Spotify.exe")&&SessionPeaks.AllowsSpectrum("ru.yandex.desktop.music")&&
+            !SessionPeaks.AllowsSpectrum("chrome.exe")&&!SessionPeaks.AllowsSpectrum("ru.yandex.desktop.music.preview"),"PCM capture is restricted to known desktop players");
+        var analyzer=new PlaybackSpectrumAnalyzer();
+        var pcm=new short[PlaybackSpectrumAnalyzer.Size*2];
+        int previous=-1;
+        foreach(double hz in new[]{85d,1000d,6500d}){
+            for(int i=0;i<PlaybackSpectrumAnalyzer.Size;i++){
+                pcm[i*2]=(short)(16000*Math.Sin(2*Math.PI*hz*i/ProcessAudioSpectrum.SampleRate));pcm[i*2+1]=(short)-pcm[i*2];
+            }
+            var bars=analyzer.Append(pcm,PlaybackSpectrumAnalyzer.Size,false);
+            int peak=0;for(int b=1;b<bars.Length;b++)if(bars[b]>bars[peak])peak=b;
+            CheckStudio(peak>previous&&bars[peak]>.4&&PlaybackSpectrumAnalyzer.FrequencyEdge(peak)<=hz*1.35&&
+                PlaybackSpectrumAnalyzer.FrequencyEdge(peak+1)>=hz*.70,"Real stereo signal has the expected low, mid or high FFT peak");
+            live.Clear();live.Advance(.4,bars);
+            CheckStudio(live.HasFrequencyBands,"Production visualizer consumes real FFT bands");
+            previous=peak;
+        }
+        var silent=analyzer.Append(pcm,PlaybackSpectrumAnalyzer.Size,true);
+        CheckStudio(Array.TrueForAll(silent,value=>value==0),"Silent PCM clears frequency bands");
+        live.Advance(.4);
+        CheckStudio(!live.HasFrequencyBands,"Unavailable spectrum switches to labeled volume-only");
     }
 
     void PaintVisualizerLook(Placement pos){if(liveWave!=null)liveWave.SetLook(pos,ThemeWidgetInk(pos),ThemeWidgetAccent(pos));}
@@ -194,7 +237,7 @@ public partial class Desk {
         waveSource=new SessionPeaks(source);
         if(waveTimer==null){
             waveTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(42)};
-            waveTimer.Tick+=(sender,args)=>{if(waveSource!=null)liveWave.Advance(waveSource.Level);};
+            waveTimer.Tick+=(sender,args)=>{if(waveSource!=null)liveWave.Advance(waveSource.Level,waveSource.Spectrum);};
         }
         waveTimer.Start();
     }
@@ -236,8 +279,8 @@ public partial class Desk {
     }
     void PopulateMusicVisualizerOptions(StackPanel content,Placement draft,Action redraw){
         var look=draft.Look;
-        var hint=Label(L("Реагирует на громкость воспроизведения. Микрофон не используется. В превью показан пример.",
-            "Reacts to playback levels. It does not use a microphone. The preview shows a sample."),12,StudioMuted);
+        var hint=Label(L("В приложениях Spotify и Яндекс Музыки: басы слева, высокие справа. Если Windows не отдаёт частоты, показывается только громкость. Без микрофона и записи. В превью показан пример.",
+            "In the Spotify and Yandex Music desktop apps: bass on the left, highs on the right. When Windows cannot supply frequencies, this is a volume meter only. No microphone or recording. The preview shows a sample."),12,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;hint.Margin=new Thickness(0,0,0,10);content.Children.Add(hint);
         WaveChoicePicker(content,"MusicWaveStyle",L("Форма волны","Wave style"),WaveStyles,
             new[]{L("Зеркальная волна","Mirrored wave"),L("Столбики","Bars"),L("Пиксельный эквалайзер","Pixel bars"),L("Линия","Line"),L("Точки","Dots"),L("Плавная линия","Smooth line"),L("Силуэт","Silhouette"),L("Зеркальные точки","Mirrored dots")},

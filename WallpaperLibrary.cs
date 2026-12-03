@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+
+public partial class Desk {
+    public sealed class WallpaperCardSpec {
+        public readonly string Key,Category,TitleRu,TitleEn,DescriptionRu,DescriptionEn,TintA,TintB,TintC,Motif,BackdropKey;
+        public WallpaperCardSpec(string key,string category,string titleRu,string titleEn,string descriptionRu,string descriptionEn,
+            string a,string b,string c,string motif,string backdropKey=null){
+            Key=key;Category=category;TitleRu=titleRu;TitleEn=titleEn;DescriptionRu=descriptionRu;DescriptionEn=descriptionEn;
+            TintA=a;TintB=b;TintC=c;Motif=motif;BackdropKey=backdropKey??key;
+        }
+        public string Title{get{return L(TitleRu,TitleEn);}}
+        public string Description{get{return L(DescriptionRu,DescriptionEn);}}
+    }
+    static readonly WallpaperCardSpec[] WallpaperCards={
+        new WallpaperCardSpec("shore","static","Тихий берег","Quiet shore","Холодный синий, туман и мягкие волны.","Cool blue, mist, and gentle waves.","#142E46","#346887","#C2DDEB","shore"),
+        new WallpaperCardSpec("graphite","static","Графит","Graphite","Спокойный тёмный фон для ярких виджетов.","A quiet dark background for bright widgets.","#151C27","#323746","#8490A6","graphite"),
+        new WallpaperCardSpec("dawn","static","Ранний свет","First light","Абрикосовый свет на лавандовом горизонте.","Apricot light over a lavender horizon.","#3C3259","#A46883","#FFCCA7","dawn"),
+        new WallpaperCardSpec("aurora","animated","Северное сияние","Northern lights","Мягкое движение бирюзы и фиолетового света.","Soft teal and violet light in motion.","#13203B","#304483","#69E8C4","aurora"),
+        new WallpaperCardSpec("orbit","animated","Орбита","Orbit","Синие орбиты и светящееся ядро.","Blue orbits around a luminous core.","#161C39","#3B50A2","#A1BBF9","orbit"),
+        new WallpaperCardSpec("embers","animated","Тёплый шлейф","Ember trail","Медленные переливы тёплого света.","Slowly shifting warm light.","#31273E","#96505E","#F9AE82","embers"),
+        new WallpaperCardSpec("minimal","preset","Чистый стол","Clean desktop","Часы и погода на спокойном фоне.","Clock and weather on a quiet background.","#202B38","#365261","#B5D9D4","shore","shore"),
+        new WallpaperCardSpec("work","preset","Рабочий день","Workday","Задачи, календарь и часы на одной схеме.","Tasks, calendar, and clock in one layout.","#252F42","#4C6490","#BDBDEA","graphite","graphite"),
+        new WallpaperCardSpec("music","preset","Музыкальный уголок","Music corner","Плеер и часы на фоне северного сияния.","Music and clock over northern lights.","#212446","#5E5DA6","#9CE7C1","aurora","aurora")
+    };
+    static WallpaperCardSpec FindWallpaperCard(string key){return WallpaperCards.FirstOrDefault(x=>x.Key==key);}
+    static string WallpaperCategoryCaption(string category){
+        return category=="static"?L("Статичные","Static"):category=="animated"?L("Анимированные","Animated"):
+            category=="preset"?L("Готовые раскладки","Ready-made layouts"):L("Все","All");
+    }
+    static Color WallpaperAlpha(string color,byte alpha){
+        var c=ColorBrush(color).Color;return Color.FromArgb(alpha,c.R,c.G,c.B);
+    }
+    static Brush WallpaperLinear(string a,string b,Point start,Point end){
+        return new LinearGradientBrush(ColorBrush(a).Color,ColorBrush(b).Color,start,end);
+    }
+    static RadialGradientBrush WallpaperGlow(string color,byte opacity){
+        var brush=new RadialGradientBrush(WallpaperAlpha(color,opacity),WallpaperAlpha(color,0));
+        brush.GradientStops.Insert(1,new GradientStop(WallpaperAlpha(color,(byte)(opacity/2)),.48));return brush;
+    }
+    static void WallpaperRidge(DrawingContext dc,string path,Brush fill,Brush stroke=null,double weight=1){
+        dc.DrawGeometry(fill,stroke==null?null:new Pen(stroke,weight),Geometry.Parse(path));
+    }
+    static Brush WallpaperCardBrush(WallpaperCardSpec entry){
+        if(entry==null)return StudioNeutral;
+        var scene=new DrawingGroup();
+        using(var dc=scene.Open()){
+            var basePaint=new LinearGradientBrush{StartPoint=new Point(.02,.04),EndPoint=new Point(.94,.89)};
+            basePaint.GradientStops.Add(new GradientStop(ColorBrush(entry.TintA).Color,0));
+            basePaint.GradientStops.Add(new GradientStop(ColorBrush(entry.TintB).Color,.7));
+            basePaint.GradientStops.Add(new GradientStop(ColorBrush(entry.TintA).Color,1));
+            dc.DrawRectangle(basePaint,null,new Rect(0,0,480,250));
+            dc.PushClip(new RectangleGeometry(new Rect(0,0,480,250)));
+            var haze=WallpaperGlow(entry.TintC,134);
+            if(entry.Motif=="graphite"){
+                dc.DrawEllipse(haze,null,new Point(329,96),234,184);
+                var edge=new SolidColorBrush(WallpaperAlpha(entry.TintC,112));
+                for(int i=0;i<6;i++)WallpaperRidge(dc,"M "+(90+i*22)+",250 L "+(250+i*21)+",28 "+(480+i*13)+",28",null,edge,.8);
+                var wash=new SolidColorBrush(WallpaperAlpha(entry.TintA,154));
+                WallpaperRidge(dc,"M 0,250 L 169,56 420,56 265,250 Z",wash);
+                WallpaperRidge(dc,"M 198,250 L 390,0 480,0 480,94 357,250 Z",new SolidColorBrush(WallpaperAlpha(entry.TintC,46)));
+            }else if(entry.Motif=="orbit"){
+                var thin=new Pen(new SolidColorBrush(WallpaperAlpha(entry.TintC,105)),1);
+                dc.DrawEllipse(haze,null,new Point(282,110),202,150);
+                dc.PushTransform(new RotateTransform(-18,282,110));
+                for(int i=0;i<4;i++)dc.DrawEllipse(null,thin,new Point(282,110),79+i*24,23+i*10);
+                dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,200)),null,new Point(282,110),28,28);
+                dc.DrawEllipse(Brushes.White,null,new Point(380,117),2.6,2.6);dc.Pop();
+            }else if(entry.Motif=="aurora"||entry.Motif=="embers"){
+                dc.DrawEllipse(haze,null,new Point(305,85),279,123);
+                var lighter=new SolidColorBrush(WallpaperAlpha(entry.TintC,100));var soft=new SolidColorBrush(WallpaperAlpha(entry.TintC,57));
+                WallpaperRidge(dc,"M -30,197 C 72,247 147,45 258,46 C 347,46 374,118 518,24 L 518,48 C 387,163 342,79 254,84 C 153,90 96,270 -30,226 Z",soft);
+                WallpaperRidge(dc,"M -22,188 C 99,223 151,39 255,35 C 351,29 413,112 500,45",null,lighter,2.5);
+                WallpaperRidge(dc,"M -22,215 C 99,250 157,64 272,68 C 354,68 412,152 503,71",null,soft,1.3);
+                WallpaperRidge(dc,"M -12,235 C 106,252 165,98 278,101 C 345,102 423,164 507,107",null,soft,1.1);
+                for(int i=0;i<21;i++){
+                    double x=(i*127+13)%480,y=(i*37+7)%194,r=i%6==0?1.42:.75;
+                    dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,(byte)(72+i%4*22))),null,new Point(x,y),r,r);
+                }
+            }else{
+                dc.DrawEllipse(haze,null,new Point(326,92),214,166);
+                if(entry.Motif=="dawn")dc.DrawEllipse(new SolidColorBrush(WallpaperAlpha(entry.TintC,208)),null,new Point(335,102),32,32);
+                WallpaperRidge(dc,"M 0,164 C 110,106 140,132 206,151 C 291,179 341,103 480,122 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintC,66)));
+                WallpaperRidge(dc,"M 0,190 C 75,142 139,168 197,190 C 278,218 381,130 480,149 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintB,185)));
+                WallpaperRidge(dc,"M 0,225 C 92,183 158,209 236,221 C 331,233 398,186 480,199 L 480,250 0,250 Z",
+                    new SolidColorBrush(WallpaperAlpha(entry.TintA,224)));
+                WallpaperRidge(dc,"M 0,209 C 116,151 184,221 287,195 C 365,175 411,163 480,172",
+                    null,new SolidColorBrush(WallpaperAlpha(entry.TintC,85)),1.2);
+            }
+            dc.Pop();
+        }
+        scene.Freeze();var brush=new DrawingBrush(scene){Stretch=Stretch.UniformToFill};brush.Freeze();return brush;
+    }
+    static void WallpaperPresetWidgets(DrawingContext dc,WallpaperCardSpec entry){
+        var fill=ColorBrush("#E11B2738");var ink=ColorBrush("#FFF5FC");var muted=ColorBrush(entry.TintC);var edge=new Pen(muted,1.25);
+        var boxes=entry.Key=="minimal"?new[]{new Rect(35,42,158,66),new Rect(35,123,128,55)}:
+            entry.Key=="work"?new[]{new Rect(31,43,161,116),new Rect(207,43,120,75),new Rect(343,43,98,54)}:
+            new[]{new Rect(35,57,199,112),new Rect(263,57,130,57)};
+        for(int i=0;i<boxes.Length;i++){
+            var rect=boxes[i];dc.DrawRoundedRectangle(fill,edge,rect,7,7);
+            double x=rect.X+10,y=rect.Y+11;
+            if(entry.Key=="music"&&i==0){
+                dc.DrawRoundedRectangle(WallpaperLinear(entry.TintC,entry.TintB,new Point(),new Point(1,1)),null,new Rect(x,y,45,46),5,5);x+=56;
+            }
+            int bars=i==0&&rect.Height>74?4:2;
+            for(int j=0;j<bars;j++){
+                if(entry.Key=="work"&&i==0)dc.DrawEllipse(j==0?muted:null,new Pen(muted,.8),new Point(x+4,y+3+j*18),3.7,3.7);
+                double extra=entry.Key=="work"&&i==0?13:0;
+                dc.DrawRoundedRectangle(j==0?ink:muted,null,new Rect(x+extra,y+j*18,Math.Min(68-j*8,rect.Right-x-extra-8),j==0?7:4),2,2);
+            }
+        }
+    }
+    static FrameworkElement WallpaperCardArt(WallpaperCardSpec entry,bool animate){
+        var preview=new Grid{Background=WallpaperCardBrush(entry),ClipToBounds=true,IsHitTestVisible=false};
+        if(entry.Category=="preset"){
+            var detail=new DrawingGroup();
+            using(var dc=detail.Open()){
+                dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,480,250));WallpaperPresetWidgets(dc,entry);
+            }
+            detail.Freeze();preview.Children.Add(new Rectangle{Fill=new DrawingBrush(detail){Stretch=Stretch.UniformToFill}});
+        }
+        if(entry.Category=="animated"&&animate&&SystemParameters.ClientAreaAnimation&&!IsDesignSelfTest){
+            var glow=WallpaperGlow(entry.TintC,170);
+            glow.Center=new Point(.5,.4);glow.GradientOrigin=new Point(.45,.44);
+            var translate=new TranslateTransform(-.20,.04);glow.RelativeTransform=translate;
+            var haze=new Rectangle{Fill=glow,Opacity=.48};preview.Children.Add(haze);
+            var duration=TimeSpan.FromSeconds(entry.Motif=="orbit"?8.5:6.5);
+            preview.Loaded+=(sender,args)=>{
+                var cycle=new DoubleAnimation(-.22,.25,duration){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
+                    EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+                translate.BeginAnimation(TranslateTransform.XProperty,cycle);
+                haze.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.25,.58,TimeSpan.FromSeconds(4.5)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+            };
+            preview.Unloaded+=(sender,args)=>{translate.BeginAnimation(TranslateTransform.XProperty,null);haze.BeginAnimation(UIElement.OpacityProperty,null);};
+        }
+        return preview;
+    }
+
+    Border WallpaperLibraryCard(WallpaperCardSpec spec,Action open,Action apply){
+        var body=new StackPanel();
+        var art=new Grid{Height=139,ClipToBounds=true};art.Children.Add(WallpaperCardArt(spec,false));
+        var pill=Label(WallpaperCategoryCaption(spec.Category),10,Brushes.White);pill.FontWeight=FontWeights.SemiBold;
+        var fill=new Border{Child=pill,Background=ColorBrush("#DB1C2635"),CornerRadius=new CornerRadius(10),Padding=new Thickness(9,3,9,3),Margin=new Thickness(10,9,0,0),
+            HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};art.Children.Add(fill);
+        body.Children.Add(art);
+        var text=new StackPanel{Margin=new Thickness(12,9,12,10)};
+        var caption=StudioTitle(spec.Title,16);caption.TextTrimming=TextTrimming.CharacterEllipsis;text.Children.Add(caption);
+        var description=Label(spec.Description,11,StudioMuted);description.TextWrapping=TextWrapping.Wrap;description.MinHeight=35;text.Children.Add(description);
+        var actions=new UniformGrid{Columns=2,Margin=new Thickness(0,7,0,0)};
+        var preview=StudioButton(L("Предпросмотр","Preview"),open);preview.Name="WallpaperCardPreview";preview.Padding=new Thickness(3);
+        System.Windows.Automation.AutomationProperties.SetName(preview,L("Предпросмотр: ","Preview: ")+spec.Title);actions.Children.Add(preview);
+        var choose=StudioButton(spec.Category=="preset"?L("Раскладка","Layout"):L("На схему","Use in My Widgets"),apply,true);choose.Name="WallpaperCardChoose";choose.Padding=new Thickness(3);
+        System.Windows.Automation.AutomationProperties.SetName(choose,(spec.Category=="preset"?L("Открыть раскладку: ","Open layout: "):L("Использовать на схеме: ","Use in My Widgets: "))+spec.Title);
+        actions.Children.Add(choose);text.Children.Add(actions);body.Children.Add(text);
+        var card=StudioCard(body,0);card.Tag=spec.Key;card.Name="WallpaperLibraryCard";card.ClipToBounds=true;card.Margin=new Thickness(0,0,10,10);return card;
+    }
+    void ShowWallpaperLibrary(){
+        if(editor!=null)editor.Close();refreshPlacementPage=null;
+        var page=new DockPanel{Name="WallpaperLibraryPage",Margin=new Thickness(24,0,14,12)};
+        var header=new StackPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(header,Dock.Top);page.Children.Add(header);
+        var title=StudioTitle(L("Библиотека обоев","Wallpaper library"),31);header.Children.Add(title);
+        var hint=Label(L("Живые и статичные фоны для схемы в «Моих виджетах». Готовые раскладки можно проверить перед применением.",
+            "Live and static backgrounds for the My Widgets map. Preview ready-made layouts before applying them."),13,StudioMuted);
+        hint.TextWrapping=TextWrapping.Wrap;header.Children.Add(hint);
+        var choices=new WrapPanel{Margin=new Thickness(0,8,0,0)};header.Children.Add(choices);
+        var filters=new Dictionary<string,Button>();string category="all";
+        var scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(scroll);
+        var surface=new StackPanel();scroll.Content=surface;
+        var detail=new ContentControl{Name="WallpaperLibraryDetail",Visibility=Visibility.Collapsed};surface.Children.Add(detail);
+        var grid=new WrapPanel{Name="WallpaperLibraryCards"};surface.Children.Add(grid);
+        var empty=Label(L("Нет обоев в этой категории","No wallpapers in this category"),13,StudioMuted);
+        empty.Visibility=Visibility.Collapsed;surface.Children.Add(empty);
+        Action<WallpaperCardSpec> choose=spec=>{
+            if(spec.Category=="preset")OpenWallpaperPreset(spec.Key);else SetLibraryWallpaper(spec);
+        };
+        Action<WallpaperCardSpec> open=spec=>{
+            var selection=new DockPanel{Margin=new Thickness(12)};
+            var top=new DockPanel{Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(top,Dock.Top);selection.Children.Add(top);
+            var close=StudioButton("×",()=>{detail.Content=null;detail.Visibility=Visibility.Collapsed;});
+            close.Name="WallpaperDetailClose";close.MinWidth=30;close.Padding=new Thickness(2);
+            System.Windows.Automation.AutomationProperties.SetName(close,L("Закрыть предпросмотр","Close wallpaper preview"));DockPanel.SetDock(close,Dock.Right);top.Children.Add(close);
+            var head=new StackPanel();head.Children.Add(StudioTitle(spec.Title,19));
+            head.Children.Add(Label(spec.Description,11,StudioMuted));top.Children.Add(head);
+            var art=WallpaperCardArt(spec,p.StudioMotion);art.Height=244;DockPanel.SetDock(art,Dock.Top);selection.Children.Add(art);
+            var foot=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,9,0,0)};
+            foot.Children.Add(StudioButton(spec.Category=="preset"?L("Открыть раскладку","Open layout"):L("На схему","Use in My Widgets"),()=>choose(spec),true));
+            if(spec.Category=="animated"){
+                var state=Label(p.StudioMotion&&SystemParameters.ClientAreaAnimation?L("Живой предпросмотр","Live preview"):
+                    L("Анимации отключены","Animations are off"),11,StudioMuted);
+                state.VerticalAlignment=VerticalAlignment.Center;foot.Children.Add(state);
+            }
+            selection.Children.Add(foot);detail.Content=StudioCard(selection,0);
+            ((Border)detail.Content).Margin=new Thickness(0,0,10,13);
+            detail.Visibility=Visibility.Visible;scroll.ScrollToTop();
+        };
+        Action size=()=>{
+            double width=scroll.ViewportWidth>0?scroll.ViewportWidth:page.ActualWidth;if(width<=0)width=800;
+            int columns=width>=760?3:width>=420?2:1;
+            double each=Math.Max(132,Math.Floor((width-29)/columns)-10);
+            foreach(var card in grid.Children.OfType<Border>())card.Width=each;
+        };
+        Action populate=()=>{
+            grid.Children.Clear();
+            foreach(var item in WallpaperCards.Where(x=>category=="all"||x.Category==category)){
+                var entry=item;grid.Children.Add(WallpaperLibraryCard(entry,()=>open(entry),()=>choose(entry)));
+            }
+            empty.Visibility=ShowIf(grid.Children.Count==0);
+            foreach(var filter in filters){
+                filter.Value.Background=filter.Key==category?StudioSelected:StudioPanel;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(filter.Value,filter.Key==category?L("Выбрано","Selected"):"");
+            }
+            size();
+        };
+        foreach(string value in new[]{"all","static","animated","preset"}){
+            string key=value;var filter=StudioButton(WallpaperCategoryCaption(key),()=>{
+                category=key;detail.Content=null;detail.Visibility=Visibility.Collapsed;populate();scroll.ScrollToTop();
+            });
+            filter.Name="WallpaperFilter_"+key;choices.Children.Add(filter);filters.Add(key,filter);
+        }
+        scroll.SizeChanged+=(sender,args)=>size();
+        scroll.ScrollChanged+=(sender,args)=>{if(Math.Abs(args.ViewportWidthChange)>.5)size();};
+        SetStudioSection("Обои",page);populate();
+    }
+    void CheckWallpaperLibrary(){
+        ShowWallpaperLibrary();
+        var cards=StudioTestChildren(studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperLibraryCards");
+        CheckStudio(cards.Children.Count==WallpaperCards.Length&&WallpaperCards.Length>=9&&WallpaperCards.Select(x=>x.Key).Distinct().Count()==WallpaperCards.Length&&WallpaperCards.All(x=>WallpaperCardBrush(x) is DrawingBrush),
+            "Wallpaper gallery has nine local illustrations and unique keys");
+        var animated=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="WallpaperFilter_animated");
+        animated.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(cards.Children.Count>=3&&cards.Children.OfType<Border>().All(x=>FindWallpaperCard((string)x.Tag).Category=="animated"),
+            "Wallpaper gallery can filter to animated entries");
+        var open=StudioTestChildren(cards.Children[0]).OfType<Button>().Single(x=>x.Name=="WallpaperCardPreview");
+        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var detail=StudioTestChildren(studioContent).OfType<ContentControl>().Single(x=>x.Name=="WallpaperLibraryDetail");
+        CheckStudio(detail.Visibility==Visibility.Visible&&detail.Content!=null,"Local fallback wallpaper stays previewable without animations");
+        var close=StudioTestChildren(detail).OfType<Button>().Single(x=>x.Name=="WallpaperDetailClose");
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(detail.Visibility==Visibility.Collapsed,"Wallpaper preview dismisses without applying the entry");
+        var presets=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="WallpaperFilter_preset");
+        presets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(cards.Children.Count>=3&&cards.Children.OfType<Border>().All(x=>FindWallpaperCard((string)x.Tag).Category=="preset")&&
+            WallpaperCards.Where(x=>x.Category=="preset").All(x=>FindWallpaperCard(x.BackdropKey)!=null&&FindWallpaperCard(x.BackdropKey).Category!="preset"),
+            "Ready layouts have a dedicated filter");
+        ShowStudioLibrary();
+    }
+}
