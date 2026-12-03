@@ -125,6 +125,7 @@ public partial class Desk {
             "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
         sizing.Children.Add(pinHint);if(presetMode)locked.Visibility=pinAbove.Visibility=pinHint.Visibility=Visibility.Collapsed;
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
+        if(kind=="weather")AddWeatherGlyphOptions(elements,draft,()=>{if(redraw!=null)redraw();});
         var calendarOptions=kind=="calendar"?elements:new StackPanel();
         if(kind=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),presetMode?pos.CopyCalendarGrid??p.MonthGrid:WidgetCalendarGrid(id,pos));var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),presetMode?pos.CopyCalendarMonday??p.Monday:WidgetCalendarMonday(id,pos));var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),presetMode?pos.CopyCalendarWeekends??p.Weekends:WidgetCalendarWeekends(id,pos));

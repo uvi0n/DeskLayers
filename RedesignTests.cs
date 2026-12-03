@@ -367,6 +367,7 @@ public partial class Desk {
                 conditionCode==63&&conditionDay==true,"Weather API fixture includes real condition fields");
             var oldWeather=new Profile{Forecast="5 °C",Updated=DateTime.UtcNow};
             CheckStudio(DisplayWeather(oldWeather,DateTime.UtcNow)==WeatherGlyphKind.Unknown&&WeatherArt(WeatherGlyphKind.Rain,null,false).IsFrozen,"Legacy profile uses neutral icon and artwork is vector");
+            d.CheckWeatherArtworkStyles();
             Profile restoredWeather=json.Deserialize<Profile>(json.Serialize(new Profile{WeatherCode=63,WeatherIsDay=true,Updated=DateTime.UtcNow}));
             CheckStudio(DisplayWeather(restoredWeather,DateTime.UtcNow)==WeatherGlyphKind.Rain&&DisplayWeather(restoredWeather,DateTime.UtcNow.AddHours(3))==WeatherGlyphKind.Unknown,"Weather condition persists and expires");
             CheckStudio(d.liveWeatherGlyph!=null&&StudioTestChildren(d.DraftPreview("weather",d.p.Layout["weather"].Draft(),true,true,true))
@@ -811,6 +812,7 @@ public partial class Desk {
                 priorWidgets.SetEquals(d.p.Layout.Keys)&&WidgetColor(d.p.Layout["clock"],"background")==originalClockColor,
                 "Saving in the gallery updates the persisted starter without creating or changing desktop widgets");
             d.editor.Close();d.p.StarterStyleOverrides.Remove(glassStarter);
+            d.EditWidget("weather");measure();StudioTestClick(d.stage,"Элементы");measure();capture("37-weather-icons");d.editor.Close();
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();
