@@ -203,7 +203,14 @@ public partial class Desk {
         }
         extras.Children.Add(GuideText(L("CPU и плата: нужен запущенный монитор датчиков. Без показаний будет «—».",
             "CPU and board: a running hardware monitor is required. Missing readings show —."),11,StudioMuted));
-        extras.Children.Add(StudioButton("Libre Hardware Monitor ↗",()=>{if(!IsDesignSelfTest&&!IsDesignPreview)OpenDeskLink("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor");}));
+        const string releasePage="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/latest";
+        var download=StudioButton(L("Скачать Libre Hardware Monitor ↗","Download Libre Hardware Monitor ↗"),()=>{
+            if(!IsDesignSelfTest&&!IsDesignPreview)OpenDeskLink(releasePage);
+        });
+        download.Name="PulseSensorProviderDownload";
+        download.ToolTip=L("Откроется официальный релиз на GitHub. Slot ничего не устанавливает.",
+            "Opens the official GitHub release. Slot does not install anything.");
+        extras.Children.Add(download);
         group.Children.Add(new Expander{Header=L("Дополнительные датчики","More sensors"),Content=extras,Foreground=StudioText,Margin=new Thickness(0,6,0,0),
             IsExpanded=Enumerable.Range(4,PulseMetricCount-4).Any(options.Shows)});
         Action repaint=()=>redraw();
@@ -292,6 +299,8 @@ public partial class Desk {
             !PulseReader.CpuPercent(50,10,5).HasValue,"PC pulse reports CPU deltas only when valid");
         var p0=new Placement();var cfg=PulseSettings(p0);var box=new StackPanel();AddPulseOptions(box,p0,()=>{});
         ((CheckBox)((StackPanel)box.Children[0]).Children[1]).IsChecked=false;
+        CheckStudio(StudioTestChildren(box).OfType<Button>().Any(button=>button.Name=="PulseSensorProviderDownload"&&button.ToolTip!=null),
+            "Additional Pulse sensors give a clear link to the hardware monitor release without auto-installation");
         var copy=json.Deserialize<PulseOptions>(json.Serialize(cfg.Copy()));
         var preview=(StackPanel)PulseWidgetPreview(p0);
         CheckStudio(StudioTestChildren(preview).OfType<TextBlock>().Any(x=>DraftRole(x)=="cpu accent")&&
