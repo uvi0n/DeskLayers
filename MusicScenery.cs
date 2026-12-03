@@ -173,7 +173,7 @@ public partial class Desk {
     void ReleaseMusicHalo(){
         StopMissingHaloWait();
         if(musicHalo!=null){
-+
+            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
         }
         if(musicHalo!=null&&brightHaloAnimated)SetBrightHaloPulse(musicHalo,false);
         musicHalo=null;musicCombined=null;hasAmbientColor=false;visualAnimated=false;brightHaloAnimated=false;
@@ -203,7 +203,7 @@ public partial class Desk {
         double amount=MusicCoverGlowAmount(pos);
         if(musicHalo==null)musicHalo=new LiveHalo();
         if(previousMotion&&!animate){
-+
+            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
         }else if(!previousMotion&&animate){
             AnimateHaloBrush(musicHalo.Main,new Point(.40,.37),5.2);
             AnimateHaloBrush(musicHalo.Edge,new Point(.69,.61),6.4);
