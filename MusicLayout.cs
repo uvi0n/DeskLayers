@@ -169,9 +169,12 @@ public partial class Desk {
             double buttonX=(area.Width-buttonWidth)/2;
             if(left)buttonX=Math.Max(buttonX,volumeWidth+gap);
             else buttonX=Math.Min(buttonX,area.Width-buttonWidth-volumeWidth-gap);
-            Buttons.Arrange(new Rect(buttonX,0,buttonWidth,area.Height));
+            // Center the actual controls, not two stretched boxes whose content hugs the top.
+            double controlsHeight=Math.Min(area.Height,Buttons.DesiredSize.Height);
+            double sliderHeight=Math.Min(area.Height,Volume.DesiredSize.Height);
+            Buttons.Arrange(new Rect(buttonX,(area.Height-controlsHeight)/2,buttonWidth,controlsHeight));
             double volumeX=left?buttonX-volumeWidth-gap:buttonX+buttonWidth+gap;
-            Volume.Arrange(new Rect(volumeX,0,volumeWidth,area.Height));
+            Volume.Arrange(new Rect(volumeX,(area.Height-sliderHeight)/2,volumeWidth,sliderHeight));
             return area;
         }
     }
@@ -321,6 +324,9 @@ public partial class Desk {
                 CheckStudio(side=="inline-left"?volumeOffset.X<buttonOffset.X:volumeOffset.X>buttonOffset.X,"Compact preview volume is placed on the selected side of transport: "+side);
                 var previewVolume=StudioTestChildren(cluster.Volume).OfType<Slider>().Single();
                 CheckStudio(previewVolume.Width<CompactVolumeWidth,"Inline volume preview remains compact");
+                double controlsCenter=buttonOffset.Y+cluster.Buttons.ActualHeight*.5;
+                double volumeCenter=volumeOffset.Y+cluster.Volume.ActualHeight*.5;
+                CheckStudio(Math.Abs(controlsCenter-volumeCenter)<=1.1,"Compact volume shares the transport centerline: "+side);
                 cluster.Measure(new Size(135,130));cluster.Arrange(new Rect(0,0,135,cluster.DesiredSize.Height));
                 CheckStudio(System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Volume).Y>System.Windows.Media.VisualTreeHelper.GetOffset(cluster.Buttons).Y,
                     "Compact volume remains accessible on narrow widgets");

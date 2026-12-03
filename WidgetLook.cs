@@ -8,7 +8,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 
 public sealed class WidgetLook {
-    public string Font="",ClockLayout="classic";
+    public string Font="",ClockLayout="classic",WeatherIconStyle="classic";
     public Dictionary<string,string> ElementFonts=new Dictionary<string,string>();
     public int LyricLines=2;
     public bool LyricKeepAll=true;
@@ -25,7 +25,7 @@ public sealed class WidgetLook {
     public string CalendarTodayMarker="fill",CalendarView="month";
     public List<CalendarAgendaEntry> CalendarEvents=new List<CalendarAgendaEntry>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",ClockLayout=ClockLayout??"classic",ElementFonts=new Dictionary<string,string>(ElementFonts??new Dictionary<string,string>()),MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WavePalette=WavePalette??"classic",WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
+        return new WidgetLook{Font=Font??"",ClockLayout=ClockLayout??"classic",WeatherIconStyle=WeatherIconStyle??"classic",ElementFonts=new Dictionary<string,string>(ElementFonts??new Dictionary<string,string>()),MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WavePalette=WavePalette??"classic",WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
     }
 }
 public partial class Desk {
