@@ -15,8 +15,8 @@ using Microsoft.Win32;
 
 public partial class Desk {
     sealed class TimedLine { public double Seconds; public string Text; }
-    sealed class LyricsEditor { public string Key, Path; }
-    sealed class LyricsRecord {public string syncedLyrics{get;set;}public string plainLyrics{get;set;}public bool instrumental{get;set;}public string trackName{get;set;}public string artistName{get;set;}public string albumName{get;set;}public double duration{get;set;}}
+    sealed class LyricsEditor { public string Key,Path,Folder; public bool Karalyr; }
+    sealed class LyricsRecord {public string syncedLyrics{get;set;}public string plainLyrics{get;set;}public bool instrumental{get;set;}public string trackName{get;set;}public string artistName{get;set;}public string albumName{get;set;}public double duration{get;set;}public string Source{get;set;}}
     static readonly Regex creditSplit=new Regex(@"(?:\s*[,;•·]\s*|\s+(?:&|×|и)\s+|\s+\b(?:feat|ft)\.?\s+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     static readonly Regex lrcTime=new Regex(@"\[(\d{1,3}):(\d{2})(?:[\.:](\d{1,3}))?\]",RegexOptions.CultureInvariant);
     static readonly Regex lrcOffset=new Regex(@"\[offset\s*:\s*([+-]?\d+)\]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -635,15 +635,18 @@ public partial class Desk {
             lyricsKey=key;loadedOnlineLyricsKey=onlineKey;displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;
             trackLyrics=new TimedLine[0];currentPlainLyrics=null;string path;
             if(p.StudioLyricsFiles.TryGetValue(key,out path))try{trackLyrics=LocalLyrics(path,out currentPlainLyrics);}catch(Exception){}
+            if(!trackLyrics.Any(line=>!String.IsNullOrEmpty(line.Text))&&String.IsNullOrWhiteSpace(currentPlainLyrics)&&!String.IsNullOrEmpty(p.StudioLyricsFolder))
+                trackLyrics=FindLyricsInFolder(p.StudioLyricsFolder,lyricTrackTitle,lyricTrackArtist,out currentPlainLyrics);
             TimedLine[] online;
             if(trackLyrics.Length==0&&String.IsNullOrEmpty(currentPlainLyrics)&&lyricsOnlineCache.TryGetValue(onlineKey,out online))trackLyrics=online;
-            if(String.IsNullOrEmpty(currentPlainLyrics))plainLyricsCache.TryGetValue(onlineKey,out currentPlainLyrics);
+            if(trackLyrics.Length==0&&String.IsNullOrEmpty(currentPlainLyrics))plainLyricsCache.TryGetValue(onlineKey,out currentPlainLyrics);
             currentReadableLyrics=ReadableLyrics(trackLyrics,currentPlainLyrics);plainLyricPane.ScrollToTop();
         }
         if(placement.StudioLyrics)PaintLoadedLyrics(HasLyricClock(),seconds);
         else{holdLyricFootprint=false;HideLyricBodies();displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;}
     }
     void CheckLyricPresentation(){
+        CheckAlternateLyricsSources();
         var draft=p.Layout["music"].Draft();draft.StudioLyrics=true;draft.Look.LyricsStyle="karaoke";
         draft.Look.Colors["lyrics"]="#E89040";draft.Look.Colors["lyrics-next"]="#80CAD2";
         var parsed=json.Deserialize<Placement>(json.Serialize(draft));
@@ -843,7 +846,50 @@ public partial class Desk {
     }
     string CurrentOnlineLyricsKey(){return OnlineLyricsKey(CurrentLyricsTrack(),studioTrackAlbum,LookupDuration());}
     void SetLyricVariants(string key,LyricsRecord[] rows){lyricVariantsKey=key;lyricVariants=rows;}
-    async Task<LyricsRecord> FindLyrics(string title,string artist,string album,int seconds,Func<bool> valid,Action<LyricsRecord[]> ambiguous=null,CancellationToken cancel=default(CancellationToken)){
+    DateTime lrclibOfflineUntil;
+    readonly Dictionary<string,string> lyricAlternateNames=new Dictionary<string,string>(StringComparer.Ordinal);
+    static async Task<LyricsRecord> ResolveLyricProviders(Func<Task<LyricsRecord>> primary,Func<Task<LyricsRecord>> alternate,
+        Func<bool> valid,Action<LyricsRecord[]> ambiguous,CancellationToken cancel){
+        if(!valid()||cancel.IsCancellationRequested)return null;
+        LyricsRecord first=null;Exception firstError=null;
+        try{first=await primary();}
+        catch(Exception failure){
+            if(cancel.IsCancellationRequested||!valid())return null;
+            firstError=failure;
+        }
+        if(!valid()||cancel.IsCancellationRequested)return null;
+        if(first!=null){
+            first.Source=null; // Provider labels are local, not supplied by an online payload.
+            if(!String.IsNullOrEmpty(first.syncedLyrics))return first;
+        }
+        if(alternate!=null){
+            var other=await alternate();
+            if(!valid()||cancel.IsCancellationRequested)return null;
+            if(other!=null){
+                if(ambiguous!=null)ambiguous(new LyricsRecord[0]);
+                return other;
+            }
+        }
+        if(firstError!=null)throw firstError;
+        return first;
+    }
+    Task<LyricsRecord> FindLyrics(string title,string artist,string album,int seconds,Func<bool> valid,Action<LyricsRecord[]> ambiguous=null,CancellationToken cancel=default(CancellationToken)){
+        Func<Task<LyricsRecord>> primary=async ()=>{
+            if(DateTime.UtcNow<lrclibOfflineUntil)throw new InvalidOperationException("LRCLIB temporarily unreachable");
+            try{return await FindLrclibLyrics(title,artist,album,seconds,valid,ambiguous,cancel);}
+            catch(Exception){
+                if(!cancel.IsCancellationRequested&&valid())lrclibOfflineUntil=DateTime.UtcNow.AddSeconds(45);
+                throw;
+            }
+        };
+        Func<Task<LyricsRecord>> alternate=p.StudioKaralyr?(Func<Task<LyricsRecord>>)(()=>FindKaralyrLyrics(title,artist,album,seconds,valid,cancel)):null;
+        return ResolveLyricProviders(primary,alternate,valid,ambiguous,cancel);
+    }
+    string LyricSourceSuffix(){
+        string source;
+        return lyricAlternateNames.TryGetValue(CurrentOnlineLyricsKey(),out source)?" · "+source:"";
+    }
+    async Task<LyricsRecord> FindLrclibLyrics(string title,string artist,string album,int seconds,Func<bool> valid,Action<LyricsRecord[]> ambiguous=null,CancellationToken cancel=default(CancellationToken)){
         if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(artist)||seconds>3600)return null;
         var matches=new List<LyricsRecord>();
         var term=displayTitleTag.Replace(title,"").Trim();
@@ -873,7 +919,9 @@ public partial class Desk {
         if(record==null)return false;
         var lines=ReadTimedLyrics(record.syncedLyrics);
         if(lines.Any(line=>line.Text.Length>0)){
-            if(lyricsOnlineCache.Count>=12)lyricsOnlineCache.Clear();
+            if(lyricsOnlineCache.Count>=12){lyricsOnlineCache.Clear();lyricAlternateNames.Clear();}
+            if(record.Source=="Karalyr")lyricAlternateNames[key]="Karalyr";
+            else lyricAlternateNames.Remove(key);
             lyricsOnlineCache[key]=lines;plainLyricsCache.Remove(key);return true;
         }
         var words=(record.plainLyrics??"").Trim();
@@ -903,6 +951,16 @@ public partial class Desk {
             LyricHealthError(new System.Net.WebException("fixture",System.Net.WebExceptionStatus.TrustFailure))=="tls"&&
             LyricHealthError(new System.Net.WebException("fixture",System.Net.WebExceptionStatus.Timeout))=="timeout",
             "Lyrics connection probe separates denied, proxy, rate limit, DNS, TLS and timeouts");
+        var backup=new LyricsRecord{syncedLyrics="[00:02]Synthetic backup",Source="Karalyr"};
+        var original=new LyricsRecord{syncedLyrics="[00:02]Synthetic original",Source="untrusted label"};
+        int calls=0;
+        Func<Task<LyricsRecord>> other=()=>{calls++;return Task.FromResult(backup);};
+        CheckStudio(ResolveLyricProviders(()=>{throw new TimeoutException();},other,()=>true,null,CancellationToken.None).GetAwaiter().GetResult()==backup&&calls==1,
+            "An unreachable primary source switches to the configured independent provider");
+        CheckStudio(ResolveLyricProviders(()=>Task.FromResult(original),other,()=>true,null,CancellationToken.None).GetAwaiter().GetResult()==original&&calls==1&&original.Source==null,
+            "A timed primary result wins without sending metadata to another provider");
+        CheckStudio(ResolveLyricProviders(()=>Task.FromResult<LyricsRecord>(null),other,()=>false,null,CancellationToken.None).GetAwaiter().GetResult()==null&&calls==1,
+            "A stale track does not start alternate lyric requests");
         using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("песня"))){
             CheckStudio(ReadLyricsPayload(stream,20,CancellationToken.None).GetAwaiter().GetResult()=="песня","Valid UTF-8 lyric responses are preserved");
         }
@@ -957,7 +1015,7 @@ public partial class Desk {
         if(!lyricsPoll.IsEnabled)lyricsPoll.Start();
         if(lyricsKey==key&&loadedOnlineLyricsKey==onlineKey&&(trackLyrics.Length>0||!String.IsNullOrEmpty(currentPlainLyrics))){SetLyricStatus(key,trackLyrics.Length>0?(HasLyricClock()?"ready":"position"):"plain");return;}
         if(findingLyrics)return;
-        if(DateTime.UtcNow<lyricsRateUntil){SetLyricStatus(key,"rate");return;}
+        if(DateTime.UtcNow<lyricsRateUntil&&!p.StudioKaralyr){SetLyricStatus(key,"rate");return;}
         int span=LookupDuration();
         DateTime reset;if(lyricsRetry.TryGetValue(onlineKey,out reset)&&DateTime.UtcNow<reset)return;
         if(lyricsRetry.Count>=80)lyricsRetry.Clear();
@@ -990,8 +1048,8 @@ public partial class Desk {
         if(String.IsNullOrEmpty(CurrentLyricsTrack()))return L("Плеер не передал название или исполнителя трека.","The player did not supply the track title or artist.");
         if(lyricLookupKey!=CurrentLyricsTrack())return L("Ожидаю данные трека…","Waiting for track information…");
         switch(lyricLookupState){
-            case "ready":return L("Синхронный текст найден.","Synced lyrics found.");
-            case "position":return L("Текст найден. Плеер не передаёт позицию: показываю текст без караоке.","Lyrics found. The player supplies no position: showing reading mode.");
+            case "ready":return L("Синхронный текст найден.","Synced lyrics found.")+LyricSourceSuffix();
+            case "position":return L("Текст найден. Плеер не передаёт позицию: показываю текст без караоке.","Lyrics found. The player supplies no position: showing reading mode.")+LyricSourceSuffix();
             case "plain":return L("Текст найден без таймкодов. Можно читать без караоке.","Lyrics found without timestamps. Reading mode only.");
             case "search":return L("Ищу синхронный текст…","Looking for synced lyrics…");
             case "variants":return L("Найдено несколько версий. Выберите длительность записи ниже.","Several recordings match. Choose the track length below.");
@@ -1117,7 +1175,11 @@ public partial class Desk {
                     using(stop.Token.Register(()=>body.Dispose()))
                         raw=await ReadLyricsPayload(body,LyricsBodyLimit,stop.Token);
                     if(raw==null||!raw.TrimStart().StartsWith("[",StringComparison.Ordinal))return LyricHealthMessage("response",status);
-                    try{return LyricHealthMessage(json.Deserialize<LyricsRecord[]>(raw)==null?"response":"ok",status);}
+                    try{
+                        bool parsed=json.Deserialize<LyricsRecord[]>(raw)!=null;
+                        if(parsed)lrclibOfflineUntil=DateTime.MinValue;
+                        return LyricHealthMessage(parsed?"ok":"response",status);
+                    }
                     catch(ArgumentException){return LyricHealthMessage("response",status);}
                     catch(InvalidOperationException){return LyricHealthMessage("response",status);}
                 }
@@ -1153,6 +1215,7 @@ public partial class Desk {
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
+        AddAlternateLyricsOptions(panel,edit);
         var state=Label("",12,StudioMuted);state.Name="LyricAutomaticStatus";state.TextWrapping=TextWrapping.Wrap;panel.Children.Add(state);
         var variants=new ComboBox{Name="LyricRecordingVariants",Margin=new Thickness(0,5,0,3),Visibility=Visibility.Collapsed};panel.Children.Add(variants);
         LyricsRecord[] shown=null;
@@ -1196,8 +1259,8 @@ public partial class Desk {
         });import.IsEnabled=!String.IsNullOrEmpty(edit.Key);panel.Children.Add(import);
         var remove=StudioButton(L("Отвязать файл","Unlink file"),()=>{edit.Path="";note.Text=L("Файл отвязан. Нажмите «Сохранить».","File unlinked. Click Save.");});remove.IsEnabled=import.IsEnabled;panel.Children.Add(remove);
         Button searchLyrics=null;
-        searchLyrics=StudioButton(L("Найти в LRCLIB","Find in LRCLIB"),async ()=>{
-            if(findingLyrics)return;if(DateTime.UtcNow<lyricsRateUntil){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}
+        searchLyrics=StudioButton(L("Найти текст онлайн","Find lyrics online"),async ()=>{
+            if(findingLyrics)return;if(DateTime.UtcNow<lyricsRateUntil&&!p.StudioKaralyr){note.Text=L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later.");return;}
             if(edit.Key!=CurrentLyricsTrack()){note.Text=L("Трек изменился. Откройте настройки снова.","The track changed. Reopen settings.");return;}
             findingLyrics=true;searchLyrics.IsEnabled=false;note.Text=L("Ищу синхронный текст…","Looking for synced lyrics…");
             try{
@@ -1210,8 +1273,8 @@ public partial class Desk {
                     note.Text=DateTime.UtcNow<lyricsRateUntil?L("Сервис просит подождать. Попробуйте позже.","LRCLIB is limiting requests. Try again later."):
                         L("Текст не найден. Можно добавить .lrc вручную.","No lyrics found. You can import a lyrics file.");return;
                 }
-                on.IsChecked=true;note.Text=L("Текст найден. Нажмите «Сохранить».","Lyrics found. Click Save.");
-            }catch(Exception){note.Text=L("Не удалось подключиться к LRCLIB.","Could not connect to LRCLIB.");}
+                on.IsChecked=true;note.Text=L("Текст найден. Нажмите «Сохранить».","Lyrics found. Click Save.")+LyricSourceSuffix();
+            }catch(Exception){note.Text=L("LRCLIB недоступен. Запустите проверку соединения или выберите локальный файл.","LRCLIB is unavailable. Check the connection or choose a local file.");}
             finally{findingLyrics=false;searchLyrics.IsEnabled=true;}
         });searchLyrics.IsEnabled=import.IsEnabled;panel.Children.Add(searchLyrics);
         box.Children.Add(new Expander{Header=L("Текст песни","Lyrics"),Content=panel,IsExpanded=true,Foreground=StudioMuted,Margin=new Thickness(0,10,0,8)});
