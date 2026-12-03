@@ -107,9 +107,12 @@ public partial class Desk {
             ((SolidColorBrush)CalendarDateInk(dark,"calendar-weekend",true,false)).Color==((SolidColorBrush)ThemeWidgetInk(dark)).Color,
             "The existing weekend toggle still controls automatic tint");
     }
+    const string ClockPreviewSampleTime="18:48";
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
         string theme=WidgetTheme(draft);
         var ink=WidgetBrush(draft,"text",ThemeWidgetInk(draft));var accent=ThemeWidgetAccent(draft);
+        double clockPreviewWidth=Double.NaN,clockPreviewHeight=Double.NaN;
+        Thickness previewPadding=new Thickness(16);
         var body=new StackPanel{Width=IsMedia(id)?300:255};
         if(id=="music"){
             string playLayout=MusicLayoutKey(draft);
@@ -162,12 +165,22 @@ public partial class Desk {
         else if(id=="clock"){
             bool time=WidgetPart(draft,"time"),day=WidgetPart(draft,"weekday"),showDate=WidgetPart(draft,"date");
             var font=WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI");
-            double width=draft.Width>0?draft.Width:218,height=draft.Height>0?draft.Height:105,clockScale=draft.Scale>0?draft.Scale:p.Scale;
-            var sizes=FitClockFonts(width,height,clockScale,ClockContentPadding(width,height,clockScale),new Thickness(WidgetColor(draft,"border")==null?0:1),
+            double width=ValidDesktopDimension(draft.Width)?Bound(draft.Width,48,4096):218;
+            double height=ValidDesktopDimension(draft.Height)?Bound(draft.Height,48,2160):105;
+            double clockScale=ClockScale(draft.Scale>0?draft.Scale:p.Scale);
+            clockPreviewWidth=width/clockScale;clockPreviewHeight=height/clockScale;
+            previewPadding=ClockContentPadding(width,height,clockScale);
+            body.Width=Double.NaN;body.VerticalAlignment=VerticalAlignment.Center;
+            var sizes=FitClockFonts(width,height,clockScale,previewPadding,new Thickness(WidgetColor(draft,"border")==null?(theme=="Pixel Arcade"?2:0):1),
                 new Typeface(font,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),new Typeface(font,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),
                 time,day,showDate);
-            if(time){var readout=Label(clock.Text,sizes.Width,WidgetBrush(draft,"time",ink));readout.FontWeight=FontWeights.SemiBold;body.Children.Add(MarkDraftRole(readout,"time text"));}
-            var cc=new StackPanel{Orientation=Orientation.Horizontal};
+            if(time){
+                var readout=Label(ClockPreviewSampleTime,sizes.Width,WidgetBrush(draft,"time",ink));
+                readout.FontWeight=FontWeights.SemiBold;readout.HorizontalAlignment=HorizontalAlignment.Center;readout.TextAlignment=TextAlignment.Center;
+                readout.TextTrimming=TextTrimming.None;readout.TextWrapping=TextWrapping.NoWrap;readout.Margin=new Thickness(0,1,0,1);
+                body.Children.Add(MarkDraftRole(readout,"time text"));
+            }
+            var cc=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
             if(day){var word=Label(clockDay.Text,sizes.Height,WidgetBrush(draft,"weekday",accent));word.Margin=new Thickness(0,0,showDate?9:0,0);cc.Children.Add(MarkDraftRole(word,"weekday accent"));}
             if(showDate)cc.Children.Add(MarkDraftRole(Label(date.Text,sizes.Height,WidgetBrush(draft,"date",accent)),"date accent"));body.Children.Add(cc);
         }
@@ -203,7 +216,8 @@ public partial class Desk {
         }
         if(IsBuilder(id)&&!WidgetPart(draft,"content"))body.Visibility=Visibility.Collapsed;
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
-        var frame=new Border{Child=body,Padding=new Thickness(16),CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
+        var frame=new Border{Child=body,Padding=previewPadding,CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
+        if(id=="clock"){frame.Width=clockPreviewWidth;frame.Height=clockPreviewHeight;frame.LayoutTransform=new ScaleTransform(ClockScale(scale),ClockScale(scale));}
         frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(id=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
     }
 }

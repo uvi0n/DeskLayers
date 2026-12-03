@@ -205,6 +205,18 @@ public partial class Desk {
             var previewRoot=(ContentControl)((Viewbox)StudioTestChildren(appearance).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview").Child).Child;
             var draftView=(FrameworkElement)previewRoot.Content;
             var chosenDigits=DraftPreviewNodes(draftView).Single(x=>DraftRole(x).StartsWith("time "));
+            CheckStudio(((TextBlock)chosenDigits).Text==ClockPreviewSampleTime&&((TextBlock)chosenDigits).TextTrimming==TextTrimming.None,
+                "Clock editor displays a stable complete sample independent of the live clock");
+            var clockPreviewDraft=d.p.Layout["clock"].Draft();clockPreviewDraft.Width=670;clockPreviewDraft.Height=280;
+            var largeClockPreview=(Border)d.DraftPreview("clock",clockPreviewDraft,true,true,true);
+            largeClockPreview.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+            largeClockPreview.Arrange(new Rect(largeClockPreview.DesiredSize));largeClockPreview.UpdateLayout();
+            var largeClockDigits=(TextBlock)DraftPreviewNodes(largeClockPreview).Single(x=>DraftRole(x).StartsWith("time "));
+            var fontMetrics=new FormattedText(ClockPreviewSampleTime,UiCulture,FlowDirection.LeftToRight,
+                new Typeface(largeClockDigits.FontFamily,largeClockDigits.FontStyle,largeClockDigits.FontWeight,largeClockDigits.FontStretch),
+                largeClockDigits.FontSize,Brushes.Black,1);
+            CheckStudio(largeClockPreview.DesiredSize.Width>600&&largeClockDigits.ActualWidth+.5>=fontMetrics.Width,
+                "A custom wide clock preview keeps all digits without squeezing them into a fixed-width sample");
             var digitPoint=chosenDigits.TranslatePoint(new Point(5,chosenDigits.ActualHeight*.5),previewRoot);
             string picked=DraftPickRoleAt(draftView,digitPoint,previewRoot);
             CheckStudio(picked=="time"&&Grid.GetColumn(editorLeft)==0&&Grid.GetColumn(editorRight)==2&&stagePanes.ActualHeight>500,
@@ -578,7 +590,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.3","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.4","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

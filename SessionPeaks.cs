@@ -43,7 +43,8 @@ sealed class SessionPeaks {
     volatile int level;
     volatile ProcessAudioSpectrum spectrum;
     public double[] Spectrum{get{var source=spectrum;return source==null?null:source.Latest;}}
-    public double Level { get {return level/10000.0;} }
+    const int MeterScale=1000000;
+    public double Level { get {return level/(double)MeterScale;} }
     public SessionPeaks(string source){Source=source;var worker=new Thread(Read){IsBackground=true,Name="Slot playback meter"};worker.SetApartmentState(ApartmentState.MTA);worker.Start();}
     public void Stop(){stop=true;var source=spectrum;if(source!=null)source.Stop();}
     internal static bool MatchesName(string name,string source){
@@ -120,7 +121,7 @@ sealed class SessionPeaks {
                 }
                 float peak=0,f;
                 foreach(var meter in meters)if(meter.GetPeakValue(out f)>=0&&f>peak&&f<=1)peak=f;
-                level=(int)(peak*10000);Thread.Sleep(meters.Count==0?130:33);
+                level=(int)(peak*MeterScale);Thread.Sleep(meters.Count==0?130:26);
             }
         }catch(COMException){}catch(InvalidCastException){}
         finally{var source=spectrum;spectrum=null;if(source!=null)source.Stop();foreach(var meter in meters)Release(meter);Release(factory);level=0;}
