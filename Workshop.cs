@@ -64,37 +64,115 @@ public partial class Desk {
     [DllImport("user32")]static extern IntPtr SetWinEventHook(uint low,uint high,IntPtr module,ForegroundEvent callback,uint process,uint thread,uint flags);
     [DllImport("user32")]static extern bool UnhookWinEvent(IntPtr handle);
     [DllImport("user32")]static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
+    [DllImport("user32")]static extern IntPtr GetAncestor(IntPtr hwnd,uint kind);
+    [DllImport("user32")]static extern IntPtr GetTopWindow(IntPtr parent);
+    [DllImport("user32")]static extern IntPtr GetWindow(IntPtr hwnd,uint command);
+    [DllImport("user32")]static extern IntPtr GetShellWindow();
+    const int WidgetExTopmost=0x8,WidgetExToolWindow=0x80;
+    const uint WidgetNoActivateOrMove=0x0001|0x0002|0x0010|0x0200;
     ForegroundEvent desktopEvent; IntPtr desktopHook;
-    static bool IsDesktop(IntPtr hwnd){var name=new System.Text.StringBuilder(80);GetClassName(hwnd,name,80);return name.ToString()=="Progman" || name.ToString()=="WorkerW";}
+    bool desktopMode,desktopEventPending;
+    static string DesktopWindowClass(IntPtr hwnd){
+        if(hwnd==IntPtr.Zero)return "";
+        var text=new System.Text.StringBuilder(80);
+        GetClassName(hwnd,text,text.Capacity);return text.ToString();
+    }
+    static bool IsDesktop(IntPtr hwnd){
+        var name=DesktopWindowClass(hwnd);
+        if(name!="Progman"&&name!="WorkerW")return false;
+        var shell=GetShellWindow();uint shellPid,windowPid;
+        return shell!=IntPtr.Zero&&GetWindowThreadProcessId(shell,out shellPid)!=0&&
+            GetWindowThreadProcessId(hwnd,out windowPid)!=0&&shellPid==windowPid;
+    }
+    static bool WidgetDesktopMode(bool keep,bool previous,bool shellForeground,bool widgetForeground){
+        // A pinned widget activated from another app must not turn every widget topmost.
+        return keep&&(shellForeground||previous&&widgetForeground);
+    }
+    static bool WidgetTopmost(bool pinned,bool desktop,bool shown,bool suppressed){
+        return shown&&!suppressed&&(pinned||desktop);
+    }
+    static bool OrdinaryDepthWindow(IntPtr hwnd,HashSet<IntPtr> widgetHandles){
+        if(hwnd==IntPtr.Zero||widgetHandles.Contains(hwnd)||!IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
+        if((GetWindowLong(hwnd,-20)&(WidgetExTopmost|WidgetExToolWindow))!=0)return false;
+        switch(DesktopWindowClass(hwnd)){
+            case "Progman":case "WorkerW":case "Shell_TrayWnd":case "Shell_SecondaryTrayWnd":
+            case "TaskListThumbnailWnd":case "#32768":return false;
+        }
+        int cloaked;return GameDwmFlag(hwnd,14,out cloaked,4)!=0||cloaked==0;
+    }
+    static IntPtr BottomOrdinaryApp(HashSet<IntPtr> widgetHandles){
+        // Pick the lowest visible normal app, not HWND_BOTTOM: inserting below Explorer's
+        // desktop window would hide widgets even in uncovered portions of the desktop.
+        var last=IntPtr.Zero;var hwnd=GetTopWindow(IntPtr.Zero);var shell=GetShellWindow();
+        for(int limit=0;limit<256&&hwnd!=IntPtr.Zero&&hwnd!=shell;limit++){
+            if(OrdinaryDepthWindow(hwnd,widgetHandles))last=hwnd;
+            var next=GetWindow(hwnd,2);if(next==hwnd)break;hwnd=next; // GW_HWNDNEXT
+        }
+        return last;
+    }
     readonly DispatcherTimer desktopSettle=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(180)};
     void SyncDesktop(){
-        var foreground=GetForegroundWindow();
-        bool desktop=p.StayDesktop && (IsDesktop(foreground) || tiles.Values.Any(w=>w.Topmost && new WindowInteropHelper(w).Handle==foreground));
-        foreach(var tile in tiles){
-            var w=tile.Value;
-            if(!desktop || !p.Layout[tile.Key].Visible){if(w.Topmost)w.Topmost=false;continue;}
-            if(!w.IsVisible)continue;
-            if(w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
-            w.Topmost=true;
+        if(quitting||IsDesignSelfTest)return;
+        var foreground=GetForegroundWindow();var owner=foreground==IntPtr.Zero?IntPtr.Zero:GetAncestor(foreground,3); // GA_ROOTOWNER
+        var handles=new HashSet<IntPtr>();
+        foreach(var window in tiles.Values){
+            var hwnd=new WindowInteropHelper(window).Handle;if(hwnd!=IntPtr.Zero)handles.Add(hwnd);
+        }
+        bool activeWidget=handles.Contains(foreground)||handles.Contains(owner);
+        bool shellForeground=IsDesktop(foreground)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
+        desktopMode=WidgetDesktopMode(p.StayDesktop,desktopMode,shellForeground,activeWidget)&&!WidgetsSuppressed;
+        var behind=desktopMode||WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
+        foreach(var entry in tiles){
+            Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
+            var w=entry.Value;
+            bool top=WidgetTopmost(pos.AlwaysOnTop,desktopMode,pos.Visible&&w.IsVisible,WidgetsSuppressed);
+            if(w.Topmost!=top)w.Topmost=top;
+            if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
+            if(desktopMode&&w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
+            if(top||behind==IntPtr.Zero||w.WindowState==WindowState.Minimized)continue;
+            var hwnd=new WindowInteropHelper(w).Handle;
+            // Do not move an active note or a widget with an open menu out from under the pointer.
+            // When a normal app takes focus the very next event lowers it again.
+            if(hwnd==IntPtr.Zero||hwnd==foreground||hwnd==owner)continue;
+            if(SetWindowPos(hwnd,behind,0,0,0,0,WidgetNoActivateOrMove))behind=hwnd;
         }
     }
     void ScheduleDesktop(){
         SyncDesktop();
         desktopSettle.Stop();desktopSettle.Start();
     }
+    void QueueDesktopSync(){
+        if(quitting||IsDesignSelfTest||desktopEventPending)return;
+        desktopEventPending=true;
+        Dispatcher.BeginInvoke(new Action(()=>{desktopEventPending=false;if(!quitting)ScheduleDesktop();}),DispatcherPriority.Background);
+    }
     void StartDesktopWatcher(){
         desktopSettle.Tick+=(s,e)=>{desktopSettle.Stop();SyncDesktop();};
-        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){
-            if(!p.StayDesktop||quitting)return;
-            Dispatcher.BeginInvoke(new Action(ScheduleDesktop));
-        };
+        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){QueueDesktopSync();};
+        // Observe focus even if Win+D support is disabled: native z-order is still enforced.
         desktopHook=SetWinEventHook(3,3,IntPtr.Zero,desktopEvent,0,0,0);
         Application.Current.Exit+=(s,e)=>{desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);};
     }
     void WireTile(Window w){
-        w.SourceInitialized+=(s,e)=>SwitchStyle(w);
-        w.StateChanged+=(s,e)=>{if(p.StayDesktop && w.WindowState==WindowState.Minimized)Dispatcher.BeginInvoke(new Action(ScheduleDesktop));};
-        w.IsVisibleChanged+=(s,e)=>{if(p.StayDesktop && !quitting)Dispatcher.BeginInvoke(new Action(SyncDesktop));};
+        w.SourceInitialized+=(s,e)=>{SwitchStyle(w);QueueDesktopSync();};
+        w.StateChanged+=(s,e)=>QueueDesktopSync();
+        w.IsVisibleChanged+=(s,e)=>QueueDesktopSync();
+    }
+    void CheckDesktopWidgetZOrder(){
+        var saved=json.Deserialize<Placement>("{}");
+        CheckStudio(!saved.AlwaysOnTop&&!WidgetTopmost(false,false,true,false)&&WidgetTopmost(true,false,true,false),
+            "Widgets are below normal app windows unless explicitly pinned");
+        var pinned=new Placement{AlwaysOnTop=true};
+        CheckStudio(pinned.Draft().AlwaysOnTop&&json.Deserialize<Placement>(json.Serialize(pinned)).AlwaysOnTop,
+            "An individual topmost pin is persisted");
+        CheckStudio(WidgetDesktopMode(true,false,true,false)&&WidgetDesktopMode(true,true,false,true)&&
+            !WidgetDesktopMode(true,false,false,true)&&!WidgetDesktopMode(true,true,false,false)&&!WidgetDesktopMode(false,true,true,true),
+            "Desktop restoration survives widget interactions without promoting other apps");
+        CheckStudio(WidgetTopmost(false,true,true,false)&&!WidgetTopmost(false,true,false,false)&&
+            !WidgetTopmost(true,true,true,true),"Desktop treatment remains temporary and honors hidden/fullscreen states");
+        var menu=((Border)tiles["clock"].Content).ContextMenu;
+        var command=menu.Items.OfType<MenuItem>().Single(i=>i.Name=="WidgetAlwaysOnTop");
+        CheckStudio(command.IsCheckable,"Desktop widget has a checkable topmost command");
     }
     void Overlay(Window token){
         var body=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel();

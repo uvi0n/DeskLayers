@@ -152,6 +152,9 @@ public partial class Desk {
         customize.Click+=(sender,args)=>EditWidget(id);menu.Items.Add(customize);
         var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
         menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);Save();};
+        var over=new MenuItem{Name="WidgetAlwaysOnTop",Header=L("Поверх всех окон","Always on top"),IsCheckable=true,IsChecked=pos.AlwaysOnTop};
+        menu.Items.Add(over);menu.Opened+=(sender,args)=>over.IsChecked=pos.AlwaysOnTop;
+        over.Click+=(sender,args)=>{pos.AlwaysOnTop=over.IsChecked;SyncDesktop();Save();};
         var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
         bool note=IsNote(id);
         stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:id=="music"?VerticalAlignment.Top:VerticalAlignment.Center;

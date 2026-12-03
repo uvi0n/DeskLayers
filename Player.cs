@@ -96,6 +96,10 @@ public partial class Desk {
         var inherit=Option(sizing,L("Масштаб по умолчанию","Use default scale"),pos.Scale<=0);
         var scale=new Slider {Minimum=.65,Maximum=1.65,Value=pos.Scale>0?pos.Scale:p.Scale,TickFrequency=.05,IsSnapToTickEnabled=true};sizing.Children.Add(scale);
         var locked=Option(sizing,L("Закрепить положение","Lock position"),pos.Locked);
+        var pinAbove=Option(sizing,L("Поверх всех окон","Always on top"),pos.AlwaysOnTop);pinAbove.Name="WidgetAlwaysOnTop";
+        var pinHint=GuideText(L("Обычные виджеты остаются под приложениями. Полноэкранная пауза действует и для закреплённых.",
+            "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
+        sizing.Children.Add(pinHint);
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
         var calendarOptions=id=="calendar"?elements:new StackPanel();
         if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
@@ -138,12 +142,12 @@ public partial class Desk {
             box.Children.Add(detail);
         }
         redraw=delegate{
-            draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;
+            draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;draft.AlwaysOnTop=pinAbove.IsChecked==true;
             if(id=="music"){draft.Art=options[0].IsChecked==true;draft.Title=options[1].IsChecked==true;draft.Artist=options[2].IsChecked==true;draft.Player=options[3].IsChecked==true;draft.Time=options[4].IsChecked==true;draft.Controls=options[5].IsChecked==true;draft.Volume=options[6].IsChecked==true;draft.TrackBar=options[7].IsChecked==true;}
             var example=DraftPreview(id,draft,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);
             preview.Content=HighlightDraftPreview(example,selectedPreviewColor=="background"?"border":selectedPreviewColor);
         };
-        foreach(var check in options.Concat(new[]{inherit,locked,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
+        foreach(var check in options.Concat(new[]{inherit,locked,pinAbove,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
         scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
         box.Children.Add(ActionButton(pos.Visible?L("Сохранить","Save"):L("На рабочий стол","Add to desktop"),delegate {
             if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
@@ -165,8 +169,9 @@ public partial class Desk {
                 pos.Tasks=(draft.Tasks??new TodayTasksOptions()).Copy();pos.Tasks.Items=activeTasks.Items;
             }
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.FollowsLibrarySurface=draft.FollowsLibrarySurface;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
-            pos.Locked=locked.IsChecked==true;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
+            pos.Locked=locked.IsChecked==true;pos.AlwaysOnTop=draft.AlwaysOnTop;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
             ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
+            if(!IsDesignSelfTest)SyncDesktop();
             if(IsUtilityWidget(id)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
             Save();var saved=w.Tag as Action;if(saved!=null)saved();
         }));StudioInspector(w,id,preview,highlight,chooseColor,fontSection,visibility);
