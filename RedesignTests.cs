@@ -774,7 +774,7 @@ public partial class Desk {
             }
             presetButtons.First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
             var presetBackground=StudioTestChildren(d.stage).OfType<TextBox>().Single(x=>x.Name=="WidgetBackgroundColorHex");
-            presetBackground.Text="#123457";
+            presetBackground.Text="#123457";measure();
             capture("35-preset-editor");
             StudioTestChildren(d.stage).OfType<Button>().Single(x=>x.Name=="WidgetInspectorSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var addedPresetWidget=d.p.Layout.Keys.Single(key=>!priorWidgets.Contains(key));

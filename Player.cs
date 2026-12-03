@@ -117,7 +117,7 @@ public partial class Desk {
         var pinAbove=Option(sizing,L("Поверх всех окон","Always on top"),pos.AlwaysOnTop);pinAbove.Name="WidgetAlwaysOnTop";
         var pinHint=GuideText(L("Обычные виджеты остаются под приложениями. Полноэкранная пауза действует и для закреплённых.",
             "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
-        sizing.Children.Add(pinHint);
+        sizing.Children.Add(pinHint);if(presetMode)locked.Visibility=pinAbove.Visibility=pinHint.Visibility=Visibility.Collapsed;
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
         var calendarOptions=kind=="calendar"?elements:new StackPanel();
         if(kind=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
