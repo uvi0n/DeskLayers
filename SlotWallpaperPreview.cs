@@ -115,7 +115,7 @@ public partial class Desk {
         recommend.Name="SlotWallpaperSuggestSpots";box.Children.Add(recommend);
         var palettes=new StackPanel();var colors=new ComboBox{IsEnabled=false};
         var swatches=new WrapPanel{Margin=new Thickness(0,4,0,3)};
-        var fill=Option(palettes,L("Также поменять фон виджетов","Also recolor widget backgrounds"),false);
+        var fill=Option(palettes,L("Также заменить фон на сплошной","Also switch to a solid background"),false);
         Color[][] plans=null;
         Action showPlan=null;
         var load=StudioButton(L("Подобрать три палитры","Suggest three palettes"),()=>{
@@ -141,15 +141,19 @@ public partial class Desk {
             var ids=layoutSelection.Where(DesktopWidgetCanArrange).Distinct().ToArray();
             if(plans==null||colors.SelectedIndex<0||ids.Length==0){notice.Text=L("Сначала выбери палитру и виджеты.","Pick a palette and select widgets first.");return;}
             var palette=plans[colors.SelectedIndex];
-            var prior=ids.ToDictionary(id=>id,id=>p.Layout[id].Look);
+            var prior=ids.ToDictionary(id=>id,id=>p.Layout[id].Draft());
             foreach(var id in ids){
                 var look=p.Layout[id].Look=(p.Layout[id].Look??new WidgetLook()).Copy();
                 look.Colors.Remove("unified-ink");look.Colors["text"]=WallpaperFitHex(palette[0]);
                 look.Colors["accent"]=WallpaperFitHex(palette[1]);look.Colors["border"]=WallpaperFitHex(palette[1]);
-                if(fill.IsChecked==true)look.Colors["background"]=WallpaperFitHex(palette[2]);
+                if(fill.IsChecked==true){
+                    var pos=p.Layout[id];look.Colors["background"]=WallpaperFitHex(palette[2]);
+                    pos.Material="Сплошной цвет";pos.FollowsLibrarySurface=false;pos.MaterialOpacity=Math.Max(.8,pos.MaterialOpacity);
+                }
             }
             if(!SaveProfile()){
-                foreach(var id in ids)p.Layout[id].Look=prior[id];
+                foreach(var id in ids){var pos=p.Layout[id];var old=prior[id];pos.Look=old.Look;
+                    pos.Material=old.Material;pos.MaterialOpacity=old.MaterialOpacity;pos.FollowsLibrarySurface=old.FollowsLibrarySurface;}
                 notice.Text=L("Не удалось сохранить цвета.","Could not save the colors.");return;
             }
             ApplyTheme();redraw();notice.Text=String.Format(L("Палитра применена к {0} виджетам.","Palette applied to {0} widgets."),ids.Length);

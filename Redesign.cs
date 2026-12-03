@@ -197,6 +197,19 @@ public partial class Desk {
         badge.Visibility=ShowIf(active);
         if(active&&libraryUndoId==id){libraryUndoId=null;RefreshLibraryNotice();}
     }
+    Button StudioCardTool(string key,string tooltip,string name,string path,Action action){
+        var button=StudioButton("",action);
+        button.Name=key;button.Width=34;button.MinWidth=34;button.MinHeight=34;
+        button.Padding=new Thickness(7);button.Margin=new Thickness(6,0,0,0);
+        button.ToolTip=tooltip;
+        System.Windows.Automation.AutomationProperties.SetName(button,tooltip+": "+name);
+        button.Content=new System.Windows.Shapes.Path{
+            Data=Geometry.Parse(path),Width=15,Height=15,Stretch=Stretch.Uniform,
+            Stroke=StudioText,StrokeThickness=1.5,StrokeLineJoin=PenLineJoin.Round,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,IsHitTestVisible=false
+        };
+        return button;
+    }
     void AddStudioCard(string id,string name){
         var body=new DockPanel();
         var header=new DockPanel{Margin=new Thickness(10,6,10,5)};
@@ -204,39 +217,57 @@ public partial class Desk {
         var status=Label(L("Добавлен","Added"),11,StudioGood);status.Name="WidgetDesktopStatus";status.Margin=new Thickness(0);
         var badge=new Border{Child=status,Padding=new Thickness(6,3,6,3),Margin=new Thickness(6,0,0,0),CornerRadius=new CornerRadius(7),Background=StudioSelected,VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(badge,Dock.Right);header.Children.Add(badge);
-        var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;header.Children.Add(text);
-        var actions=new StackPanel{Margin=new Thickness(10,6,10,8)};
+        var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;
+        text.TextTrimming=TextTrimming.CharacterEllipsis;header.Children.Add(text);
+        var actions=new DockPanel{Name="WidgetCardActions",LastChildFill=false,Margin=new Thickness(10,6,10,9)};
         DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);
-        var foot=new Grid();actions.Children.Add(foot);
-        foot.ColumnDefinitions.Add(new ColumnDefinition());foot.ColumnDefinitions.Add(new ColumnDefinition());
         var toggle=StudioButton("",()=>ToggleFromLibrary(id),true);
-        toggle.Name="WidgetDesktopToggle";toggle.MinHeight=31;toggle.Padding=new Thickness(4,4,4,4);toggle.Margin=new Thickness(0,0,3,0);
-        foot.Children.Add(toggle);
-        var configure=StudioButton(L("Настроить","Customize"),()=>EditWidget(id));
-        configure.Name="WidgetCardSettings";configure.MinHeight=31;configure.Padding=new Thickness(4,4,4,4);configure.Margin=new Thickness(3,0,0,0);
-        System.Windows.Automation.AutomationProperties.SetName(configure,L("Настроить: ","Customize: ")+name);
-        Grid.SetColumn(configure,1);foot.Children.Add(configure);
+        toggle.Name="WidgetDesktopToggle";toggle.MinHeight=34;toggle.MinWidth=92;toggle.Padding=new Thickness(10,4,10,4);toggle.Margin=new Thickness(0);
+        actions.Children.Add(toggle);
+        var configure=StudioCardTool("WidgetCardSettings",L("Настроить","Customize"),name,
+            "M2,4 L16,4 M2,9 L16,9 M2,14 L16,14 M7,1 L7,7 M12,6 L12,12 M5,11 L5,17",()=>EditWidget(id));
         if(replicableWidgets.Contains(id)||!IsWidgetCopy(id)&&Slot12Descriptor(id)!=null){
-            var more=StudioButton(L("＋ Добавить ещё один","＋ Add another"),()=>CopyWidget(id));
-            more.Name="WidgetAddAnother";more.Padding=new Thickness(6,4,6,4);more.Margin=new Thickness(0,4,0,0);
-            more.IsEnabled=CanAddWidgetCopy(id);
-            System.Windows.Automation.AutomationProperties.SetName(more,L("Добавить ещё один: ","Add another: ")+name);
+            var more=StudioCardTool("WidgetAddAnother",L("Добавить ещё один","Add another"),name,
+                "M1,10 L1,1 L10,1 M5,5 L17,5 L17,17 L5,17 Z M8,11 L14,11 M11,8 L11,14",()=>CopyWidget(id));
+            more.IsEnabled=CanAddWidgetCopy(id);DockPanel.SetDock(more,Dock.Right);
             widgetCopyButtons[id]=more;actions.Children.Add(more);
         }
         else if(IsWidgetCopy(id)){
-            var remove=StudioButton(L("Удалить копию","Remove copy"),()=>RemoveWidgetCopy(id));
-            remove.Name="WidgetRemoveCopy";remove.Padding=new Thickness(6,4,6,4);remove.Margin=new Thickness(0,4,0,0);
-            System.Windows.Automation.AutomationProperties.SetName(remove,L("Удалить копию: ","Remove copy: ")+name);
-            actions.Children.Add(remove);
+            var remove=StudioCardTool("WidgetRemoveCopy",L("Удалить копию","Remove copy"),name,
+                "M2,4 L16,4 M6,4 L6,1 L12,1 L12,4 M4,4 L5,17 L13,17 L14,4 M8,8 L8,13 M10,8 L10,13",()=>RemoveWidgetCopy(id));
+            DockPanel.SetDock(remove,Dock.Right);actions.Children.Add(remove);
         }
-        var thumb=new Grid{ClipToBounds=true,Background=StudioBase};
-        var art=new ContentControl{Content=StudioGalleryArt(id),HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(8,3,8,3),IsHitTestVisible=false};
-        thumb.Children.Add(art);body.Children.Add(thumb);
-        thumb.Cursor=Cursors.Hand;thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
-        var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=181;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
+        DockPanel.SetDock(configure,Dock.Right);actions.Children.Add(configure);
+        var thumb=new Grid{Name="WidgetCardPreview",ClipToBounds=true,Background=StudioBase};
+        var art=StudioGalleryArt(id);
+        var image=art as Viewbox??new Viewbox{Stretch=Stretch.Uniform,Child=art};
+        image.Margin=new Thickness(13,6,13,6);image.IsHitTestVisible=false;
+        thumb.Children.Add(image);body.Children.Add(thumb);
+        thumb.Cursor=Cursors.Hand;thumb.ToolTip=L("Открыть настройки","Open widget settings");
+        thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
+        var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=222;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);if(id=="textnote")cards.Children.Add(card);
         else{Border last;int index=covers.TryGetValue("textnote",out last)?cards.Children.IndexOf(last):-1;
             if(index>=0)cards.Children.Insert(index,card);else cards.Children.Add(card);}
         covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);Filter();
+    }
+    void CheckCompactWidgetCard(){
+        var card=covers["music"];
+        card.Measure(new Size(card.Width,card.Height));
+        card.Arrange(new Rect(0,0,card.Width,card.Height));
+        var contents=StudioTestChildren(card).ToArray();
+        var preview=contents.OfType<Grid>().Single(x=>x.Name=="WidgetCardPreview");
+        var actions=contents.OfType<DockPanel>().Single(x=>x.Name=="WidgetCardActions");
+        var buttons=actions.Children.OfType<Button>().ToArray();
+        CheckStudio(preview.ActualHeight>135&&preview.ActualHeight>card.ActualHeight*.62&&preview.Children[0] is Viewbox,
+            "Widget artwork gets most of the card and scales to fill its preview");
+        CheckStudio(buttons.Any(x=>x.Name=="WidgetDesktopToggle")&&buttons.Any(x=>x.Name=="WidgetCardSettings")&&
+            buttons.Length<=3&&buttons.All(x=>x.ActualHeight>=32&&x.ActualWidth>=32&&Math.Abs(x.ActualHeight-actions.ActualHeight)<.1&&
+                !String.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(x))),
+            "Library actions fit one reachable row with accessible names");
+        var replicable=covers.First(x=>widgetCopyButtons.ContainsKey(x.Key)).Value;
+        var copy=StudioTestChildren(replicable).OfType<Button>().Single(x=>x.Name=="WidgetAddAnother");
+        CheckStudio(copy.Parent is DockPanel&&copy.ToolTip!=null&&copy.Content is System.Windows.Shapes.Path,
+            "Duplication remains accessible without a second full-width row");
     }
     FrameworkElement StudioGalleryArt(string id){
         string kind=WidgetKind(id);
