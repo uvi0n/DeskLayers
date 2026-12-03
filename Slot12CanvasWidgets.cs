@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+public partial class Desk {
+    const string CanvasPanelId="s12-desktop-panel",CanvasTextId="s12-desktop-text";
+    const string CanvasOutlineFlag="canvas-outline-only";
+    static bool IsCanvasDecoration(string id){
+        var kind=WidgetKind(id);return kind==CanvasPanelId||kind==CanvasTextId;
+    }
+    void RegisterSlot12CanvasWidgets(Dictionary<string,Slot12Card> cards){
+        AddSlot12Daily(cards,CanvasPanelId,"Панель рабочего стола","Desktop panel","▱",
+            "Подложка с любым фоном, рамкой и подписями","A desktop backdrop with optional heading, caption and outline",342,184,
+            (host,pos,preview)=>BuildCanvasDecoration(host,pos,true,preview),
+            (host,pos,redraw)=>CanvasDecorationOptions(host,pos,true,redraw));
+        AddSlot12Daily(cards,CanvasTextId,"Текст","Text","Aa",
+            "Свободный текст: подпись, цитата или название зоны","Free text for labels, quotes or desktop sections",296,105,
+            (host,pos,preview)=>BuildCanvasDecoration(host,pos,false,preview),
+            (host,pos,redraw)=>CanvasDecorationOptions(host,pos,false,redraw));
+    }
+    FrameworkElement CanvasGalleryArtwork(string kind){
+        var sample=new Placement();
+        if(kind==CanvasPanelId){
+            sample.Extra.Values["canvas-heading"]=L("Рабочая зона","Workspace");
+            sample.Extra.Values["canvas-caption"]=L("Подложка для ярлыков и виджетов","A backdrop for shortcuts and widgets");
+        }else sample.Extra.Values["canvas-text"]=L("Мой рабочий стол","My desktop");
+        var node=new StackPanel();
+        BuildCanvasDecoration(node,sample,kind==CanvasPanelId,true);
+        return new Border{Child=node,CornerRadius=new CornerRadius(14),Padding=new Thickness(16,12,16,12),MinWidth=179,
+            Background=kind==CanvasPanelId?ColorBrush("#512980B3"):Brushes.Transparent,
+            BorderBrush=kind==CanvasPanelId?ColorBrush("#8CAADEF9"):Brushes.Transparent,
+            BorderThickness=new Thickness(1),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+    }
+    static string CanvasPlainText(string value,int limit,bool multiline){
+        if(String.IsNullOrEmpty(value))return "";
+        var text=new StringBuilder(Math.Min(value.Length,limit));
+        for(int i=0;i<value.Length&&text.Length<limit;i++){
+            char ch=value[i];
+            if(ch=='\r'){
+                if(i+1<value.Length&&value[i+1]=='\n')i++;
+                text.Append(multiline?'\n':' ');continue;
+            }
+            if(ch=='\n'||ch=='\t'){text.Append(ch=='\n'&&multiline?'\n':' ');continue;}
+            if(Char.IsHighSurrogate(ch)){
+                if(i+1<value.Length&&Char.IsLowSurrogate(value[i+1])){
+                    if(text.Length+2>limit)break;
+                    text.Append(ch);text.Append(value[++i]);
+                }
+                continue;
+            }
+            if(!Char.IsLowSurrogate(ch)&&!Char.IsControl(ch)&&Char.GetUnicodeCategory(ch)!=UnicodeCategory.Format)text.Append(ch);
+        }
+        return text.ToString();
+    }
+    static double CanvasTextSize(Placement pos,bool panel){
+        double size;
+        return pos.Extra!=null&&pos.Extra.Numbers!=null&&pos.Extra.Numbers.TryGetValue("canvas-size",out size)&&
+            !Double.IsNaN(size)&&!Double.IsInfinity(size)?Bound(size,10,64):panel?22:30;
+    }
+    static bool CanvasFlag(Placement pos,string name){
+        bool enabled;
+        return pos.Extra!=null&&pos.Extra.Flags!=null&&pos.Extra.Flags.TryGetValue(name,out enabled)&&enabled;
+    }
+    static TextAlignment CanvasTextAlignment(Placement pos,bool panel){
+        string align=DailyValue(pos,"canvas-align",panel?"left":"center");
+        return align=="right"?TextAlignment.Right:align=="center"?TextAlignment.Center:TextAlignment.Left;
+    }
+    static VerticalAlignment CanvasVerticalAlignment(Placement pos,bool panel){
+        string align=DailyValue(pos,"canvas-vertical",panel?"top":"center");
+        return align=="top"?VerticalAlignment.Top:align=="bottom"?VerticalAlignment.Bottom:VerticalAlignment.Center;
+    }
+    void BuildCanvasDecoration(StackPanel host,Placement pos,bool panel,bool preview){
+        host.Name=panel?"DesktopPanelContents":"DesktopTextContents";
+        var size=CanvasTextSize(pos,panel);
+        var heading=CanvasPlainText(DailyValue(pos,panel?"canvas-heading":"canvas-text",panel?"":L("Ваш текст","Your text")),panel?100:1600,!panel);
+        var caption=panel?CanvasPlainText(DailyValue(pos,"canvas-caption"),300,true):"";
+        var alignment=CanvasTextAlignment(pos,panel);
+        if(heading.Length>0){
+            var text=Label(heading,size,ThemeWidgetInk(pos));text.Name="CanvasHeading";
+            text.FontWeight=panel||CanvasFlag(pos,"canvas-bold")?FontWeights.SemiBold:FontWeights.Normal;
+            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(preview?MarkDraftRole(text,"text"):text);
+        }
+        if(caption.Length>0){
+            var text=Label(caption,Math.Max(10,size*.62),ThemeWidgetAccent(pos));text.Name="CanvasCaption";
+            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(preview?MarkDraftRole(text,"accent"):text);
+        }
+        if(preview&&panel&&host.Children.Count==0)host.MinHeight=65;
+        PaintCanvasDecorationText(host,pos);
+    }
+    void PaintCanvasDecorationText(FrameworkElement root,Placement pos){
+        var ink=ThemeWidgetInk(pos);var accent=ThemeWidgetAccent(pos);
+        foreach(var text in DraftPreviewNodes(root).OfType<TextBlock>()){
+            if(text.Name=="CanvasHeading")text.Foreground=WidgetBrush(pos,"text",ink);
+            else if(text.Name=="CanvasCaption")text.Foreground=WidgetBrush(pos,"accent",accent);
+        }
+    }
+    static void ApplyCanvasDecorationFrame(string kind,Border frame,Placement pos){
+        if(kind==CanvasPanelId&&CanvasFlag(pos,CanvasOutlineFlag)){
+            frame.Background=Brushes.Transparent;frame.BorderBrush=WidgetBrush(pos,"border",ColorBrush("#B2C7DCF6"));
+            frame.BorderThickness=new Thickness(1);
+            frame.CornerRadius=new CornerRadius(Bound(pos.MaterialRadius,0,32));
+        }
+    }
+    void CanvasChoice(StackPanel host,Placement pos,string key,string title,string[] ids,string[] labels,int chosen,Action redraw){
+        host.Children.Add(StudioTitle(title,13));
+        var field=new ComboBox{ItemsSource=labels,SelectedIndex=chosen,Margin=new Thickness(0,4,0,9)};
+        System.Windows.Automation.AutomationProperties.SetName(field,title);host.Children.Add(field);
+        field.SelectionChanged+=(sender,args)=>{
+            if(field.SelectedIndex<0||field.SelectedIndex>=ids.Length)return;
+            pos.Extra.Values[key]=ids[field.SelectedIndex];if(redraw!=null)redraw();
+        };
+    }
+    void CanvasDecorationOptions(StackPanel host,Placement pos,bool panel,Action redraw){
+        if(panel){
+            DailyField(host,pos,"canvas-heading",L("Заголовок","Heading"),"", "",100,false,redraw);
+            DailyField(host,pos,"canvas-caption",L("Подпись","Caption"),L("Оставь оба поля пустыми для чистой подложки.","Leave both fields empty for a blank panel."),"",300,true,redraw);
+            var border=Option(host,L("Только рамка, без заливки","Outline only, no fill"),CanvasFlag(pos,CanvasOutlineFlag));border.Name="DesktopPanelOutlineOnly";
+            border.Checked+=delegate{pos.Extra.Flags[CanvasOutlineFlag]=true;if(redraw!=null)redraw();};
+            border.Unchecked+=delegate{pos.Extra.Flags[CanvasOutlineFlag]=false;if(redraw!=null)redraw();};
+        }else{
+            DailyField(host,pos,"canvas-text",L("Текст на рабочем столе","Desktop text"),"",L("Ваш текст","Your text"),1600,true,redraw);
+            var bold=Option(host,L("Полужирный","Semibold"),CanvasFlag(pos,"canvas-bold"));bold.Name="DesktopTextBold";
+            bold.Checked+=delegate{pos.Extra.Flags["canvas-bold"]=true;if(redraw!=null)redraw();};
+            bold.Unchecked+=delegate{pos.Extra.Flags["canvas-bold"]=false;if(redraw!=null)redraw();};
+        }
+        var align=CanvasTextAlignment(pos,panel);
+        CanvasChoice(host,pos,"canvas-align",L("Выравнивание","Text alignment"),new[]{"left","center","right"},
+            new[]{L("Слева","Left"),L("По центру","Center"),L("Справа","Right")},
+            align==TextAlignment.Center?1:align==TextAlignment.Right?2:0,redraw);
+        var vertical=CanvasVerticalAlignment(pos,panel);
+        CanvasChoice(host,pos,"canvas-vertical",L("Положение текста","Vertical text position"),new[]{"top","center","bottom"},
+            new[]{L("Сверху","Top"),L("По центру","Center"),L("Снизу","Bottom")},
+            vertical==VerticalAlignment.Center?1:vertical==VerticalAlignment.Bottom?2:0,redraw);
+        var label=StudioTitle(L("Размер текста","Text size")+" · "+CanvasTextSize(pos,panel).ToString("0",UiCulture),13);host.Children.Add(label);
+        var slider=new Slider{Name="CanvasTextSize",Minimum=10,Maximum=64,Value=CanvasTextSize(pos,panel),TickFrequency=1,IsSnapToTickEnabled=true,
+            Margin=new Thickness(0,4,0,9)};
+        System.Windows.Automation.AutomationProperties.SetName(slider,L("Размер текста","Text size"));host.Children.Add(slider);
+        slider.ValueChanged+=(sender,args)=>{
+            pos.Extra.Numbers["canvas-size"]=slider.Value;
+            label.Text=L("Размер текста","Text size")+" · "+slider.Value.ToString("0",UiCulture);
+            if(redraw!=null)redraw();
+        };
+        host.Children.Add(GuideText(L("Когда положение закреплено, клики проходят через виджет. Чтобы снова двигать его, разблокируй в «Моих виджетах».",
+            "Lock position to let clicks pass through. Unlock it in My widgets to move it again."),11,StudioMuted));
+    }
+    const int CanvasMousePassthrough=0x20;
+    static int CanvasExtendedStyle(int original,bool locked){
+        return locked?original|CanvasMousePassthrough:original&~CanvasMousePassthrough;
+    }
+    static void RefreshCanvasDecorationPointer(string id,Window window,Placement pos){
+        if(!IsCanvasDecoration(id)||IsDesignSelfTest)return;
+        var handle=new WindowInteropHelper(window).Handle;if(handle==IntPtr.Zero)return;
+        int original=GetWindowLong(handle,-20),updated=CanvasExtendedStyle(original,pos.Locked);
+        if(updated!=original)SetWindowLong(handle,-20,updated);
+    }
+    void CheckSlot12CanvasWidgets(){
+        var panel=new Placement();var sample=Slot12Preview(CanvasPanelId,panel);
+        CheckStudio(sample!=null&&!DraftPreviewNodes(sample).OfType<TextBlock>().Any(),"Desktop panel is genuinely empty by default");
+        panel.Extra.Values["canvas-heading"]="Pinned shortcuts";panel.Extra.Values["canvas-caption"]="Line one\r\nLine two";
+        panel.Extra.Flags[CanvasOutlineFlag]=true;panel.Look.Colors["border"]="#FAB014";
+        var frame=(Border)DraftPreview(CanvasPanelId,panel,true,true,true);
+        CheckStudio(frame.Background==Brushes.Transparent&&frame.BorderThickness.Left==1&&((SolidColorBrush)frame.BorderBrush).Color==(Color)ColorConverter.ConvertFromString("#FAB014")&&
+            DraftPreviewNodes(frame).OfType<TextBlock>().Any(x=>x.Text=="Line one\nLine two"),"Desktop panel outline mode stays visible without a fill or discarded captions");
+        var text=new Placement();text.Extra.Values["canvas-text"]="ONE\r\nTWO";text.Extra.Values["canvas-align"]="right";text.Extra.Numbers["canvas-size"]=46;
+        var live=new StackPanel();BuildCanvasDecoration(live,text,false,false);var saved=(TextBlock)live.Children[0];
+        CheckStudio(saved.Text=="ONE\nTWO"&&saved.FontSize==46&&saved.TextAlignment==TextAlignment.Right&&
+            json.Deserialize<Placement>(json.Serialize(text)).Extra.Values["canvas-text"]=="ONE\r\nTWO","Desktop text preserves alignment, size and multiline contents");
+        CheckStudio(CanvasExtendedStyle(0x80,true)==0xA0&&CanvasExtendedStyle(0xA0,false)==0x80,
+            "Canvas lock changes pointer passthrough without losing other window styles");
+    }
+}
+

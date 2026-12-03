@@ -681,7 +681,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.8","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.2.9","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -765,7 +765,13 @@ public partial class Desk {
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();
-            log.Add("PASS Slot 1.2 wallpaper sections, mixer editor, twenty widget scenarios and offline previews");
+            foreach(var widget in new[]{new[]{"s12-desktop-panel","32-desktop-panel"},new[]{"s12-drawing","33-drawing-board"},new[]{"s12-desktop-text","34-desktop-text"}}){
+                d.ShowStudioLibrary();d.EditWidget(widget[0]);measure();
+                CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),
+                    "New desktop widget opens with editable preview: "+widget[0]);
+                capture(widget[1]);d.editor.Close();
+            }
+            log.Add("PASS wallpaper sections, mixer editor, desktop panel, drawing board, standalone text and offline previews");
             log.Add("PASS");
         }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}
         File.WriteAllLines(path,log);

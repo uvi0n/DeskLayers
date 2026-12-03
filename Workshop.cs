@@ -129,9 +129,9 @@ public partial class Desk {
         bool shellForeground=IsDesktop(foreground)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
         desktopMode=WidgetDesktopMode(p.StayDesktop,desktopMode,shellForeground,activeWidget)&&!WidgetsSuppressed;
         var behind=desktopMode||WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
-        foreach(var entry in tiles){
+        foreach(var entry in tiles.OrderBy(entry=>IsCanvasDecoration(entry.Key)?1:0)){
             Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
-            var w=entry.Value;
+            var w=entry.Value;RefreshCanvasDecorationPointer(entry.Key,w,pos);
             bool top=WidgetTopmost(pos.AlwaysOnTop,desktopMode,pos.Visible&&w.IsVisible,WidgetsSuppressed);
             if(w.Topmost!=top)w.Topmost=top;
             if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
@@ -143,6 +143,27 @@ public partial class Desk {
             if(hwnd==IntPtr.Zero||hwnd==foreground||hwnd==owner)continue;
             if(SetWindowPos(hwnd,behind,0,0,0,0,WidgetNoActivateOrMove))behind=hwnd;
         }
+        if(desktopMode&&!WidgetsSuppressed)PlaceCanvasDecorationsBehindWidgets(foreground,owner);
+    }
+    void PlaceCanvasDecorationsBehindWidgets(IntPtr foreground,IntPtr owner){
+        // Native icon depth remains owned by Explorer. Keep decorations beneath other Slot widgets
+        // in desktop mode without reparenting any windows into Explorer.
+        var normal=new HashSet<IntPtr>();var canvases=new List<IntPtr>();
+        foreach(var entry in tiles){
+            Placement pos;var w=entry.Value;
+            if(!p.Layout.TryGetValue(entry.Key,out pos)||!pos.Visible||!w.IsVisible||!w.Topmost||w.WindowState==WindowState.Minimized)continue;
+            IntPtr hwnd=new WindowInteropHelper(w).Handle;if(hwnd==IntPtr.Zero)continue;
+            if(IsCanvasDecoration(entry.Key)){if(!pos.AlwaysOnTop&&hwnd!=foreground&&hwnd!=owner)canvases.Add(hwnd);}
+            else normal.Add(hwnd);
+        }
+        if(normal.Count==0||canvases.Count==0)return;
+        var anchor=IntPtr.Zero;var current=GetTopWindow(IntPtr.Zero);
+        for(int i=0;i<256&&current!=IntPtr.Zero;i++){
+            if(normal.Contains(current))anchor=current;
+            var next=GetWindow(current,2);if(next==current)break;current=next;
+        }
+        if(anchor==IntPtr.Zero)return;
+        foreach(var canvas in canvases)if(SetWindowPos(canvas,anchor,0,0,0,0,WidgetNoActivateOrMove))anchor=canvas;
     }
     bool desktopForegroundCheckPending,desktopFullscreenSettle;
     void ScheduleDesktop(){

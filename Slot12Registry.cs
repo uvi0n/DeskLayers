@@ -39,7 +39,7 @@ public partial class Desk {
     }
     void RegisterSlot12Cards(){
         if(slot12Cards.Count!=0)return;
-        RegisterSlot12System(slot12Cards);RegisterSlot12Daily(slot12Cards);RegisterSlot12Media(slot12Cards);RegisterSlot12LiveData(slot12Cards);
+        RegisterSlot12System(slot12Cards);RegisterSlot12Daily(slot12Cards);RegisterSlot12Media(slot12Cards);RegisterSlot12LiveData(slot12Cards);RegisterSlot12CanvasWidgets(slot12Cards);RegisterSlot12Drawing(slot12Cards);
         slot12Cards["s12-profiles"]=new Slot12Card{
             Id="s12-profiles",Ru="Профили сетапа",En="Desktop profiles",Icon="▦",
             DescriptionRu="Сохраняет видимость, размер и положение виджетов. Три раскладки для игры, работы и музыки.",
@@ -155,8 +155,9 @@ public partial class Desk {
         host.Children.Add(result);
     }
     void CheckSlot12Registry(){
-        CheckStudio(slot12Cards.Count==17&&slot12Cards.Keys.All(x=>tiles.ContainsKey(x)&&covers.ContainsKey(x))&&
-            new[]{"network","battery","calendar"}.All(x=>tiles.ContainsKey(x)),"All twenty approved widget scenarios are reachable from the library");
+        CheckStudio(slot12Cards.Count==20&&slot12Cards.Keys.All(x=>tiles.ContainsKey(x)&&covers.ContainsKey(x))&&
+            new[]{"network","battery","calendar","s12-drawing"}.All(x=>tiles.ContainsKey(x)),"All registered widget scenarios are reachable from the library");
+        CheckSlot12Drawing();CheckSlot12CanvasWidgets();
         var draft=new Placement();draft.Extra.Values["mode"]="A";var copy=draft.Draft();copy.Extra.Values["mode"]="B";
         CheckStudio(draft.Extra.Values["mode"]=="A"&&Slot12ValidId("s12-example")&&!Slot12ValidId("s12-../bad"),"Slot 1.2 registry keys and independent preferences");
         var layout=new Profile();
