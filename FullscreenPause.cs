@@ -51,11 +51,12 @@ public partial class Desk {
         catch(Exception){}
         return lastGameProbeResult;
     }
-    bool ForegroundBlocksSlot(){
+    bool ForegroundBlocksSlot(){return ForegroundBlocksSlot(GetForegroundWindow());}
+    bool ForegroundBlocksSlot(IntPtr hwnd){
         try{
             int state;bool notified=SHQueryUserNotificationState(out state)==0;
             if(notified&&state==1)return true; // Windows lock or screen saver.
-            var hwnd=GetForegroundWindow();uint pid;
+            uint pid;
             if(hwnd==IntPtr.Zero||GetWindowThreadProcessId(hwnd,out pid)==0||pid==gameSlotPid||
                 !IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
             var name=new StringBuilder(70);GetClassName(hwnd,name,name.Capacity);
@@ -84,6 +85,31 @@ public partial class Desk {
         if(!p.PauseOnFullscreen){clearFullscreenSamples=0;SetFullscreenPaused(false);return;}
         if(ForegroundBlocksSlot()){clearFullscreenSamples=0;SetFullscreenPaused(true);}
         else if(fullscreenPaused&&(immediate||++clearFullscreenSamples>=2)){clearFullscreenSamples=0;SetFullscreenPaused(false);}
+    }
+    static bool IsFullscreenSwitchSurface(string name){
+        switch(name){
+            case "#32768":case "TaskListThumbnailWnd":case "MultitaskingViewFrame":case "TaskSwitcherWindow":return true;
+            default:return false;
+        }
+    }
+    static bool ConfirmedFullscreenDeparture(IntPtr observed,IntPtr current,bool visible,bool minimized,bool cloaked,string windowClass){
+        return observed!=IntPtr.Zero&&observed==current&&visible&&!minimized&&!cloaked&&
+            !String.IsNullOrEmpty(windowClass)&&!IsFullscreenSwitchSurface(windowClass);
+    }
+    // A real focus change is more reliable than an idle poll. A missing HWND or
+    // the Alt+Tab UI is not a departure; leave the fallback's hysteresis intact.
+    void CheckFullscreenForegroundChange(){
+        if(quitting||IsDesignSelfTest||IsDesignPreview||!fullscreenPoll.IsEnabled||!p.PauseOnFullscreen)return;
+        var hwnd=GetForegroundWindow();
+        if(hwnd==IntPtr.Zero)return;
+        var windowClass=new StringBuilder(70);GetClassName(hwnd,windowClass,windowClass.Capacity);
+        int cloakFlags;bool cloaked=GameDwmFlag(hwnd,14,out cloakFlags,4)==0&&cloakFlags!=0;
+        bool visible=IsWindowVisible(hwnd),minimized=IsIconic(hwnd);
+        if(!ConfirmedFullscreenDeparture(hwnd,GetForegroundWindow(),visible,minimized,cloaked,windowClass.ToString()))return;
+        bool blocked=ForegroundBlocksSlot(hwnd);
+        if(hwnd!=GetForegroundWindow())return;
+        clearFullscreenSamples=0;
+        SetFullscreenPaused(blocked);
     }
     void StopFullscreenWatch(){
         fullscreenPoll.Stop();activeBackgroundWork.Cancel();activeBackgroundWork.Dispose();
@@ -137,6 +163,16 @@ public partial class Desk {
             "Native bounds distinguish fullscreen, a visible taskbar and an ordinary maximized window on a negative monitor");
         CheckStudio(IsDotaProcessName("dota2")&&IsDotaProcessName("DOTA2.EXE")&&!IsDotaProcessName("Dota2Overlay")&&!IsDotaProcessName("steam"),
             "Windowed Dota enters the configurable game pause without matching Steam or overlay processes");
+        var target=new IntPtr(10);var other=new IntPtr(20);
+        CheckStudio(ConfirmedFullscreenDeparture(target,target,true,false,false,"Progman")&&
+            ConfirmedFullscreenDeparture(target,target,true,false,false,"Notepad")&&
+            !ConfirmedFullscreenDeparture(target,other,true,false,false,"Progman")&&
+            !ConfirmedFullscreenDeparture(IntPtr.Zero,IntPtr.Zero,true,false,false,"Progman")&&
+            !ConfirmedFullscreenDeparture(target,target,true,false,false,"MultitaskingViewFrame")&&
+            !ConfirmedFullscreenDeparture(target,target,true,true,false,"Notepad")&&
+            !ConfirmedFullscreenDeparture(target,target,true,false,true,"Notepad")&&
+            !ConfirmedFullscreenDeparture(target,target,false,false,false,"Notepad"),
+            "A confirmed desktop/app focus change can resume immediately without flashing through transient switch surfaces");
         var old=p.Layout["music"].Visible;
         CheckStudio(new Profile().PauseOnFullscreen&&!json.Deserialize<Profile>("{\"PauseOnFullscreen\":false}").PauseOnFullscreen,
             "Fullscreen pausing defaults on but respects explicit opt-out");
