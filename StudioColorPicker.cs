@@ -112,6 +112,7 @@ public partial class Desk {
         pick.Closed+=(s,e)=>timer.Stop();pick.Show();
     }
     static Size StudioStartingSize(string id){
+        id=WidgetKind(id);
         if(id=="music")return new Size(344,170);
         if(id=="clock")return new Size(218,105);
         if(id=="weather")return new Size(278,115);
@@ -120,7 +121,7 @@ public partial class Desk {
         if(id=="pulse")return new Size(310,190);
         if(id=="launcher")return new Size(310,230);
         if(id=="tasks")return new Size(322,304);
-        if(id=="battery")return new Size(300,144);
+        if(id=="battery")return new Size(300,144);if(id=="network")return new Size(270,132);
         if(IsMedia(id))return new Size(350,218);
         if(IsNote(id))return id=="sketchnote"?new Size(330,260):new Size(306,215);
         return new Size(462,316);

@@ -138,12 +138,12 @@ public partial class Desk {
     }
     const string ClockPreviewSampleTime="18:48";
     FrameworkElement DraftPreview(string id,Placement draft,bool month,bool monday,bool weekends){
-        string theme=WidgetTheme(draft);
+        string kind=WidgetKind(id);string theme=WidgetTheme(draft);
         var ink=WidgetBrush(draft,"text",ThemeWidgetInk(draft));var accent=ThemeWidgetAccent(draft);
         double clockPreviewWidth=Double.NaN,clockPreviewHeight=Double.NaN;
         Thickness previewPadding=new Thickness(16);
         var body=new StackPanel{Width=IsMedia(id)?300:255};
-        if(id=="music"){
+        if(kind=="music"){
             string playLayout=MusicLayoutKey(draft);
             var details=new StackPanel();
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
@@ -163,11 +163,11 @@ public partial class Desk {
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
                 lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft));
-        }else if(id=="pulse")body.Children.Add(PulseWidgetPreview(draft));
-        else if(id=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
-        else if(id=="tasks")body.Children.Add(TodayTasksWidgetPreview(draft));
-        else if(id=="battery")body.Children.Add(BatteryWidgetPreview(draft));
-        else if(id=="markets"){
+        }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
+        else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
+        else if(kind=="tasks")body.Children.Add(TodayTasksWidgetPreview(draft));
+        else if(kind=="battery")body.Children.Add(BatteryWidgetPreview(draft));else if(kind=="network")body.Children.Add(NetworkHealthWidgetPreview(draft));
+        else if(kind=="markets"){
             var marketPreview=(StackPanel)MarketsWidgetPreview(draft);body.Children.Add(marketPreview);
             foreach(var node in DraftPreviewNodes(marketPreview).ToArray()){
                 if(node.Name=="MarketCurrencyCode")MarkDraftRole(node,"market-code accent");
@@ -187,11 +187,11 @@ public partial class Desk {
             }
             foreach(var message in ((Panel)media).Children.OfType<TextBlock>())MarkDraftRole(message,"media-error text");
         }
-        else if(id=="calendar"){
+        else if(kind=="calendar"){
             if(WidgetPart(draft,"heading"))body.Children.Add(MarkDraftRole(Label(calendar.Text,24,WidgetBrush(draft,"heading",ink)),"heading text"));
-            if(month){var today=DateTime.Today;body.Children.Add(CalendarMonth(draft,today,CalendarPreviewMonthOffset(draft,today,monthOffset),monday,weekends,null));}
+            if(CalendarShowsAgenda(draft))body.Children.Add(BuildCalendarAgenda(draft,DateTime.Today,true));else if(month){var today=DateTime.Today;body.Children.Add(CalendarMonth(draft,today,CalendarPreviewMonthOffset(draft,today,monthOffset),monday,weekends,null));}
         }
-        else if(id=="clock"){
+        else if(kind=="clock"){
             bool time=WidgetPart(draft,"time"),day=WidgetPart(draft,"weekday"),showDate=WidgetPart(draft,"date");
             var font=WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI");
             double width=ValidDesktopDimension(draft.Width)?Bound(draft.Width,48,4096):218;
@@ -213,7 +213,7 @@ public partial class Desk {
             if(day){var word=Label(clockDay.Text,sizes.Height,WidgetBrush(draft,"weekday",accent));word.Margin=new Thickness(0,0,showDate?9:0,0);cc.Children.Add(MarkDraftRole(word,"weekday accent"));}
             if(showDate)cc.Children.Add(MarkDraftRole(Label(date.Text,sizes.Height,WidgetBrush(draft,"date",accent)),"date accent"));body.Children.Add(cc);
         }
-        else if(id=="weather"){
+        else if(kind=="weather"){
             if(WidgetPart(draft,"city"))body.Children.Add(MarkDraftRole(Label(weatherCity.Text,14,WidgetBrush(draft,"city",ink)),"city text"));
             var conditions=new DockPanel();body.Children.Add(conditions);
             var glyph=NewWeatherGlyph();PaintWeatherGlyph(glyph,draft);DockPanel.SetDock(glyph,Dock.Left);conditions.Children.Add(MarkDraftRole(glyph,"weather-icon accent"));
@@ -230,7 +230,7 @@ public partial class Desk {
                 var button=NoteTool(mark,mark,null);button.Foreground=noteInk;button.Background=Brushes.Transparent;button.IsHitTestVisible=false;row.Children.Add(button);}
                 body.Children.Add(MarkDraftRole(row,"note-toolbar"));}
             if(WidgetPart(draft,"note-text"))body.Children.Add(MarkDraftRole(Label(L("На сегодня\n\n□  Завершить макет","Today\n\n□  Finish the mockup"),18,noteInk),"note-text text"));
-            if(id=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(MarkDraftRole(new System.Windows.Shapes.Path{
+            if(kind=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(MarkDraftRole(new System.Windows.Shapes.Path{
                 Data=Geometry.Parse("M2,18 Q15,1 30,12 T66,10 T112,12"),Stroke=WidgetBrush(draft,"note-ink",ColorBrush("#6280D9")),StrokeThickness=2,Margin=new Thickness(2,3,0,0)},"note-ink"));
         }
         else if(p.StudioBlocks.ContainsKey(id)){
@@ -246,7 +246,7 @@ public partial class Desk {
         if(IsBuilder(id)&&!WidgetPart(draft,"content"))body.Visibility=Visibility.Collapsed;
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
         var frame=new Border{Child=body,Padding=previewPadding,CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
-        if(id=="clock"){frame.Width=clockPreviewWidth;frame.Height=clockPreviewHeight;frame.LayoutTransform=new ScaleTransform(ClockScale(scale),ClockScale(scale));}
-        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(id=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);if(id=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
+        if(kind=="clock"){frame.Width=clockPreviewWidth;frame.Height=clockPreviewHeight;frame.LayoutTransform=new ScaleTransform(ClockScale(scale),ClockScale(scale));}
+        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(kind=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);if(kind=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
     }
 }

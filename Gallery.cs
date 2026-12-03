@@ -22,7 +22,7 @@ public partial class Desk {
     }
     static readonly Dictionary<string,BitmapSource> samples=new Dictionary<string,BitmapSource>();
     static BitmapSource Sample(string key){if(!samples.ContainsKey(key))using(var stream=typeof(Desk).Assembly.GetManifestResourceStream(key)){var bmp=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);bmp.Freeze();samples[key]=bmp;}return samples[key];}
-    static bool IsMedia(string id){return id=="media" || id.StartsWith("media-");}
+    static bool IsMedia(string id){id=WidgetKind(id);return id=="media" || id.StartsWith("media-");}
     void MigrateMedia(){
         if(p.Layout.ContainsKey("media"))return;
         foreach(string old in new[]{"image","gif"}){

@@ -41,9 +41,10 @@ public partial class Desk {
         }
     }
     void EditWidget(string id){
+        string kind=WidgetKind(id);
         if(editor!=null)editor.Close();
-        var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=id=="music"?CurrentLyricsTrack():""};
-        if(id=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
+        var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=kind=="music"?CurrentLyricsTrack():""};
+        if(kind=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         string selectedPreviewColor=null;
         Action<string> highlight=key=>{if(selectedPreviewColor!=key){selectedPreviewColor=key;if(redraw!=null)redraw();}};
@@ -88,8 +89,9 @@ public partial class Desk {
         var opacity=new Slider{Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(opacity);
         box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
-        if(id=="music"){
-            var layoutPanel=new StackPanel{Tag="music-layout"};AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());box.Children.Add(layoutPanel);
+        CheckBox fitMini=null;
+        if(kind=="music"){
+            var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());AddMusicAppearanceCopy(layoutPanel,id,draft);box.Children.Add(layoutPanel);
             var coverPanel=new StackPanel{Tag="music-cover"};AddMusicCoverOptions(coverPanel,draft,()=>redraw());box.Children.Add(coverPanel);
         }
         var sizing=new StackPanel{Tag="widget-size"};box.Children.Add(sizing);
@@ -101,20 +103,20 @@ public partial class Desk {
             "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
         sizing.Children.Add(pinHint);
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
-        var calendarOptions=id=="calendar"?elements:new StackPanel();
-        if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
-        var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
-        if(id=="calendar"){
+        var calendarOptions=kind=="calendar"?elements:new StackPanel();
+        if(kind=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
+        var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),WidgetCalendarGrid(id,pos));var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),WidgetCalendarMonday(id,pos));var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),WidgetCalendarWeekends(id,pos));
+        if(kind=="calendar"){
             AddCalendarTodayMarkerOptions(elements,draft,()=>{if(redraw!=null)redraw();},()=>{
                 var choose=preview.Tag as Action<string>;if(choose!=null)choose("calendar-today-marker");
             });
-            AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});
+            AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});AddCalendarAgendaOptions(elements,draft,()=>{if(redraw!=null)redraw();});
         }
-        if(id=="markets")AddMarketOptions(elements,draft,()=>redraw());
-        if(id=="pulse")AddPulseOptions(elements,draft,()=>redraw());
-        if(id=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
-        if(id=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
-        if(id=="battery")AddBatteryOptions(elements,draft,()=>redraw());
+        if(kind=="markets")AddMarketOptions(elements,draft,()=>redraw());
+        if(kind=="pulse")AddPulseOptions(elements,draft,()=>redraw());
+        if(kind=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
+        if(kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
+        if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());
         if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
@@ -127,15 +129,15 @@ public partial class Desk {
             if(inspector!=null)inspector("color:"+key);else highlight(key);
         },out fontSection);box.Children.Add(typePanel);
         var options=new List<CheckBox>();
-        var gapAtOpen=id=="music"?MusicControlGap(pos):0;
-        if(id=="music"){
+        var gapAtOpen=kind=="music"?MusicControlGap(pos):0;
+        if(kind=="music"){
             var flags=new[]{pos.Art,pos.Title,pos.Artist,pos.Player,pos.Time,pos.Controls,pos.Volume,pos.TrackBar};
             string[] captions={L("Обложка","Album art"),L("Название трека","Track title"),L("Исполнитель","Artist"),L("Название плеера","Player name"),L("Время и длительность","Elapsed time and duration"),L("Управление треком","Playback controls"),L("Громкость плеера","Player volume"),L("Полоса трека и перемотка","Progress bar and seeking")};
             var effectPanel=new StackPanel{Tag="music-effects"};
             var lyricsPanel=new StackPanel{Tag="music-lyrics"};
             var wavePanel=new StackPanel{Tag="music-wave"};AddMusicVisualizerOptions(wavePanel,draft,()=>redraw());box.Children.Add(wavePanel);
             visibility["waves"]=wavePanel.Children.OfType<CheckBox>().First(x=>x.Name=="MusicWaveEnabled");
-            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
+            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,pos,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
             var detail=new StackPanel{Tag="music-controls"};
             AddTransportOptions(detail,draft,()=>redraw());
             AddLyricRange(detail,"MusicControlGap",L("Зазор между кнопками и шкалой","Gap between buttons and progress"),
@@ -148,39 +150,39 @@ public partial class Desk {
         }
         redraw=delegate{
             draft.Material=(string)materials.SelectedItem??"Тема";draft.MaterialOpacity=opacity.Value;draft.MaterialRadius=radius.Value;draft.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;draft.Scale=inherit.IsChecked==true?0:scale.Value;draft.Locked=locked.IsChecked==true;draft.AlwaysOnTop=pinAbove.IsChecked==true;
-            if(id=="music"){draft.Art=options[0].IsChecked==true;draft.Title=options[1].IsChecked==true;draft.Artist=options[2].IsChecked==true;draft.Player=options[3].IsChecked==true;draft.Time=options[4].IsChecked==true;draft.Controls=options[5].IsChecked==true;draft.Volume=options[6].IsChecked==true;draft.TrackBar=options[7].IsChecked==true;}
+            if(kind=="music"){draft.Art=options[0].IsChecked==true;draft.Title=options[1].IsChecked==true;draft.Artist=options[2].IsChecked==true;draft.Player=options[3].IsChecked==true;draft.Time=options[4].IsChecked==true;draft.Controls=options[5].IsChecked==true;draft.Volume=options[6].IsChecked==true;draft.TrackBar=options[7].IsChecked==true;}
             var example=DraftPreview(id,draft,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);
             preview.Content=HighlightDraftPreview(example,selectedPreviewColor=="background"?"border":selectedPreviewColor);
         };
         foreach(var check in options.Concat(new[]{inherit,locked,pinAbove,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
         scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
         box.Children.Add(ActionButton(pos.Visible?L("Сохранить","Save"):L("На рабочий стол","Add to desktop"),delegate {
-            if(id=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
+            if(kind=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
-            if(id=="music"){
+            if(kind=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
                 if(!String.IsNullOrEmpty(lyricEdit.Key)){
                     if(IsLocalLyricsFile(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
                 }
                 InvalidateLyrics();
             }
-            if(id=="music"&&MusicControlGap(draft)==gapAtOpen)draft.Look.MusicControlGap=MusicControlGap(pos);
-            if(id=="markets")pos.Markets=(draft.Markets??new MarketOptions()).Copy();
-            if(id=="pulse")pos.Pulse=(draft.Pulse??new PulseOptions()).Copy();
-            if(id=="launcher")pos.Launcher=(draft.Launcher??new LauncherOptions()).Copy();
-            if(id=="battery"){pos.Battery=(draft.Battery??new BatteryOptions()).Copy();nextBatterySample=DateTime.MinValue;}
-            if(id=="tasks"){
+            if(kind=="music"&&MusicControlGap(draft)==gapAtOpen)draft.Look.MusicControlGap=MusicControlGap(pos);
+            if(kind=="markets")pos.Markets=(draft.Markets??new MarketOptions()).Copy();
+            if(kind=="pulse")pos.Pulse=(draft.Pulse??new PulseOptions()).Copy();
+            if(kind=="launcher")pos.Launcher=(draft.Launcher??new LauncherOptions()).Copy();
+            if(kind=="battery"){pos.Battery=(draft.Battery??new BatteryOptions()).Copy();nextBatterySample=DateTime.MinValue;}if(kind=="network"){pos.NetworkHealth=(draft.NetworkHealth??new NetworkHealthOptions()).Copy();SyncNetworkHealthTimer();}
+            if(kind=="tasks"){
                 var activeTasks=(pos.Tasks??new TodayTasksOptions()).Copy();
                 pos.Tasks=(draft.Tasks??new TodayTasksOptions()).Copy();pos.Tasks.Items=activeTasks.Items;
             }
             pos.Look=draft.Look.Copy();pos.Material=draft.Material;pos.FollowsLibrarySurface=draft.FollowsLibrarySurface;pos.MaterialOpacity=draft.MaterialOpacity;pos.MaterialRadius=draft.MaterialRadius;pos.MediaPath=draft.MediaPath;pos.Fit=draft.Fit;pos.Ratio=draft.Ratio;if(IsMedia(id) && MediaChanged!=null)MediaChanged(id);
-            pos.Locked=locked.IsChecked==true;pos.AlwaysOnTop=draft.AlwaysOnTop;if(id=="calendar"){p.MonthGrid=grid.IsChecked==true;p.Monday=monday.IsChecked==true;p.Weekends=weekends.IsChecked==true;monthKey="";RenderMonth();}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
-            ApplyTheme();if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
+            pos.Locked=locked.IsChecked==true;pos.AlwaysOnTop=draft.AlwaysOnTop;if(kind=="calendar"){SaveCalendarGridOptions(id,pos,grid.IsChecked==true,monday.IsChecked==true,weekends.IsChecked==true);}pos.Theme=theme.SelectedIndex==0?null:(string)theme.SelectedItem;pos.Scale=inherit.IsChecked==true?0:scale.Value;
+            ApplyTheme();if(fitMini!=null&&fitMini.IsChecked==true){FitMusicMiniWindow(id,pos);fitMini.IsChecked=false;}if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);ShowTrack();if(!pos.Visible)Toggle(id);
             if(!IsDesignSelfTest)SyncDesktop();
-            if(IsUtilityWidget(id)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
+            if(IsUtilityWidget(kind)){RefreshSystemWidgetDemand();RefreshCustomWidgetReadouts();}
             Save();var saved=w.Tag as Action;if(saved!=null)saved();
         }));StudioInspector(w,id,preview,highlight,chooseColor,fontSection,visibility);
-        if(id=="markets"){
+        if(kind=="markets"){
             redrawMarketInspector=redraw;
             w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};
             RequestMarketRefresh();
@@ -219,11 +221,11 @@ public partial class Desk {
         if(fullscreenPaused||quitting)return;
         var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
-        timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);
+        timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);RefreshMiniPlayerState(transport);
         // Reserve room for elapsed/duration so proportional digits cannot move the bar on every tick.
         timeline.ColumnDefinitions[0].MinWidth=pos.Time?32:0;timeline.ColumnDefinitions[2].MinWidth=pos.Time?32:0;endTime.TextAlignment=TextAlignment.Right;
         var sourceSession=session;
-        UpdateVolumePolling(sourceSession!=null&&!WidgetsSuppressed&&pos.Visible&&pos.Volume);
+        UpdateVolumePolling(sourceSession!=null&&!WidgetsSuppressed&&(pos.Visible&&pos.Volume||ReplicaMusicUsesVolume()));
         if(sourceSession==null){
             previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
             RefreshMusicVisualizer(pos,null);
@@ -242,9 +244,9 @@ public partial class Desk {
             TransportIcons();
         }catch(Exception){ }
         PaintTime();
-        var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics?1000:LyricStyle(pos)=="karaoke"?90:160);
+        var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics&&!AnyReplicaLyrics(false)?1000:LyricStyle(pos)=="karaoke"||ReplicaFastLyrics()?90:160);
         if(progress.Interval!=refresh)progress.Interval=refresh;
-        bool needsProgress=playing&&(pos.Time||pos.TrackBar||pos.StudioLyrics)&&pos.Visible&&!WidgetsSuppressed;
+        bool needsProgress=playing&&!WidgetsSuppressed&&(pos.Visible&&(pos.Time||pos.TrackBar||pos.StudioLyrics)||ReplicaMusicNeedsProgress());
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
         RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
@@ -252,6 +254,7 @@ public partial class Desk {
     void PaintTime(){
         double seconds=CurrentMediaSeconds();
         if(!readingTrack)RenderStudioLyrics(seconds);
+        PaintReplicaMusic(seconds);
         if(duration.TotalSeconds<=0){
             if(elapsed.Text!=""||endTime.Text!=""){elapsed.Text="";endTime.Text="";}
             if(dragSource==null&&track.Value!=0)track.Value=0;

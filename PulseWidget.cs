@@ -116,7 +116,7 @@ public partial class Desk {
                 for(int i=0;i<4;i++)if(next[i].HasValue!=pulseSnapshot[i].HasValue||
                     (next[i].HasValue&&Math.Round(next[i].Value)!=Math.Round(pulseSnapshot[i].Value))){changed=true;break;}
                 if(!changed)return;
-                pulseSnapshot=next;
+                pulseSnapshot=next;PaintReplicaReadouts("pulse");
                 Placement live;if(p.Layout.TryGetValue("pulse",out live)&&live.Visible&&!studioFocus)PaintPulseWidget(live);
                 if(repaintPulseInspector!=null)repaintPulseInspector();
                 RefreshCustomWidgetReadouts();

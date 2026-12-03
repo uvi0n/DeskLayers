@@ -12,36 +12,142 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
+    const string legacyRepository="https://raw.githubusercontent.com/uvi0n/DeskLayers/";
+    const string releaseAssets="https://github.com/uvi0n/Slot/releases/download/";
     class ReleaseInfo { public string version {get;set;} public string sha256 {get;set;} }
+    class PendingSlotUpdate {
+        public string Path,Digest;
+        public Version Version;
+        public bool Manual;
+    }
+    enum UpdatePanelState { Idle, Checking, Downloading, Paused, Ready, Current, Failed, VerificationFailed, InstallFailed, InstallPathUnsupported }
     const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
     const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024;
-    static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(60), RegularUpdateInterval=TimeSpan.FromHours(12);
+    static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromHours(4);
     readonly DispatcherTimer updateTimer=new DispatcherTimer(DispatcherPriority.Background);
     CancellationTokenSource updateAttempt;
+    PendingSlotUpdate pendingSlotUpdate;
+    int updateFailures;
     bool startedUpdates,updatesEnabled;
+    bool manualUpdateRequested,activeUpdatePaused,updateHelperStarted;
+    UpdatePanelState updatePanelState;
+    string previousInstallerIssue;
+    event Action UpdatePanelChanged;
     static string InstalledVersion {get{return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}}
     static string OwnPath {get{return Assembly.GetExecutingAssembly().Location;}}
     static string Hash(byte[] data){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");}
+    static string UpdateFileHash(string path){
+        using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var sha=SHA256.Create()){
+            if(file.Length<=0||file.Length>UpdatePayloadLimit)throw new InvalidDataException("Invalid update file size.");
+            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
+        }
+    }
+    static void WriteUpdateStatus(string state){
+        try{
+            var cache=Path.Combine(folder,"updates");
+            Directory.CreateDirectory(cache);
+            File.WriteAllText(Path.Combine(cache,"status.txt"),DateTime.UtcNow.ToString("o")+" "+state+Environment.NewLine);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    static string ReadPreviousInstallerIssue(){
+        try{
+            var marker=new FileInfo(Path.Combine(folder,"updates","status.txt"));
+            if(!marker.Exists||marker.Length>1024)return null;
+            var line=File.ReadAllText(marker.FullName).Trim();
+            int split=line.IndexOf(' ');
+            if(split<0)return null;
+            string state=line.Substring(split+1);
+            return state.StartsWith("installer-",StringComparison.Ordinal)?state:null;
+        }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+    }
+    static TimeSpan UpdateRetryDelay(int failures){
+        return TimeSpan.FromMinutes(failures<=1?2:failures==2?5:failures==3?15:30);
+    }
+    void ScheduleUpdate(TimeSpan delay){
+        updateTimer.Stop();
+        if(updatesEnabled&&!quitting&&!fullscreenPaused){updateTimer.Interval=delay;updateTimer.Start();}
+    }
+    static bool UpdateAllowed(bool automatic,bool explicitRequest){return automatic||explicitRequest;}
+    void ChangeUpdatePanel(UpdatePanelState state){
+        updatePanelState=state;
+        var changed=UpdatePanelChanged;if(changed!=null)changed();
+    }
+    void HandleUpdateFullscreenChanged(){
+        if(fullscreenPaused){
+            if(updateAttempt!=null)activeUpdatePaused=true;
+            if(updateAttempt!=null||manualUpdateRequested)ChangeUpdatePanel(UpdatePanelState.Paused);
+        }else if(manualUpdateRequested&&updateAttempt==null){CheckUpdate();}
+    }
+    void RequestSlotUpdate(){
+        if(IsDesignPreview||quitting)return;
+        manualUpdateRequested=true;
+        previousInstallerIssue=null;
+        if(fullscreenPaused){
+            ChangeUpdatePanel(UpdatePanelState.Paused);
+            return;
+        }
+        updateTimer.Stop();
+        if(updateAttempt==null)CheckUpdate();
+    }
     void ConfigureUpdates(){
         if(IsDesignPreview)return;
         if(!startedUpdates){
-            updateTimer.Tick+=delegate {
-                if(updateTimer.Interval!=RegularUpdateInterval)updateTimer.Interval=RegularUpdateInterval;
-                CheckUpdate();
-            };
+            updateTimer.Tick+=delegate {updateTimer.Stop();CheckUpdate();};
+            FullscreenActivityChanged+=HandleUpdateFullscreenChanged;
+            previousInstallerIssue=ReadPreviousInstallerIssue();
             startedUpdates=true;
         }
         // Unrelated Settings saves must not reset the timer or start another HTTP request.
         if(updatesEnabled==p.AutoUpdate)return;
         updatesEnabled=p.AutoUpdate;
-        updateTimer.Stop();
-        if(updatesEnabled){updateTimer.Interval=FirstUpdateDelay;updateTimer.Start();}
-        else if(updateAttempt!=null)updateAttempt.Cancel();
+        updateFailures=0;
+        ScheduleUpdate(FirstUpdateDelay);
+        if(!updatesEnabled){
+            if(pendingSlotUpdate!=null&&!pendingSlotUpdate.Manual){
+                pendingSlotUpdate=null;
+                ChangeUpdatePanel(UpdatePanelState.Idle);
+            }
+            updateBlockedByFullscreen=false;
+            if(!manualUpdateRequested){
+                if(updateAttempt!=null)updateAttempt.Cancel();
+                if(pendingSlotUpdate==null){
+                    ChangeUpdatePanel(UpdatePanelState.Idle);
+                    WriteUpdateStatus("disabled");
+                }
+            }
+        }else if(fullscreenPaused){updateBlockedByFullscreen=true;}
+    }
+    static string[] UpdateManifestUrls(string stamp){
+        return new[]{repository+"main/update.json?check="+stamp,legacyRepository+"main/update.json?check="+stamp};
+    }
+    static string[] UpdatePayloadUrls(Version version){
+        string tag="v"+version.ToString(3);
+        return new[]{repository+tag+"/Slot.exe",releaseAssets+tag+"/Slot.exe"};
+    }
+    static bool TryParseUpdateManifest(string text,out ReleaseInfo release,out Version version){
+        version=null;
+        release=json.Deserialize<ReleaseInfo>(text.TrimStart('\uFEFF'));
+        return release!=null&&UsableUpdateDigest(release.sha256)&&Version.TryParse(release.version,out version)&&
+            version.Build>=0&&version.Revision>=0;
+    }
+    static async Task<T> TryUpdateSources<T>(string[] urls,Func<string,Task<T>> load,CancellationToken stop){
+        Exception problem=null;
+        foreach(string url in urls){
+            stop.ThrowIfCancellationRequested();
+            try{return await load(url);}
+            catch(Exception e){
+                if(!(e is IOException||e is InvalidDataException||e is HttpRequestException||e is InvalidOperationException||
+                     e is ArgumentException||e is OperationCanceledException||e is BadImageFormatException))throw;
+                stop.ThrowIfCancellationRequested();problem=e;
+            }
+        }
+        throw new IOException("No update source returned a valid response.",problem);
     }
     static bool UsableUpdateDigest(string expected){
         if(expected==null||expected.Length!=64)return false;
@@ -71,55 +177,211 @@ public partial class Desk {
     }
     static async Task<string> ReadUpdateResponseAsync(string url,Stream target,int byteLimit,int rate,CancellationToken stop){
         using(var request=new HttpRequestMessage(HttpMethod.Get,url))
-        using(var reply=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,stop).ConfigureAwait(false)){
-            reply.EnsureSuccessStatusCode();
-            var size=reply.Content.Headers.ContentLength;
-            if(size.HasValue&&(size.Value<=0||size.Value>byteLimit))throw new InvalidDataException("Invalid update content length.");
-            // Disposing the response also interrupts framework HTTP streams whose ReadAsync
-            // may otherwise wait for data even after their cancellation token is signalled.
-            using(stop.Register(reply.Dispose))
-            using(var stream=await reply.Content.ReadAsStreamAsync().ConfigureAwait(false)){
-                return await CopyUpdateAsync(stream,target,byteLimit,rate,stop,Task.Delay).ConfigureAwait(false);
+        {
+            if(rate==0)request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true};
+            using(var reply=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,stop).ConfigureAwait(false)){
+                reply.EnsureSuccessStatusCode();
+                var size=reply.Content.Headers.ContentLength;
+                if(size.HasValue&&(size.Value<=0||size.Value>byteLimit))throw new InvalidDataException("Invalid update content length.");
+                // Disposing the response also interrupts framework HTTP streams whose ReadAsync
+                // may otherwise wait for data even after their cancellation token is signalled.
+                using(stop.Register(reply.Dispose))
+                using(var stream=await reply.Content.ReadAsStreamAsync().ConfigureAwait(false)){
+                    return await CopyUpdateAsync(stream,target,byteLimit,rate,stop,Task.Delay).ConfigureAwait(false);
+                }
             }
         }
     }
+
     async void CheckUpdate(){
         if(fullscreenPaused){if(p.AutoUpdate)updateBlockedByFullscreen=true;return;}
-        if(updateAttempt!=null||!p.AutoUpdate||quitting)return;
+        if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting)return;
+        if(updateAttempt!=null){ScheduleUpdate(FirstUpdateDelay);return;}
+        activeUpdatePaused=false;
+        updateTimer.Stop();
         var attempt=new CancellationTokenSource(TimeSpan.FromMinutes(15));updateAttempt=attempt;
+        ChangeUpdatePanel(UpdatePanelState.Checking);
         string temporary=null;
+        TimeSpan next=RegularUpdateInterval;
+        string step="manifest";
         try{
-            ReleaseInfo release;
-            using(var manifest=new MemoryStream()){
-                await ReadUpdateResponseAsync(repository+"main/update.json",manifest,UpdateManifestLimit,0,attempt.Token);
-                release=json.Deserialize<ReleaseInfo>(Encoding.UTF8.GetString(manifest.ToArray()).TrimStart('\uFEFF'));
-            }
-            Version ver;
-            if(release==null||!UsableUpdateDigest(release.sha256)||!Version.TryParse(release.version,out ver)||
-                ver.Build<0||ver<=Assembly.GetExecutingAssembly().GetName().Version||!p.AutoUpdate||quitting)return;
+            var manifest=await TryUpdateSources<Tuple<ReleaseInfo,Version>>(UpdateManifestUrls(Guid.NewGuid().ToString("N")),async url=>{
+                using(var data=new MemoryStream()){
+                    await ReadUpdateResponseAsync(url,data,UpdateManifestLimit,0,attempt.Token);
+                    ReleaseInfo release;Version version;
+                    if(!TryParseUpdateManifest(Encoding.UTF8.GetString(data.ToArray()),out release,out version))
+                        throw new InvalidDataException("Invalid update manifest.");
+                    return Tuple.Create(release,version);
+                }
+            },attempt.Token);
+            var expected=manifest.Item1.sha256;var ver=manifest.Item2;
+            if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting||fullscreenPaused)return;
             attempt.Token.ThrowIfCancellationRequested();
+            // A fresh manifest can withdraw or replace an earlier staged release.
+            if(pendingSlotUpdate!=null&&(pendingSlotUpdate.Version!=ver||
+                !String.Equals(pendingSlotUpdate.Digest,expected,StringComparison.OrdinalIgnoreCase)))pendingSlotUpdate=null;
+            if(ver<=Assembly.GetExecutingAssembly().GetName().Version){
+                updateFailures=0;
+                manualUpdateRequested=false;
+                previousInstallerIssue=null;
+                ChangeUpdatePanel(UpdatePanelState.Current);
+                WriteUpdateStatus("up-to-date "+InstalledVersion);
+                return;
+            }
+            step="download";
+            ChangeUpdatePanel(UpdatePanelState.Downloading);
             string cache=Path.Combine(folder,"updates",ver.ToString());Directory.CreateDirectory(cache);
             string staged=Path.Combine(cache,"Slot.exe");
-            temporary=Path.Combine(cache,Guid.NewGuid().ToString("N")+".download");
-            string digest;
-            using(var payload=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None,UpdateChunkBytes,true)){
-                digest=await ReadUpdateResponseAsync(repository+"v"+ver.ToString(3)+"/Slot.exe",payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token);
+            if(!ValidStagedUpdate(staged,ver,expected)){
+                temporary=Path.Combine(cache,Guid.NewGuid().ToString("N")+".download");
+                await TryUpdateSources<bool>(UpdatePayloadUrls(ver),async url=>{
+                    string digest;
+                    using(var payload=new FileStream(temporary,FileMode.Create,FileAccess.Write,FileShare.None,UpdateChunkBytes,true)){
+                        digest=await ReadUpdateResponseAsync(url,payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token);
+                    }
+                    if(!String.Equals(digest,expected,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Update integrity check failed.");
+                    var assembly=AssemblyName.GetAssemblyName(temporary);
+                    if(assembly.Name!="Slot"||assembly.Version!=ver)
+                        throw new InvalidDataException("Unexpected update assembly.");
+                    return true;
+                },attempt.Token);
+                if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting||fullscreenPaused)return;
+                attempt.Token.ThrowIfCancellationRequested();
+                if(File.Exists(staged))File.Replace(temporary,staged,null);else File.Move(temporary,staged);
+                temporary=null;
             }
-            if(!String.Equals(digest,release.sha256,StringComparison.OrdinalIgnoreCase)||!p.AutoUpdate||quitting||fullscreenPaused)return;
-            attempt.Token.ThrowIfCancellationRequested();
-            var assembly=AssemblyName.GetAssemblyName(temporary);
-            if(assembly.Name!="Slot"||assembly.Version!=ver)return;
-            if(File.Exists(staged))File.Replace(temporary,staged,null);else File.Move(temporary,staged);
-            temporary=null;
-            string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" "+(IsVisible?"library":"background");
-            if(Process.Start(new ProcessStartInfo(staged,arguments){UseShellExecute=false})!=null)Quit();
-        }catch(Exception e){if(!attempt.IsCancellationRequested)Trace.TraceWarning("Update: "+e.Message);}
-        finally{
+            bool explicitlyRequested=manualUpdateRequested||(pendingSlotUpdate!=null&&pendingSlotUpdate.Manual);
+            pendingSlotUpdate=new PendingSlotUpdate{Path=staged,Digest=expected,Version=ver,Manual=explicitlyRequested};
+            manualUpdateRequested=false;
+            updateFailures=0;
+            ChangeUpdatePanel(UpdatePanelState.Ready);
+            WriteUpdateStatus("ready-on-exit "+ver.ToString(3));
+        }catch(Exception e){
+            if(UpdateAllowed(p.AutoUpdate,manualUpdateRequested)&&!quitting&&!fullscreenPaused&&!activeUpdatePaused){
+                if(p.AutoUpdate)next=UpdateRetryDelay(++updateFailures);
+                manualUpdateRequested=false;
+                var reason=e.InnerException??e;
+                ChangeUpdatePanel(reason is InvalidDataException||reason is BadImageFormatException?
+                    UpdatePanelState.VerificationFailed:UpdatePanelState.Failed);
+                WriteUpdateStatus(step+"-"+(attempt.IsCancellationRequested?"timeout":e.GetType().Name));
+                Trace.TraceWarning("Update: "+e.Message);
+            }
+        }finally{
             if(temporary!=null)try{File.Delete(temporary);}catch(IOException){}catch(UnauthorizedAccessException){}
             updateAttempt=null;attempt.Dispose();
+            if(activeUpdatePaused&&manualUpdateRequested&&!fullscreenPaused&&!quitting)
+                Dispatcher.BeginInvoke(new Action(CheckUpdate),DispatcherPriority.Background);
+            else ScheduleUpdate(activeUpdatePaused?FirstUpdateDelay:next);
         }
     }
+    static bool ValidStagedUpdate(string path,Version version,string digest){
+        try{
+            if(!File.Exists(path)||!String.Equals(UpdateFileHash(path),digest,StringComparison.OrdinalIgnoreCase))return false;
+            var assembly=AssemblyName.GetAssemblyName(path);
+            return assembly.Name=="Slot"&&assembly.Version==version;
+        }catch(IOException){return false;}catch(InvalidDataException){return false;}catch(UnauthorizedAccessException){return false;}catch(BadImageFormatException){return false;}
+    }
+    bool TryStartPendingUpdate(){
+        if(updateHelperStarted)return true;
+        var pending=pendingSlotUpdate;
+        if(pending==null||!UpdateAllowed(p.AutoUpdate,pending.Manual))return false;
+        if(!IsSlotUpdateFile(Path.GetFileName(OwnPath))){
+            WriteUpdateStatus("installer-target-filename");
+            return false;
+        }
+        // Only a payload already verified against an official manifest may be passed to the helper.
+        try{
+            if(!ValidStagedUpdate(pending.Path,pending.Version,pending.Digest)){
+                pendingSlotUpdate=null;
+                WriteUpdateStatus("staged-payload-unavailable");
+                return false;
+            }
+            string arguments="--install "+Process.GetCurrentProcess().Id+" \""+OwnPath+"\" exit "+pending.Digest;
+            using(var helper=Process.Start(new ProcessStartInfo(pending.Path,arguments){UseShellExecute=false,CreateNoWindow=true})){
+                updateHelperStarted=helper!=null;
+                if(!updateHelperStarted)WriteUpdateStatus("installer-start-failed");
+            }
+        }catch(Exception e){WriteUpdateStatus("installer-start-"+e.GetType().Name);}
+        return updateHelperStarted;
+    }
+    void InstallDownloadedSlotUpdate(){
+        if(IsDesignPreview||quitting||fullscreenPaused)return;
+        if(!IsSlotUpdateFile(Path.GetFileName(OwnPath))){
+            ChangeUpdatePanel(UpdatePanelState.InstallPathUnsupported);
+        }else if(TryStartPendingUpdate())Quit();
+        else ChangeUpdatePanel(UpdatePanelState.InstallFailed);
+    }
+    void ApplyPendingUpdateOnExit(){
+        updateTimer.Stop();
+        if(updateAttempt!=null)updateAttempt.Cancel();
+        TryStartPendingUpdate();
+    }
+    System.Windows.FrameworkElement BuildSlotUpdatePanel(System.Windows.Window owner){
+        var panel=new System.Windows.Controls.StackPanel { Margin=new System.Windows.Thickness(0,12,0,9) };
+        panel.Children.Add(StudioTitle(L("Обновление Slot","Slot update"),16));
+        panel.Children.Add(GuideText(L("Установлена версия ","Installed version: ")+InstalledVersion,12,StudioMuted));
+        var actions=new System.Windows.Controls.WrapPanel();
+        panel.Children.Add(actions);
+        var download=StudioButton(L("Скачать обновление","Download update"),RequestSlotUpdate,true);
+        download.Name="DownloadSlotUpdate";
+        download.ToolTip=L("Проверить и скачать обновление, не меняя настройку автообновления.","Check for and download an update without changing the automatic updates setting.");
+        actions.Children.Add(download);
+        var install=StudioButton(L("Установить и выйти","Install and exit"),InstallDownloadedSlotUpdate);
+        install.Name="InstallSlotUpdate";
+        actions.Children.Add(install);
+        var status=GuideText("",12,StudioMuted);
+        status.Name="SlotUpdateStatus";
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(status,System.Windows.Automation.AutomationLiveSetting.Polite);
+        panel.Children.Add(status);
+        Action refresh=()=>{
+            var ready=pendingSlotUpdate!=null;
+            bool busy=updatePanelState==UpdatePanelState.Checking||updatePanelState==UpdatePanelState.Downloading||
+                (updatePanelState==UpdatePanelState.Paused&&manualUpdateRequested);
+            download.IsEnabled=!IsDesignPreview&&!busy&&!ready;
+            install.Visibility=ready?System.Windows.Visibility.Visible:System.Windows.Visibility.Collapsed;
+            install.IsEnabled=!IsDesignPreview&&!fullscreenPaused&&!busy;
+            status.Foreground=updatePanelState==UpdatePanelState.Failed||updatePanelState==UpdatePanelState.VerificationFailed||
+                updatePanelState==UpdatePanelState.InstallFailed||updatePanelState==UpdatePanelState.InstallPathUnsupported?StudioError:StudioMuted;
+            switch(updatePanelState){
+                case UpdatePanelState.Checking: status.Text=L("Проверяю обновления…","Checking for updates…");break;
+                case UpdatePanelState.Downloading: status.Text=L("Скачиваю и проверяю файлы…","Downloading and verifying the update…");break;
+                case UpdatePanelState.Paused: status.Text=L("Пауза на время полноэкранного режима. Продолжу после выхода.","Paused while an app is in full screen. Resumes when you leave full screen.");break;
+                case UpdatePanelState.Ready:
+                    string version=ready?pendingSlotUpdate.Version.ToString(3):"";
+                    status.Text=L("Версия "+version+" скачана. Установится при выходе через значок в трее. Настройки сохранятся.",
+                        "Version "+version+" is ready. It installs when you quit from the tray. Your settings are kept.");
+                    if(previousInstallerIssue!=null){
+                        status.Text+=" "+L("Прошлая попытка установки не завершилась. Можно повторить.","The last installation did not complete. You can try again.");
+                        status.Foreground=StudioError;
+                    }
+                    break;
+                case UpdatePanelState.Current: status.Text=L("У вас последняя версия.","You're on the latest version.");break;
+                case UpdatePanelState.Failed: status.Text=L("Не удалось скачать обновление. Попробуйте ещё раз.","Could not download the update. Try again.");break;
+                case UpdatePanelState.VerificationFailed: status.Text=L("Не удалось проверить обновление. Оно не будет установлено.","The update did not pass verification and will not be installed.");break;
+                case UpdatePanelState.InstallFailed: status.Text=L("Не удалось подготовить установку. Скачайте обновление снова или попробуйте ещё раз.","Could not start installation. Download the update again or retry.");break;
+                case UpdatePanelState.InstallPathUnsupported: status.Text=L("Эта копия переименована. Скачайте Slot.exe на GitHub и запустите его.","This copy has been renamed. Download Slot.exe from GitHub and run it.");break;
+                default:
+                    status.Text=previousInstallerIssue!=null?
+                        L("Прошлое обновление не установилось. Скачайте его снова.","The previous update was not installed. Download it again."):
+                        L("Новый файл заменит только программу. Виджеты и настройки останутся.","An update replaces only the app. Your widgets and settings are kept.");
+                    if(previousInstallerIssue!=null)status.Foreground=StudioError;
+                    break;
+            }
+            var peer=System.Windows.Automation.Peers.FrameworkElementAutomationPeer.FromElement(status);
+            if(peer!=null)peer.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+        };
+        UpdatePanelChanged+=refresh;
+        FullscreenActivityChanged+=refresh;
+        owner.Closed+=delegate {UpdatePanelChanged-=refresh;FullscreenActivityChanged-=refresh;};
+        refresh();
+        if(IsDesignSelfTest)CheckStudio(!download.IsEnabled&&install.Visibility==System.Windows.Visibility.Collapsed&&status.Text.Length>0,
+            "Update panel presents status and blocks real downloads in a test profile");
+        return panel;
+    }
     static async Task CheckUpdateTransfer(){
+        CheckStudio(!UpdateAllowed(false,false)&&UpdateAllowed(false,true)&&UpdateAllowed(true,false),
+            "Manual update is allowed on explicit request without enabling automatic updates");
         var bytes=new byte[UpdateChunkBytes*2+37];
         for(int i=0;i<bytes.Length;i++)bytes[i]=(byte)(i%251);
         using(var output=new MemoryStream()){
@@ -143,6 +405,30 @@ public partial class Desk {
             }).ConfigureAwait(false);}catch(OperationCanceledException){canceled=true;}
             CheckStudio(canceled&&output.Length==UpdateChunkBytes,"Cancel after the first chunk stops background transfer");
         }
+        var feed=UpdateManifestUrls("fixture");
+        CheckStudio(feed[0].StartsWith(repository)&&feed[1].StartsWith(legacyRepository)&&
+            feed[0].EndsWith("update.json?check=fixture")&&UpdateRetryDelay(1)==TimeSpan.FromMinutes(2)&&
+            UpdateRetryDelay(2)<UpdateRetryDelay(3)&&UpdateRetryDelay(99)==TimeSpan.FromMinutes(30),
+            "Updater uses fresh trusted manifests and bounded retry intervals");
+        ReleaseInfo release;Version version;
+        CheckStudio(TryParseUpdateManifest("{\"version\":\"1.0.9.0\",\"sha256\":\""+Hash(bytes)+"\"}",out release,out version)&&
+            version==new Version(1,0,9,0)&&UpdatePayloadUrls(version)[1]=="https://github.com/uvi0n/Slot/releases/download/v1.0.9/Slot.exe"&&
+            !TryParseUpdateManifest("{\"version\":\"1.0.9\",\"sha256\":\""+Hash(bytes)+"\"}",out release,out version),
+            "Updater pins both official payload locations to a validated four-part release version and digest");
+        var called=new System.Collections.Generic.List<string>();
+        var loaded=await TryUpdateSources<string>(new[]{"first","second"},source=>{
+            called.Add(source);
+            if(source=="first")throw new InvalidDataException("fixture");
+            return Task.FromResult("verified");
+        },CancellationToken.None).ConfigureAwait(false);
+        CheckStudio(loaded=="verified"&&called.Count==2&&called[1]=="second","Updater retries on the trusted fallback after an invalid response");
+        using(var stop=new CancellationTokenSource()){
+            called.Clear();bool aborted=false;
+            try{await TryUpdateSources<string>(new[]{"first","second"},source=>{
+                called.Add(source);stop.Cancel();throw new OperationCanceledException();
+            },stop.Token).ConfigureAwait(false);}catch(OperationCanceledException){aborted=true;}
+            CheckStudio(aborted&&called.Count==1,"Fullscreen cancellation never starts another update source");
+        }
     }
     static bool IsSlotUpdateFile(string filename){
         return filename!=null&&System.Text.RegularExpressions.Regex.IsMatch(filename,
@@ -152,22 +438,50 @@ public partial class Desk {
     static bool CanReplaceSlotAssembly(AssemblyName before,AssemblyName after){
         return (before.Name=="DeskLayers"||before.Name=="Slot")&&after.Name=="Slot"&&before.Version<after.Version;
     }
+    static void WriteInstallerStatus(string state){
+        // Write only for the app's own updater cache, not when run from a portable/test folder.
+        string expected=Path.Combine(folder,"updates",Assembly.GetExecutingAssembly().GetName().Version.ToString(),"Slot.exe");
+        if(String.Equals(OwnPath,expected,StringComparison.OrdinalIgnoreCase))WriteUpdateStatus(state);
+    }
     static bool InstallUpdate(string[] args){
         if(args.Length==0 || args[0]!="--install")return false;
-        if(args.Length!=4)return true;
+        bool onExit=args.Length==5&&args[3]=="exit"&&UsableUpdateDigest(args[4]);
+        if(!onExit&&!(args.Length==4&&(args[3]=="background"||args[3]=="library")))return true;
         try{
             string target=Path.GetFullPath(args[2]);
             if(!IsSlotUpdateFile(Path.GetFileName(target)))return true;
             var old=AssemblyName.GetAssemblyName(target);
             if(!CanReplaceSlotAssembly(old,Assembly.GetExecutingAssembly().GetName()))return true;
-            int pid;if(!int.TryParse(args[1],out pid))return true;
-            try{using(var process=Process.GetProcessById(pid)){
-                if(!String.Equals(process.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase) || !process.WaitForExit(30000))return true;
-            }}catch(ArgumentException){}
+            int pid;if(!int.TryParse(args[1],out pid)||pid<=0)return true;
+            try{
+                using(var process=Process.GetProcessById(pid)){
+                    try{
+                        if(!String.Equals(process.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase)){
+                            WriteInstallerStatus("installer-target-process-mismatch");return true;
+                        }
+                    }catch(System.ComponentModel.Win32Exception){if(!process.HasExited)throw;}
+                    if(!process.WaitForExit(30000)){WriteInstallerStatus("installer-exit-timeout");return true;}
+                }
+            }catch(ArgumentException){}
             string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try{File.Copy(OwnPath,temp);File.Replace(temp,target,null);}finally{if(File.Exists(temp))File.Delete(temp);}
-            Process.Start(target,args[3]=="background"?"--background":"");
-        }catch(Exception e){System.Windows.MessageBox.Show(L("Не удалось установить обновление: ","Could not install the update: ")+e.Message,BrandName);}
+            try{
+                File.Copy(OwnPath,temp);
+                if(onExit&&!String.Equals(UpdateFileHash(temp),args[4],StringComparison.OrdinalIgnoreCase)){
+                    WriteInstallerStatus("installer-integrity-failed");return true;
+                }
+                // Retry a briefly locked EXE, e.g. while Windows is releasing the last handle.
+                for(int retries=0;;retries++){
+                    try{File.Replace(temp,target,null);break;}
+                    catch(IOException e){
+                        int code=e.HResult&0xFFFF;
+                        if(retries>=5||!(code==32||code==33))throw;
+                        Thread.Sleep(150*(retries+1));
+                    }
+                }
+            }finally{if(File.Exists(temp))File.Delete(temp);}
+            WriteInstallerStatus("installed "+InstalledVersion);
+            if(!onExit)Process.Start(target,args[3]=="background"?"--background":"");
+        }catch(Exception e){WriteInstallerStatus("installer-"+e.GetType().Name);}
         return true;
     }
 }

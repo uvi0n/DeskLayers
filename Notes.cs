@@ -14,7 +14,7 @@ using System.Windows.Threading;
 public partial class Desk {
     const string Lemon="Стикер · лимон",Mint="Стикер · мята",Rose="Стикер · роза";
     readonly Dictionary<string,NoteSurface> notes=new Dictionary<string,NoteSurface>();
-    static bool IsNote(string id){return id.StartsWith("note-") || id=="textnote" || id=="sketchnote";}
+    static bool IsNote(string id){id=WidgetKind(id);return id.StartsWith("note-") || id=="textnote" || id=="sketchnote";}
     static bool IsSticky(string theme){return theme==Lemon||theme==Mint||theme==Rose;}
 
     static readonly string fakeNotes=Path.Combine(Path.GetTempPath(),"Slot-Notes-"+Guid.NewGuid().ToString("N"));
@@ -49,14 +49,14 @@ public partial class Desk {
             DockPanel.SetDock(fold,Dock.Right);head.Children.Add(fold);
             tray=new StackPanel{Margin=new Thickness(0,0,0,5)};head.Children.Add(tray);
             formatting=new WrapPanel();tray.Children.Add(formatting);
-            modes=new WrapPanel{Margin=new Thickness(0,4,0,0)};if(id=="sketchnote")tray.Children.Add(modes);
+            modes=new WrapPanel{Margin=new Thickness(0,4,0,0)};if(WidgetKind(id)=="sketchnote")tray.Children.Add(modes);
             feedback=new TextBlock{FontSize=11,TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed};DockPanel.SetDock(feedback,Dock.Bottom);root.Children.Add(feedback);
             sheet=new Grid{ClipToBounds=true};root.Children.Add(sheet);
             rich=new RichTextBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),IsUndoEnabled=true,UndoLimit=120,AcceptsTab=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,FontSize=16,Padding=new Thickness(1,2,1,1)};
             rich.Document.PagePadding=new Thickness(0);rich.Document.Resources.Add(typeof(Paragraph),new Style(typeof(Paragraph)){Setters={new Setter(Block.MarginProperty,new Thickness(0,0,0,4))}});
             rich.Language=XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.Name);
             AutomationProperties.SetName(rich,L("Текст заметки","Note text"));rich.SpellCheck.IsEnabled=true;sheet.Children.Add(rich);
-            if(id=="sketchnote"){
+            if(WidgetKind(id)=="sketchnote"){
                 canvas=new InkCanvas{Background=Brushes.Transparent,DefaultDrawingAttributes=new DrawingAttributes{Color=Color.FromRgb(98,128,217),Width=3,Height=3,FitToCurve=true}};
                 sheet.Children.Add(canvas);
                 string[] name={L("Текст","Text"),L("Перо","Pen"),L("Ластик","Eraser")};

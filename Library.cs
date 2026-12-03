@@ -11,8 +11,8 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 public partial class Desk {
-    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote","markets","pulse","launcher","tasks","battery"};
-    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком","Курсы валют","Пульс ПК","Лаунчер","Задачи на сегодня","Заряд устройств"};
+    static readonly string[] ids={"music","media","clock","textnote","weather","calendar","custom","sketchnote","markets","pulse","launcher","tasks","battery","network"};
+    static readonly string[] names={"Музыка","Медиа","Часы","Заметка","Погода","Календарь","Конструктор","Заметка с рисунком","Курсы валют","Пульс ПК","Лаунчер","Задачи на сегодня","Заряд устройств","Пинг и потери"};
     static readonly string[] glyphs={"♫","▧","◷","✎","☁","▦","⊞","✐","⇄","▥","↗","☑","▱"};
     readonly Dictionary<string,Window> tiles=new Dictionary<string,Window>();
     readonly Dictionary<string,Button> switches=new Dictionary<string,Button>();
@@ -52,11 +52,11 @@ public partial class Desk {
                 p.Layout[id]=pos;
             }
             CreateTile(id,pos);
-            Card(id,DefaultWidgetName(i),glyphs[i]);
+            Card(id,DefaultWidgetName(i),IconFor(id));
         }
         RestoreExtras(); ApplyTheme(); minute.Tick+=delegate { Tick(); };
-        if(IsDesignSelfTest){UpdateClock();UpdateExtras();return;}
-        ProvisionFirstRunStartup();
+        if(IsDesignSelfTest){InitializeSlotHistory();UpdateClock();UpdateExtras();return;}
+        ProvisionFirstRunStartup();InitializeSlotHistory();
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location); Icon=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); tray.Text=BrandName; tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();menu.Items.Add(L("Библиотека","Library"),null,delegate { OpenLibrary(); });studioFocusMenu=(Forms.ToolStripMenuItem)menu.Items.Add(L("Фокус: скрыть виджеты","Focus: hide widgets"),null,delegate { SetStudioFocus(!studioFocus); });menu.Items.Add(L("Выход","Quit"),null,delegate { Quit(); });
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
@@ -67,7 +67,7 @@ public partial class Desk {
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(){if(quitting)return;quitting=true;StopFullscreenWatch();foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
+    void Quit(){if(quitting)return;quitting=true;StopFullscreenWatch();foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
@@ -76,11 +76,13 @@ public partial class Desk {
         Sync(id);Filter();Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
     }
     static Size ResponsiveTileBaseline(string id,Placement pos){
+        id=WidgetKind(id);
         var start=StudioStartingSize(id);
         if(id=="music"&&MusicLayoutKey(pos)=="cover")return new Size(start.Width,305);
         return start;
     }
     static double ResponsiveTileZoom(string id,Placement pos,double width,double height,bool automaticHeight){
+        id=WidgetKind(id);
         if(id=="clock")return 1; // Clock typography already fits width and height independently.
         var start=ResponsiveTileBaseline(id,pos);
         if(Double.IsNaN(width)||Double.IsInfinity(width)||width<=0)width=start.Width;
@@ -115,7 +117,9 @@ public partial class Desk {
         var savedPosition=LimitTilePosition(RealLayoutBounds(),knownSize,new Point(pos.X,pos.Y));
         w.Left=savedPosition.X;w.Top=savedPosition.Y;
         var stack=new StackPanel {MinWidth=154,MaxWidth=290}; var shell=new Border { Child=stack,CornerRadius=new CornerRadius(18),Padding=new Thickness(20,12,20,14) };w.Content=shell;
-        if(id=="music") {
+        string kind=WidgetKind(id);
+        if(BuildReplicaReadout(id,w,stack,shell,pos)){}
+        else if(id=="music") {
             cover=new Image{Stretch=Stretch.UniformToFill,Visibility=Visibility.Collapsed};
             liveWave=new MusicWave(false);PaintVisualizerLook(pos);
             liveMusicBody=stack;liveMusicHeader=new StackPanel{Name="MusicUpperPanel"};liveMusicMetadata=new StackPanel();liveMusicLyrics=new StackPanel();
@@ -143,7 +147,7 @@ public partial class Desk {
         else if(id=="pulse")BuildPulseWidget(stack,pos);
         else if(id=="launcher")BuildLauncherWidget(stack,pos);
         else if(id=="tasks")BuildTodayTasksWidget(stack,pos);
-        else if(id=="battery")BuildBatteryWidget(stack,pos);
+        else if(id=="battery")BuildBatteryWidget(stack,pos);else if(id=="network")BuildNetworkHealthWidget(stack,pos);
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
         else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
@@ -155,14 +159,14 @@ public partial class Desk {
         var over=new MenuItem{Name="WidgetAlwaysOnTop",Header=L("Поверх всех окон","Always on top"),IsCheckable=true,IsChecked=pos.AlwaysOnTop};
         menu.Items.Add(over);menu.Opened+=(sender,args)=>over.IsChecked=pos.AlwaysOnTop;
         over.Click+=(sender,args)=>{pos.AlwaysOnTop=over.IsChecked;SyncDesktop();Save();};
-        var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);shell.ContextMenu=menu;
+        var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);AddSlotHistoryMenu(menu);shell.ContextMenu=menu;
         bool note=IsNote(id);
-        stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:id=="music"?VerticalAlignment.Top:VerticalAlignment.Center;
+        stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:kind=="music"?VerticalAlignment.Top:VerticalAlignment.Center;
         if(note){stack.Width=double.NaN;stack.MinWidth=190;}
-        w.MinWidth=id=="calendar"?275:id=="music"?218:id=="markets"?240:note?225:160;w.MinHeight=note?130:id=="markets"?135:48;
+        w.MinWidth=kind=="calendar"?275:kind=="music"?218:kind=="markets"?240:note?225:160;w.MinHeight=note?130:kind=="markets"?135:48;
         if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}
         else{var initial=StudioStartingSize(id);w.Width=initial.Width;
-            if(IsMedia(id)||id=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
+            if(IsMedia(id)||kind=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
             else{w.SizeToContent=SizeToContent.Manual;w.Height=initial.Height;}
         }
         Action sizeContents=()=>SizeTileContent(id,w,shell,stack,pos);
@@ -176,7 +180,7 @@ public partial class Desk {
         };
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(w,shell,pos);
         MoveWidget(w,shell,pos);
-        w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting){e.Cancel=true;if(pos.Visible)Toggle(id);}};
+        w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
         tiles[id]=w; WireTile(w);
     }
     void ApplyTheme(){
@@ -188,9 +192,10 @@ public partial class Desk {
         if(!p.StudioBlocks.ContainsKey(entry.Key))foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme);
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
-        if(entry.Key=="music"&&String.IsNullOrEmpty(pos.Material) || entry.Key=="music"&&pos.Material=="Тема")b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
+        if(WidgetKind(entry.Key)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
         StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
-        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);
+        ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(entry.Key,out playerCopy))playerCopy.Apply();
+        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);PaintReplicaInstance(entry.Key);
         var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
         if(entry.Key=="markets")PaintMarketsWidget(pos);
         if(entry.Key=="pulse")PaintPulseWidget(pos);

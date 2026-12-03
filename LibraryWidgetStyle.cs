@@ -8,8 +8,8 @@ public partial class Desk {
     static bool HasLibrarySurfaceStyle(Profile profile){return profile!=null&&LibrarySurfaceStyles.Contains(profile.DefaultWidgetMaterial);}
     static string DefaultSurfaceFor(Profile profile,string id){
         if(!HasLibrarySurfaceStyle(profile)||IsNote(id))return null;
-        if(id=="clock"||id=="weather")return "Прозрачный";
-        if(id=="markets")return "Сплошной цвет";
+        if(WidgetKind(id)=="clock"||WidgetKind(id)=="weather")return "Прозрачный";
+        if(WidgetKind(id)=="markets")return "Сплошной цвет";
         return profile.DefaultWidgetMaterial;
     }
     static void AdoptLibrarySurface(Profile profile,string id,Placement pos){

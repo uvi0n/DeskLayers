@@ -14,15 +14,16 @@ public sealed class WidgetLook {
     public bool WaveOn=false,WaveReverse=false,WaveAudioReactive=false;
     public string WaveStyle="mirror",WaveSlot="right";
     public double WaveWidth=75,WaveHeight=33,WaveX=0,WaveY=0,WaveDensity=30,WaveOpacity=85,WaveGain=1.35,WaveSmooth=46;
-    public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0;
+    public double LyricFontSize=13,LyricFadeMs=225,LyricHeight=0,LyricOffsetMs=0;
     public double MusicCoverRound=-1;
     public string LyricsStyle="fade",TransportStyle="spotify",VolumeAlignment="right",PlayerLayout="classic";
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public List<string> CalendarHolidays=new List<string>();
-    public string CalendarTodayMarker="fill";
+    public string CalendarTodayMarker="fill",CalendarView="month";
+    public List<CalendarAgendaEntry> CalendarEvents=new List<CalendarAgendaEntry>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill"};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
     }
 }
 public partial class Desk {
@@ -47,6 +48,7 @@ public partial class Desk {
         return new FontFamily(String.IsNullOrWhiteSpace(font)||font==DefaultFont?fallback:font);
     }
     static string[][] VisualParts(string id){
+        id=WidgetKind(id);
         if(id=="clock")return new[]{new[]{"time",L("Время","Time")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}};
         if(id=="weather")return new[]{new[]{"weather-icon",L("Значок погоды","Weather icon")},new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}};
         if(id=="calendar")return new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Листание месяцев и заголовок","Month title and navigation")},new[]{"weekdays",L("Дни недели над сеткой","Weekday headers")}};
@@ -57,6 +59,7 @@ public partial class Desk {
         return new[]{new[]{"content",L("Содержимое конструктора","Builder content")}};
     }
     static string[][] VisualColors(string id){
+        id=WidgetKind(id);
         var items=new List<string[]>{new[]{"text",L("Основной текст","Main text")},new[]{"accent",L("Доп. текст и акцент","Secondary text and accent")},new[]{"border",L("Рамка","Border")}};
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
         if(id=="weather")items.AddRange(new[]{new[]{"weather-icon",L("Значок погоды","Weather icon")},new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
@@ -77,6 +80,7 @@ public partial class Desk {
     static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
     Action<string> AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor,out FrameworkElement fontSection){
+        id=WidgetKind(id);
         if(draft.Look==null)draft.Look=new WidgetLook();
         var fontBody=new StackPanel();box.Children.Add(fontBody);fontSection=fontBody;
         string defaultFontLabel=L(DefaultFont,"Default");
@@ -323,7 +327,8 @@ public partial class Desk {
             new[]{"02:48","08:58","23:59"}.All(run=>MeasureClockText(run,digits).Width*plain.Width<interior),
             "Clock fits the widest digits inside narrow scaled frames irrespective of the time");
     }
-    void ClockLooks(Window w,Placement pos){
+    void ClockLooks(Window w,Placement pos){ClockLooks(w,pos,clock,clockDay,date);}
+    void ClockLooks(Window w,Placement pos,TextBlock clock,TextBlock clockDay,TextBlock date){
         if(clock==null||date==null||clockDay==null)return;
         var accent=ThemeWidgetAccent(pos);
         clock.Foreground=WidgetBrush(pos,"time",WidgetBrush(pos,"text",ThemeWidgetInk(pos)));
@@ -357,7 +362,7 @@ public partial class Desk {
         weatherCity.Text=String.IsNullOrEmpty(p.City)?L("Выберите город","Choose a city"):p.City;
         weather.Text=String.IsNullOrEmpty(p.Forecast)?"— °C":p.Forecast;
         weatherUpdated.Text=p.Updated==DateTime.MinValue?"":p.Updated.ToLocalTime().ToString(L("dd.MM HH:mm","dd MMM HH:mm"),UiCulture);
-        weatherZone.Text=p.Zone??"";ApplyWeatherLooks(p.Layout["weather"]);
+        weatherZone.Text=p.Zone??"";ApplyWeatherLooks(p.Layout["weather"]);PaintReplicaReadouts("clock");PaintReplicaReadouts("calendar");PaintReplicaReadouts("weather");
     }
     static bool FullyClearBackground(Placement pos){return pos.Material=="Прозрачный"||(!String.IsNullOrEmpty(pos.Material)&&pos.Material!="Тема"&&pos.MaterialOpacity<=.001);}
     static void ApplyCustomFrame(Border frame,Placement pos){
