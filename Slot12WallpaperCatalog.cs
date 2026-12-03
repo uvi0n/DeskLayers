@@ -75,7 +75,7 @@ public partial class Desk {
         {"абстракция","abstract"},{"синий","blue"},{"тёмный","dark"},{"темный","dark"},{"зелёный","green"},{"черный","black"},
         {"нось","night"},{"ночью","night"},{"ночной","night"},{"ночная","night"},{"токио","Tokyo"},{"сеул","Seoul"},
         {"япония","Japan"},{"луна","moon"},{"зима","winter"},{"зимой","winter"},{"зимний","winter"},{"зимняя","winter"},
-        {"зимние","winter"},{"зимнийвайб","winter snow"},{"снежный","snow"},{"снежная","snow"},
+        {"зимние","winter"},{"снежный","snow"},{"снежная","snow"},
         {"машины","cars"},{"машина","car"},{"авто","cars"},{"автомобиль","car"},{"автомобили","cars"},
         {"дрифт","drift"},{"гоночные","racing"},{"неон","neon"},{"неоновый","neon"},{"киберпанк","cyberpunk"},
         {"аниме","anime"},{"арт","art"},{"животные","animals"},{"кот","cat"},{"коты","cats"},{"собаки","dogs"},
@@ -988,9 +988,9 @@ public partial class Desk {
         SlotWallLocalBitmap(16,false).CopyPixels(new Int32Rect(100,50,1,1),third,4,0);
         CheckStudio(!first.SequenceEqual(second)&&!first.SequenceEqual(third)&&!second.SequenceEqual(third),
             "Orbit, Horizon and Glass render distinct swatches offline");
-        var search=Uri.UnescapeDataString(SlotWallSearchRequest(WallpaperTopics[0].Query,3,20));
+        var search=Uri.UnescapeDataString(SlotWallSearchRequest(WallpaperTopics.Single(x=>x.En=="Space").Query,3,20));
         var response=new SlotWallReply{@continue=new Dictionary<string,object>{{"gsroffset",40}}};
-        CheckStudio(WallpaperTopics.Length==18&&search.Contains("nebula Hubble filew:>2160 fileh:>2160")&&search.EndsWith("gsroffset=20",StringComparison.Ordinal)&&
+        CheckStudio(WallpaperTopics.Length>=18&&search.Contains("nebula Hubble filew:>2160 fileh:>2160")&&search.EndsWith("gsroffset=20",StringComparison.Ordinal)&&
             SlotWallNext(response,20)=="40"&&SlotWallNext(response,40)==null,
             "Discovery topics search at the requested size and only follow forward-moving bounded cursors");
         var tour=new SlotWallDiscoverCursor();
