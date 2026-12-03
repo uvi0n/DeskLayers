@@ -155,7 +155,7 @@ public partial class Desk {
         var customize=new MenuItem{Name="DesktopWidgetSettings",Header=L("Настроить","Customize")};
         customize.Click+=(sender,args)=>EditWidget(id);menu.Items.Add(customize);
         var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
-        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);RefreshCanvasDecorationPointer(id,w,pos);Save();};
+        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);RefreshWidgetPointerSurface(id,w,pos);Save();};
         var over=new MenuItem{Name="WidgetAlwaysOnTop",Header=L("Поверх всех окон","Always on top"),IsCheckable=true,IsChecked=pos.AlwaysOnTop};
         menu.Items.Add(over);menu.Opened+=(sender,args)=>over.IsChecked=pos.AlwaysOnTop;
         over.Click+=(sender,args)=>{pos.AlwaysOnTop=over.IsChecked;SyncDesktop();Save();};
@@ -181,7 +181,7 @@ public partial class Desk {
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(id,w,shell,pos);
         MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
-        tiles[id]=w; if(IsCanvasDecoration(id))w.SourceInitialized+=(sender,args)=>RefreshCanvasDecorationPointer(id,w,pos); WireTile(w);
+        tiles[id]=w;RefreshWidgetPointerSurface(id,w,pos);w.SourceInitialized+=(sender,args)=>RefreshWidgetPointerSurface(id,w,pos);WireTile(w);
     }
     void ApplyTheme(){
         ApplyAppPalette();section.Foreground=StudioText;Background=StudioBase;
@@ -207,7 +207,7 @@ public partial class Desk {
         StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
         ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(id,out playerCopy))playerCopy.Apply();
         ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);
-        var contents=b.Child as StackPanel;if(contents!=null){if(IsCanvasDecoration(id)){contents.VerticalAlignment=CanvasVerticalAlignment(pos,WidgetKind(id)==CanvasPanelId);PaintCanvasDecorationText(contents,pos);RefreshCanvasDecorationPointer(id,tile,pos);}SizeTileContent(id,tile,b,contents,pos);}
+        RefreshWidgetPointerSurface(id,tile,pos);var contents=b.Child as StackPanel;if(contents!=null){if(IsCanvasDecoration(id)){contents.VerticalAlignment=CanvasVerticalAlignment(pos,WidgetKind(id)==CanvasPanelId);PaintCanvasDecorationText(contents,pos);}SizeTileContent(id,tile,b,contents,pos);}
         if(id=="markets")PaintMarketsWidget(pos);
         if(id=="pulse")PaintPulseWidget(pos);
         if(id=="launcher")PaintLauncherWidget(pos);

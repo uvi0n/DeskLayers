@@ -34,10 +34,11 @@ public partial class Desk {
     }
 
     void StudioInspector(Window token,string id,ContentControl preview,Action<string> highlight,Action<string> chooseColor,
-            FrameworkElement fontSection,IDictionary<string,CheckBox> flags,Func<Placement> readDraft){
+            FrameworkElement fontSection,IDictionary<string,CheckBox> flags,Func<Placement> readDraft,SavedWidgetStyle preset=null,bool personalPreset=false){
         var appearance=(StackPanel)token.Content;token.Content=null;
         var save=appearance.Children.OfType<Button>().Last();appearance.Children.Remove(save);
-        save.Content=p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
+        save.Content=preset!=null&&personalPreset?L("Сохранить пресет","Save preset"):preset==null&&p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
+        if(preset!=null&&!personalPreset){save.IsEnabled=CanAddWidgetCopy(id);if(!save.IsEnabled)save.ToolTip=L("Достигнут лимит копий этого виджета.","The limit for this widget has been reached.");}
         save.Name="WidgetInspectorSave";save.Background=StudioMint;save.Foreground=StudioOnAccent;
         save.MinHeight=40;save.Margin=new Thickness(0);save.HorizontalAlignment=HorizontalAlignment.Stretch;save.FontWeight=FontWeights.SemiBold;
         var shade=new Grid{Name="WidgetInspectorWorkspace",Background=StudioBase};
@@ -58,18 +59,18 @@ public partial class Desk {
         minimize.ToolTip=L("Свернуть окно","Minimize window");
         System.Windows.Automation.AutomationProperties.SetName(minimize,(string)minimize.ToolTip);
         DockPanel.SetDock(minimize,Dock.Right);header.Children.Add(minimize);
-        var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);
+        if(preset==null){var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);}
         var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Background=Brushes.Transparent};
         nameBox.MouseLeftButtonDown+=(sender,args)=>{
             if(args.ClickCount==2){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;args.Handled=true;}
             else if(args.LeftButton==MouseButtonState.Pressed&&WindowState==WindowState.Normal&&!IsDesignSelfTest)
                 try{DragMove();}catch(InvalidOperationException){}
         };
-        nameBox.Children.Add(Label(L("РЕДАКТОР ВИДЖЕТА","WIDGET EDITOR"),10,StudioMuted));
-        var title=StudioTitle(IconFor(id)+"  "+DisplayName(id),20);title.TextTrimming=TextTrimming.CharacterEllipsis;
+        nameBox.Children.Add(Label(preset==null?L("РЕДАКТОР ВИДЖЕТА","WIDGET EDITOR"):L("РЕДАКТОР ПРЕСЕТА","PRESET EDITOR"),10,StudioMuted));
+        var title=StudioTitle(IconFor(id)+"  "+(preset==null?DisplayName(id):preset.Name),20);title.TextTrimming=TextTrimming.CharacterEllipsis;
         nameBox.Children.Add(title);header.Children.Add(nameBox);
         var status=Label("",12,StudioMint);status.Margin=new Thickness(0,0,0,7);status.Visibility=Visibility.Collapsed;
-        token.Tag=(Action)delegate{save.Content=L("Сохранить","Save");status.Text=L("Сохранено","Saved");status.Visibility=Visibility.Visible;};
+        token.Tag=(Action)delegate{if(preset==null)save.Content=L("Сохранить","Save");status.Text=L("Сохранено","Saved");status.Visibility=Visibility.Visible;};
 
         var main=new Grid{Name="WidgetInspectorPanes"};
         var first=new ColumnDefinition();var middle=new ColumnDefinition();var last=new ColumnDefinition();
@@ -111,7 +112,7 @@ public partial class Desk {
         var saveFooter=new StackPanel{Name="WidgetInspectorSaveFooter",Margin=new Thickness(0,12,0,0)};
         saveFooter.Children.Add(status);
         var saveStyle=StudioButton(L("Сохранить как пресет…","Save as preset…"),()=>{});
-        saveStyle.Name="WidgetSaveAsPreset";saveStyle.Visibility=ShowIf(WidgetPresetSourceKind(id)!=null);
+        saveStyle.Name="WidgetSaveAsPreset";saveStyle.Visibility=ShowIf(WidgetPresetSourceKind(id)!=null&&(preset==null||preset.Kind!="custom"));
         saveStyle.ToolTip=L("Сохранить оформление отдельно, не меняя виджет.","Save the appearance separately without changing this widget.");
         var presetName=new TextBox{Name="WidgetPresetName",MaxLength=48,Margin=new Thickness(0,0,0,5),ToolTip=L("Название пресета","Preset name")};
         var presetEditor=new StackPanel{Name="WidgetPresetNameEditor",Visibility=Visibility.Collapsed,Margin=new Thickness(0,0,0,5)};
@@ -128,7 +129,7 @@ public partial class Desk {
         presetActions.Children.Add(StudioButton(L("Отмена","Cancel"),()=>presetEditor.Visibility=Visibility.Collapsed));
         presetEditor.Children.Add(presetActions);
         presetName.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){savePreset();e.Handled=true;}};
-        saveStyle.Click+=(s,e)=>{presetName.Text=DisplayName(id);presetEditor.Visibility=Visibility.Visible;presetName.Focus();presetName.SelectAll();};
+        saveStyle.Click+=(s,e)=>{presetName.Text=preset==null?DisplayName(id):preset.Name;presetEditor.Visibility=Visibility.Visible;presetName.Focus();presetName.SelectAll();};
         saveFooter.Children.Add(saveStyle);saveFooter.Children.Add(presetEditor);saveFooter.Children.Add(save);
         DockPanel.SetDock(saveFooter,Dock.Bottom);props.Children.Add(saveFooter);
         props.Children.Add(scroll);

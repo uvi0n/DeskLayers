@@ -147,6 +147,19 @@ public partial class Desk {
         var layers=preset.Kind=="custom"&&preset.Layers!=null?preset.Layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray():null;
         return CreateWidgetReplica(preset.Kind,copy,null,layers,WidgetPresetName(preset.Name));
     }
+    bool ApplyWidgetPresetEdit(SavedWidgetStyle preset,Placement edited,bool personal){
+        if(preset==null||edited==null)return false;
+        if(!personal)return SpawnWidgetStyle(new SavedWidgetStyle{Kind=preset.Kind,Name=preset.Name,Appearance=edited,Layers=preset.Layers})!=null;
+        if(!WidgetStylePresets().Contains(preset))return false;
+        var old=preset.Appearance;preset.Appearance=WidgetPresetAppearance(edited);
+        if(SaveProfile()||IsDesignSelfTest)return true;
+        preset.Appearance=old;return false;
+    }
+    Button PresetEditorButton(SavedWidgetStyle preset,Action refresh,bool starter){
+        var edit=StudioButton(L("Настроить","Customize"),()=>EditWidget(preset.Kind,preset,refresh));
+        edit.Name=starter?"StarterWidgetEdit":"WidgetPresetEdit";edit.Tag=preset.Id;
+        edit.ToolTip=L("Настроить оформление до добавления на рабочий стол","Customize before adding to the desktop");return edit;
+    }
     SavedWidgetStyle StarterWidgetStyle(string id,string kind,string name,string font,string theme,string material,double radius,
         double width,double height,string background,string ink,string accent,string border){
         var look=new WidgetLook{Font=font};
@@ -187,18 +200,19 @@ public partial class Desk {
     }
     FrameworkElement StarterWidgetCard(SavedWidgetStyle preset,Action refresh){
         var body=new StackPanel();var style=preset.Appearance;
-        var preview=DraftPreview(preset.Kind,style,true,true,true);preview.ToolTip=null;
+        var preview=DraftPreview(preset.Kind,style,style.CopyCalendarGrid??true,style.CopyCalendarMonday??true,style.CopyCalendarWeekends??true);preview.ToolTip=null;
         var previewBackdrop=preset.Id=="starter-ink"?new LinearGradientBrush(ColorBrush("#E3EFF6").Color,ColorBrush("#C9D0DE").Color,23):
             new LinearGradientBrush(ColorBrush("#19273B").Color,ColorBrush("#10141E").Color,23);
         var display=new Border{Background=previewBackdrop,CornerRadius=new CornerRadius(10),Height=140,Padding=new Thickness(9),
             Child=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,Child=preview},ClipToBounds=true};
         body.Children.Add(display);
-        var meta=new DockPanel{Margin=new Thickness(0,9,0,0)};
+        var meta=new DockPanel{Margin=new Thickness(0,7,0,0),MinHeight=41};
         var add=StudioButton(L("Добавить","Add"),()=>{if(SpawnWidgetStyle(preset)!=null)refresh();},true);
-        add.Name="StarterWidgetAdd";add.IsEnabled=CanAddWidgetCopy(preset.Kind);DockPanel.SetDock(add,Dock.Right);meta.Children.Add(add);
+        add.Name="StarterWidgetAdd";add.IsEnabled=CanAddWidgetCopy(preset.Kind);
         var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,5,0)};
         var title=StudioTitle(preset.Name,15);title.TextWrapping=TextWrapping.Wrap;labels.Children.Add(title);
         labels.Children.Add(GuideText(StarterWidgetType(preset.Kind),11,StudioMuted));meta.Children.Add(labels);body.Children.Add(meta);
+        var actions=new WrapPanel{Margin=new Thickness(0,5,0,0)};actions.Children.Add(PresetEditorButton(preset,refresh,true));actions.Children.Add(add);body.Children.Add(actions);
         var card=StudioCard(body,10);card.Width=246;card.Margin=new Thickness(0,0,8,8);return card;
     }
     void ShowSavedWidgetStyles(){
@@ -210,8 +224,8 @@ public partial class Desk {
         header.Children.Add(StudioTitle(L("Пресеты виджетов","Widget presets"),31));
         var content=new StackPanel();
         content.Children.Add(StudioTitle(L("Готовые стили","Ready-made styles"),20));
-        content.Children.Add(GuideText(L("Выберите оформление и добавьте отдельный виджет.",
-            "Choose a look and add it as a separate widget."),13,StudioMuted));
+        content.Children.Add(GuideText(L("Настройте стиль или добавьте его сразу. Готовый оригинал не изменится.",
+            "Customize a style or add it as is. The original stays unchanged."),13,StudioMuted));
         var catalog=new WrapPanel{Margin=new Thickness(0,12,0,13)};content.Children.Add(catalog);
         content.Children.Add(StudioTitle(L("Мои пресеты","My presets"),20));
         var list=new StackPanel{Margin=new Thickness(0,12,0,0)};content.Children.Add(list);
@@ -231,6 +245,7 @@ public partial class Desk {
                 add.Name="WidgetPresetAdd";add.IsEnabled=CanAddWidgetCopy(preset.Kind);
                 add.ToolTip=L("Добавить отдельный экземпляр на рабочий стол","Add an independent widget to the desktop");
                 DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);
+                var edit=PresetEditorButton(preset,refresh,false);DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);
                 var label=StudioTitle(WidgetPresetName(preset.Name),16);label.VerticalAlignment=VerticalAlignment.Center;label.TextTrimming=TextTrimming.CharacterEllipsis;
                 var inks=new StackPanel{Orientation=Orientation.Horizontal};
                 foreach(var ink in new[]{WidgetBrush(preset.Appearance,"text",ThemeWidgetInk(preset.Appearance)),WidgetBrush(preset.Appearance,"accent",ThemeWidgetAccent(preset.Appearance))})
@@ -765,9 +780,9 @@ public partial class Desk {
         foreach(var starter in catalog){
             var card=StarterWidgetCard(starter,()=>{});card.Measure(new Size(246,256));
             var nodes=DraftPreviewNodes(card).ToArray();
-            CheckStudio(card.DesiredSize.Height<=256&&nodes.OfType<Viewbox>().Count()==1&&
-                nodes.OfType<Button>().Count(x=>x.Name=="StarterWidgetAdd")==1&&
-                !nodes.OfType<Button>().Any(x=>x.Name=="WidgetPresetDelete"),"Built-in preset card has a fitted production preview and only an add action");
+            CheckStudio(card.DesiredSize.Height<=282&&nodes.OfType<Viewbox>().Count()==1&&
+                nodes.OfType<Button>().Count(x=>x.Name=="StarterWidgetAdd")==1&&nodes.OfType<Button>().Count(x=>x.Name=="StarterWidgetEdit")==1&&
+                !nodes.OfType<Button>().Any(x=>x.Name=="WidgetPresetDelete"),"Built-in preset card has a fitted production preview and distinct add/customize actions");
         }
         string id=SpawnWidgetStyle(ink);
         CheckStudio(id!=null&&p.Layout[id].Look.ClockLayout=="weekday-hero"&&WidgetStylePresets().Count==saved,

@@ -131,7 +131,7 @@ public partial class Desk {
         var behind=desktopMode||WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
         foreach(var entry in tiles.OrderBy(entry=>IsCanvasDecoration(entry.Key)?1:0)){
             Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
-            var w=entry.Value;RefreshCanvasDecorationPointer(entry.Key,w,pos);
+            var w=entry.Value;RefreshWidgetPointerSurface(entry.Key,w,pos);
             bool top=WidgetTopmost(pos.AlwaysOnTop,desktopMode,pos.Visible&&w.IsVisible,WidgetsSuppressed);
             if(w.Topmost!=top)w.Topmost=top;
             if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
@@ -218,6 +218,29 @@ public partial class Desk {
         var menu=((Border)tiles["clock"].Content).ContextMenu;
         var command=menu.Items.OfType<MenuItem>().Single(i=>i.Name=="WidgetAlwaysOnTop");
         CheckStudio(command.IsCheckable,"Desktop widget has a checkable topmost command");
+        var fixture=new Window{WindowStyle=WindowStyle.None,AllowsTransparency=true};
+        var drag=new Placement();
+        RefreshWidgetPointerSurface("clock",fixture,drag);
+        CheckStudio(((SolidColorBrush)fixture.Background).Color.A==1&&fixture.Background.IsFrozen,
+            "An unlocked widget has a compositor hit area even where its material is fully transparent");
+        drag.Locked=true;RefreshWidgetPointerSurface("clock",fixture,drag);
+        CheckStudio(((SolidColorBrush)fixture.Background).Color.A==0,
+            "Locking restores true zero-alpha desktop pixels; decorations also retain native pass-through");
+        drag.Locked=false;RefreshWidgetPointerSurface("clock",fixture,drag);
+        CheckStudio(((SolidColorBrush)fixture.Background).Color.A==1,
+            "Unlocking restores the full-window target without recreating the widget");
+        var bounds=new Size(220,104);
+        CheckStudio(ResizeEdgeDirections(new Point(120,51),bounds)==new Point(0,0)&&
+            ResizeEdgeDirections(new Point(120,5),bounds)==new Point(0,-1)&&
+            ResizeEdgeDirections(new Point(120,99),bounds)==new Point(0,1)&&
+            ResizeEdgeDirections(new Point(5,51),bounds)==new Point(-1,0)&&
+            ResizeEdgeDirections(new Point(215,51),bounds)==new Point(1,0)&&
+            ResizeEdgeDirections(new Point(205,16),bounds)==new Point(1,-1),
+            "Empty interior drags; transparent sides and corners keep their own resize targets");
+        CheckStudio(InteractiveResizeTarget(new Button())&&InteractiveResizeTarget(new Slider())&&
+            InteractiveResizeTarget(new TextBox())&&!InteractiveResizeTarget(new Grid()),
+            "Expanding the hit area does not change drag exclusions for interactive content");
+        fixture.Close();
     }
     void Overlay(Window token){
         var body=(StackPanel)token.Content;token.Content=null;var panel=new DockPanel();

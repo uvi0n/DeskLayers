@@ -1204,14 +1204,15 @@ public partial class Desk {
         copy.Name="CopyLyricsConnection";copy.IsEnabled=false;
         buttons.Children.Add(copy);panel.Children.Add(buttons);panel.Children.Add(result);
     }
-    void AttachLyricsOptions(StackPanel box,Placement saved,Placement draft,LyricsEditor edit,Action redraw){
+    void AttachLyricsOptions(StackPanel box,Placement saved,Placement draft,LyricsEditor edit,Action redraw,bool appearanceOnly=false){
         var panel=new StackPanel();
-        var caption=Label(L("Поиск по текущему треку или свой файл: .lrc, .srt, .vtt, .txt.","Find lyrics for the current track or use your own .lrc, .srt, .vtt, or .txt file."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;panel.Children.Add(caption);
+        var caption=Label(L("Поиск по текущему треку или свой файл: .lrc, .srt, .vtt, .txt.","Find lyrics for the current track or use your own .lrc, .srt, .vtt, or .txt file."),12,StudioMuted);caption.TextWrapping=TextWrapping.Wrap;if(!appearanceOnly)panel.Children.Add(caption);
         var on=Option(panel,L("Показывать текст трека","Show lyrics"),draft.StudioLyrics);on.Checked+=(s,e)=>{draft.StudioLyrics=true;redraw();};on.Unchecked+=(s,e)=>{draft.StudioLyrics=false;redraw();};
         var divider=Option(panel,L("Полоса над текстом","Divider above lyrics"),ShowMusicLyricsDivider(draft));
         divider.Name="MusicLyricsDivider";divider.Checked+=(s,e)=>{draft.Look.Parts["lyrics-divider"]=true;redraw();};
         divider.Unchecked+=(s,e)=>{draft.Look.Parts["lyrics-divider"]=false;redraw();};
         AddLyricsTimingSettings(panel,draft,redraw);AddLyricsStyleSettings(panel,draft,redraw);
+        if(appearanceOnly){box.Children.Add(new Expander{Header=L("Текст песни","Lyrics"),Content=panel,IsExpanded=true});return;}
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
