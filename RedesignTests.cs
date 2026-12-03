@@ -681,7 +681,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.0","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.1","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -762,6 +762,35 @@ public partial class Desk {
             CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Count(x=>x.Name=="StarterWidgetAdd")>=4,
                 "The widget library route exposes ready-made style presets");
             capture("31-widget-styles");
+            var originalClockColor=WidgetColor(d.p.Layout["clock"],"background");
+            var priorWidgets=new HashSet<string>(d.p.Layout.Keys);
+            var presetButtons=StudioTestChildren(d.studioContent).OfType<Button>().Where(x=>x.Name=="StarterWidgetEdit").ToArray();
+            CheckStudio(presetButtons.Length==7,"Every starter preset has a direct editor");
+            foreach(var presetButton in presetButtons){
+                presetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
+                CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<Button>().Any(x=>x.Name=="WidgetInspectorSave")&&
+                    priorWidgets.SetEquals(d.p.Layout.Keys),"Opening a starter editor leaves the desktop untouched");
+                d.editor.Close();
+            }
+            presetButtons.First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
+            var presetBackground=StudioTestChildren(d.stage).OfType<TextBox>().Single(x=>x.Name=="WidgetBackgroundColorHex");
+            presetBackground.Text="#123457";
+            capture("35-preset-editor");
+            StudioTestChildren(d.stage).OfType<Button>().Single(x=>x.Name=="WidgetInspectorSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var addedPresetWidget=d.p.Layout.Keys.Single(key=>!priorWidgets.Contains(key));
+            CheckStudio(d.editor==null&&WidgetColor(d.p.Layout[addedPresetWidget],"background")=="#123457"&&
+                WidgetColor(d.p.Layout["clock"],"background")==originalClockColor,"Editing a starter adds a customized copy without changing the existing clock");
+            const string editFixture="Direct edit fixture";
+            CheckStudio(d.RememberWidgetStyle("clock",editFixture,d.p.Layout[addedPresetWidget]),"Create a personal preset for direct editing");
+            var personal=d.WidgetStylePresets().Single(x=>x.Name==editFixture);
+            d.ShowSavedWidgetStyles();measure();
+            StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="WidgetPresetEdit"&&Equals(x.Tag,personal.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            measure();
+            StudioTestChildren(d.stage).OfType<TextBox>().Single(x=>x.Name=="WidgetBackgroundColorHex").Text="#234568";
+            StudioTestChildren(d.stage).OfType<Button>().Single(x=>x.Name=="WidgetInspectorSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(d.editor!=null&&WidgetColor(personal.Appearance,"background")=="#234568"&&
+                WidgetColor(d.p.Layout[addedPresetWidget],"background")=="#123457","Updating a personal preset keeps the already placed widget intact");
+            d.editor.Close();d.ForgetWidgetStyle(personal);d.RemoveWidgetCopy(addedPresetWidget);
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();

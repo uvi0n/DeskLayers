@@ -38,10 +38,28 @@ public partial class Desk {
         return new Point(Bound(left,screen.Left+xGrip-size.Width,screen.Right-xGrip),
             Bound(top,screen.Top+yGrip-size.Height,screen.Bottom-yGrip));
     }
+    // Layered WPF windows pass input through pixels whose composed alpha is zero.
+    // A one-byte alpha floor preserves a visually transparent surface while editing.
+    static readonly SolidColorBrush widgetDragBackdrop=CreateWidgetDragBackdrop();
+    static SolidColorBrush CreateWidgetDragBackdrop(){
+        var brush=new SolidColorBrush(Color.FromArgb(1,0,0,0));brush.Freeze();return brush;
+    }
+    static void RefreshWidgetPointerSurface(string id,Window window,Placement pos){
+        var next=pos.Locked?Brushes.Transparent:widgetDragBackdrop;
+        if(!ReferenceEquals(window.Background,next))window.Background=next;
+        RefreshCanvasDecorationPointer(id,window,pos);
+    }
+    static Point ResizeEdgeDirections(Point local,Size bounds){
+        double left=Math.Max(0,local.X),right=Math.Max(0,bounds.Width-local.X);
+        double top=Math.Max(0,local.Y),bottom=Math.Max(0,bounds.Height-local.Y);
+        bool corner=Math.Min(left,right)<=23&&Math.Min(top,bottom)<=23;
+        double grip=corner?23:10;
+        return new Point(left<=grip?-1:right<=grip?1:0,top<=grip?-1:bottom<=grip?1:0);
+    }
     void MoveWidget(Window window,Border surface,Placement placement){
         Point pointer=new Point(),position=new Point();Matrix toDips=Matrix.Identity;
         bool moved=false;
-        surface.MouseLeftButtonDown+=(sender,args)=>{
+        window.MouseLeftButtonDown+=(sender,args)=>{
             if(placement.Locked||window.IsMouseCaptured||InteractiveResizeTarget(args.OriginalSource as DependencyObject))return;
             var presentation=PresentationSource.FromVisual(window);
             if(presentation==null||presentation.CompositionTarget==null)return;
@@ -49,7 +67,7 @@ public partial class Desk {
             toDips=presentation.CompositionTarget.TransformFromDevice;moved=false;
             if(surface.CaptureMouse()){window.Cursor=Cursors.SizeAll;args.Handled=true;}
         };
-        surface.MouseMove+=(sender,args)=>{
+        window.MouseMove+=(sender,args)=>{
             if(!surface.IsMouseCaptured)return;
             if(args.LeftButton!=MouseButtonState.Pressed||placement.Locked){surface.ReleaseMouseCapture();return;}
             var difference=toDips.Transform(window.PointToScreen(args.GetPosition(window))-pointer);
@@ -60,7 +78,7 @@ public partial class Desk {
             if(window.Top!=next.Y)window.Top=next.Y;
             window.Cursor=Cursors.SizeAll;args.Handled=true;
         };
-        surface.MouseLeftButtonUp+=(sender,args)=>{
+        window.MouseLeftButtonUp+=(sender,args)=>{
             if(surface.IsMouseCaptured){surface.ReleaseMouseCapture();args.Handled=true;}
         };
         surface.LostMouseCapture+=(sender,args)=>{
@@ -73,8 +91,8 @@ public partial class Desk {
     void ResizeEdges(Window w,Border shell,Placement pos){
         int x=0,y=0;Point start=new Point();double width=0,height=0,left=0,top=0;bool resizing=false;
         Action<Point> edges=delegate(Point pt){
-            bool corner=Math.Min(pt.X,w.ActualWidth-pt.X)<=23 && Math.Min(pt.Y,w.ActualHeight-pt.Y)<=23;
-            double grip=corner?23:10;x=pt.X<=grip?-1:pt.X>=w.ActualWidth-grip?1:0;y=pt.Y<=grip?-1:pt.Y>=w.ActualHeight-grip?1:0;
+            var side=ResizeEdgeDirections(pt,new Size(w.ActualWidth,w.ActualHeight));
+            x=(int)side.X;y=(int)side.Y;
         };
         w.PreviewMouseMove+=delegate(object sender,MouseEventArgs e){
             if(!w.IsMouseCaptured){
