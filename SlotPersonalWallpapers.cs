@@ -57,6 +57,13 @@ public partial class Desk {
     static string SlotPersonalTitle(string value){
         return new String((value??"").Where(c=>!Char.IsControl(c)&&Char.GetUnicodeCategory(c)!=UnicodeCategory.Format).Take(100).ToArray()).Trim();
     }
+    static SlotPersonalEntry[] SlotPersonalVisible(IEnumerable<SlotPersonalEntry> entries,string query,CultureInfo culture){
+        var terms=SlotPersonalTitle(query).Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        if(terms.Length==0)return entries.ToArray();
+        var comparer=culture.CompareInfo;
+        return entries.Where(entry=>terms.All(term=>comparer.IndexOf(entry.Title??"",term,
+            CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0)).ToArray();
+    }
     static List<SlotPersonalEntry> SlotPersonalReadIndex(string root){
         var dir=SlotPersonalDirectory(root);
         if(dir==null)throw new IOException("Invalid local wallpaper directory.");
@@ -184,7 +191,20 @@ public partial class Desk {
         var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(250)});layout.ColumnDefinitions.Add(new ColumnDefinition());page.Children.Add(layout);
         var library=new ListBox{Name="SlotPersonalList",Margin=new Thickness(0,0,8,0),DisplayMemberPath="Title",Background=StudioPanel,Foreground=StudioText,
             BorderThickness=new Thickness(0)};
-        ScrollViewer.SetHorizontalScrollBarVisibility(library,ScrollBarVisibility.Disabled);layout.Children.Add(library);
+        var collection=new DockPanel{Margin=new Thickness(0,0,8,0)};
+        var filters=new StackPanel{Margin=new Thickness(0,0,0,7)};
+        DockPanel.SetDock(filters,Dock.Top);collection.Children.Add(filters);
+        var searchCaption=L("Поиск по названию","Search by name");
+        filters.Children.Add(GuideText(searchCaption,12,StudioMuted));
+        var searchRow=new DockPanel{Margin=new Thickness(0,4,0,3)};
+        var filterInput=new TextBox{Name="SlotPersonalSearch",MinHeight=27,MaxLength=100};
+        System.Windows.Automation.AutomationProperties.SetName(filterInput,searchCaption);
+        var clearFilter=StudioButton(L("Сбросить","Clear"),()=>{filterInput.Clear();filterInput.Focus();});
+        clearFilter.Name="SlotPersonalClearSearch";DockPanel.SetDock(clearFilter,Dock.Right);
+        searchRow.Children.Add(clearFilter);searchRow.Children.Add(filterInput);filters.Children.Add(searchRow);
+        var count=GuideText("",11,StudioMuted);count.Name="SlotPersonalSearchCount";filters.Children.Add(count);
+        library.Margin=new Thickness(0);ScrollViewer.SetHorizontalScrollBarVisibility(library,ScrollBarVisibility.Disabled);collection.Children.Add(library);
+        layout.Children.Add(collection);
         var body=new StackPanel{Margin=new Thickness(12)};
         var card=StudioCard(body,0);Grid.SetColumn(card,1);layout.Children.Add(card);
         var title=StudioTitle(L("Предпросмотр","Preview"),19);body.Children.Add(title);
@@ -198,6 +218,23 @@ public partial class Desk {
         CancellationToken token=stop.Token;
         Func<SlotPersonalEntry> selected=()=>library.SelectedItem as SlotPersonalEntry;
         Action reload=null, sync=null;
+        var entries=new List<SlotPersonalEntry>();
+        SlotPersonalEntry[] currentRows=null;
+        Action filter=()=>{
+            var old=selected();
+            var shown=SlotPersonalVisible(entries,filterInput.Text,UiCulture);
+            count.Text=shown.Length==0&&entries.Count>0?L("Ничего не найдено","No matches"):
+                String.Format(L("Показано: {0} из {1}","Showing {0} of {1}"),shown.Length,entries.Count);
+            clearFilter.IsEnabled=filterInput.Text.Length>0;
+            if(currentRows!=null&&currentRows.SequenceEqual(shown))return;
+            currentRows=shown;library.ItemsSource=shown;
+            if(shown.Length>0)library.SelectedItem=shown.FirstOrDefault(x=>old!=null&&x.Key==old.Key)??shown[0];
+        };
+        filterInput.TextChanged+=(sender,args)=>filter();
+        filterInput.PreviewKeyDown+=(sender,args)=>{
+            if(args.Key!=System.Windows.Input.Key.Escape||filterInput.Text.Length==0)return;
+            filterInput.Clear();args.Handled=true;
+        };
         Button add=null,apply=null,map=null,remove=null;
         sync=()=>{
             var possible=selected()!=null&&art.Source!=null;
@@ -208,12 +245,10 @@ public partial class Desk {
         Action<string,bool> report=(message,error)=>{if(!closed){status.Text=message;status.Foreground=error?StudioError:StudioMuted;}};
         reload=()=>{
             try{
-                var old=selected();
-                var items=IsDesignSelfTest||IsDesignPreview?new List<SlotPersonalEntry>():SlotPersonalReadIndex(folder);
-                foreach(var entry in items){entry.Title=SlotPersonalTitle(entry.Title);if(entry.Title.Length==0)entry.Title=L("Обои","Wallpaper");}
-                library.ItemsSource=items;
-                if(items.Count>0)library.SelectedItem=items.FirstOrDefault(x=>old!=null&&x.Key==old.Key)??items[0];
-                else report(L("Здесь будут добавленные изображения.","Images you add will appear here."),false);
+                entries=IsDesignSelfTest||IsDesignPreview?new List<SlotPersonalEntry>():SlotPersonalReadIndex(folder);
+                foreach(var entry in entries){entry.Title=SlotPersonalTitle(entry.Title);if(entry.Title.Length==0)entry.Title=L("Обои","Wallpaper");}
+                filter();
+                if(entries.Count==0)report(L("Здесь будут добавленные изображения.","Images you add will appear here."),false);
             }catch(Exception error){
                 if(!SlotPersonalFailure(error))throw;
                 report(L("Не удалось открыть локальную коллекцию.","Couldn't open the local collection."),true);
@@ -313,6 +348,14 @@ public partial class Desk {
         var entry=SlotPersonalReadIndex(root).Single();var installed=ReadSlotPersonalWallpaper(root,entry.Key);
         CheckStudio(import.Added==1&&import.AlreadySaved==1&&import.Skipped==1&&entry.Title=="my picture"&&installed!=null&&installed.PixelWidth==2&&
             installed.IsFrozen&&File.Exists(source),"Personal wallpapers persist offline with deduplication and a frozen preview");
+        var russian=CultureInfo.GetCultureInfo("ru-RU");
+        var crop=new SlotPersonalEntry{Title="Café северное сияние"};
+        var other=new SlotPersonalEntry{Title="Город ночью"};
+        var photos=new[]{entry,crop,other};
+        CheckStudio(SlotPersonalVisible(photos," СИЯНИЕ   cafe ",russian).SequenceEqual(new[]{crop})&&
+            SlotPersonalVisible(photos,"город",russian).SequenceEqual(new[]{other})&&
+            SlotPersonalVisible(photos,"no match",russian).Length==0&&SlotPersonalVisible(photos,"  ",russian).SequenceEqual(photos),
+            "Personal wallpaper search supports Cyrillic, accents, case, multi-word queries and clear");
         var snapshot=CreatePersonalWallpaperSnapshot(root,entry.Key);
         CheckStudio(SlotPersonalPath(root,"personal:../library.json")==null&&ReadSlotPersonalWallpaper(root,"snapshot:123")==null&&
             SlotPersonalRemove(root,entry.Key)&&File.Exists(source)&&ReadSlotPersonalWallpaper(root,entry.Key)==null&&SlotPersonalReadIndex(root).Count==0,
@@ -322,5 +365,10 @@ public partial class Desk {
         OpenWallpaper12Tab(3);
         CheckStudio(StudioTestChildren(studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotPersonalWallpaperLibrary")&&
             StudioTestChildren(studioContent).OfType<Button>().Any(x=>x.Name=="SlotPersonalAdd"),"Personal wallpapers have a dedicated local library");
+        var input=StudioTestChildren(studioContent).OfType<TextBox>().Single(x=>x.Name=="SlotPersonalSearch");
+        var clear=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="SlotPersonalClearSearch");
+        input.Text="ночь";CheckStudio(clear.IsEnabled,"Personal wallpaper search clear button is enabled while typing");
+        clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(input.Text.Length==0&&!clear.IsEnabled,"Clearing the personal wallpaper search restores the full collection");
     }
 }
