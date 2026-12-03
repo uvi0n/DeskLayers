@@ -583,8 +583,10 @@ public partial class Desk {
             GC.KeepAlive(reload);
         }
     }
-    void MountStudioModal(Grid shade,Window token,FrameworkElement panel,double shift){
-        AddBlankDismiss(shade,token);
+    void MountStudioModal(Grid shade,Window token,FrameworkElement panel,double shift,bool fullPage=false){
+        if(!fullPage)AddBlankDismiss(shade,token);
+        var previousVisibility=home.Visibility;bool previouslyEnabled=home.IsEnabled;
+        var previousFocus=fullPage?Keyboard.FocusedElement as FrameworkElement:null;
         KeyEventHandler escape=(s,e)=>{
             if(e.Key!=Key.Escape)return;
             var at=Keyboard.FocusedElement as DependencyObject;
@@ -596,8 +598,14 @@ public partial class Desk {
             }
             e.Handled=true;token.Close();
         };
-        PreviewKeyDown+=escape;stage.Children.Add(shade);home.IsEnabled=false;AnimateStudio(panel,shift);
-        token.Closed+=(s,e)=>{PreviewKeyDown-=escape;stage.Children.Remove(shade);home.IsEnabled=true;};
+        PreviewKeyDown+=escape;stage.Children.Add(shade);home.IsEnabled=false;
+        if(fullPage)home.Visibility=Visibility.Collapsed;
+        AnimateStudio(panel,shift);
+        token.Closed+=(s,e)=>{
+            PreviewKeyDown-=escape;stage.Children.Remove(shade);home.Visibility=previousVisibility;home.IsEnabled=previouslyEnabled;
+            if(previousFocus!=null&&previousFocus.IsDescendantOf(home)&&!IsDesignSelfTest)
+                Dispatcher.BeginInvoke(new Action(()=>{if(editor==null&&previousFocus.IsVisible)previousFocus.Focus();}));
+        };
     }
     static string[] MaterialValues={"Тема","Сплошной цвет","Прозрачный","Стекло","Под обои","Пиксель"};
     static Brush WallpaperTint(){

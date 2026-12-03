@@ -85,10 +85,14 @@ sealed class SessionPeaks {
                         object session;if(sessions.GetSession(j,out session)<0||session==null)continue;
                         try{
                             var control=session as IControl;uint pid;int state;
-                            if(control==null||control.GetState(out state)<0||state!=1||control.GetProcessId(out pid)<0)continue;
+                            if(control==null||control.GetState(out state)<0||state!=1)continue;
+                            int owner=control.GetProcessId(out pid);if(owner<0)continue;
                             bool match;if(!matching.TryGetValue(pid,out match)){match=MatchProcess(pid,source,alias);matching[pid]=match;}
                             if(!match)continue;
-                            var meter=session as IMeter;if(meter==null)continue;meters.Add(meter);matches.Add(pid);session=null;
+                            var meter=session as IMeter;if(meter==null)continue;
+                            meters.Add(meter);session=null;
+                            // Positive AUDCLNT_S_NO_SINGLE_PROCESS still gives a meter but not a safe process association.
+                            if(owner==0)matches.Add(pid);else matches.Add(0);
                         }finally{Release(session);}
                     }
                 }finally{Release(sessions);Release(manager);Release(device);}

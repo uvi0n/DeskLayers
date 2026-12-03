@@ -49,8 +49,21 @@ public partial class Desk {
         var close=StudioButton("×",token.Close);
         System.Windows.Automation.AutomationProperties.SetName(close,L("Закрыть редактор","Close editor"));
         DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+        var maximize=StudioButton("□",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
+        maximize.ToolTip=L("Развернуть или восстановить окно","Maximize or restore window");
+        System.Windows.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
+        DockPanel.SetDock(maximize,Dock.Right);header.Children.Add(maximize);
+        var minimize=StudioButton("−",()=>WindowState=WindowState.Minimized);
+        minimize.ToolTip=L("Свернуть окно","Minimize window");
+        System.Windows.Automation.AutomationProperties.SetName(minimize,(string)minimize.ToolTip);
+        DockPanel.SetDock(minimize,Dock.Right);header.Children.Add(minimize);
         DockPanel.SetDock(save,Dock.Right);header.Children.Add(save);
-        var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Background=Brushes.Transparent};
+        nameBox.MouseLeftButtonDown+=(sender,args)=>{
+            if(args.ClickCount==2){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;args.Handled=true;}
+            else if(args.LeftButton==MouseButtonState.Pressed&&WindowState==WindowState.Normal&&!IsDesignSelfTest)
+                try{DragMove();}catch(InvalidOperationException){}
+        };
         nameBox.Children.Add(Label(L("РЕДАКТОР ВИДЖЕТА","WIDGET EDITOR"),10,StudioMuted));
         var title=StudioTitle(IconFor(id)+"  "+DisplayName(id),20);title.TextTrimming=TextTrimming.CharacterEllipsis;
         nameBox.Children.Add(title);header.Children.Add(nameBox);
@@ -188,15 +201,15 @@ public partial class Desk {
         Action reflow=()=>{
             double width=stage.ActualWidth;
             bool narrow=width>0&&width<800, stacked=width>0&&width<585;
-            first.Width=narrow?new GridLength(0):new GridLength(172);
+            first.Width=narrow?new GridLength(0):new GridLength(186);
             last.Width=stacked?new GridLength(0):new GridLength(narrow?270:Math.Min(414,Math.Max(310,width*.28)));
             middle.Width=new GridLength(1,GridUnitType.Star);
             top.Height=narrow?GridLength.Auto:new GridLength(1,GridUnitType.Star);bottom.Height=new GridLength(narrow?1:0,narrow?GridUnitType.Star:GridUnitType.Pixel);
             Grid.SetColumn(leftPane,narrow?1:0);Grid.SetColumnSpan(leftPane,narrow&&!stacked?2:1);Grid.SetRow(leftPane,0);
             leftPane.Margin=narrow?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
             tabs.Orientation=Orientation.Horizontal;
-            tabs.ItemWidth=narrow?Double.NaN:137;
-            if(narrow)tabs.Width=Double.NaN;else tabs.Width=137;
+            tabs.ItemWidth=narrow?Double.NaN:151;
+            if(narrow)tabs.Width=Double.NaN;else tabs.Width=151;
             navHeading.Visibility=ShowIf(!narrow);
             Grid.SetColumn(centerPane,1);Grid.SetRow(centerPane,narrow?1:0);centerPane.Margin=stacked?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
             Grid.SetColumn(rightPane,stacked?1:2);Grid.SetRow(rightPane,narrow?1:0);
@@ -205,10 +218,13 @@ public partial class Desk {
             if(stacked){bottom.Height=new GridLength(1,GridUnitType.Star);Grid.SetRow(rightPane,2);}
         };
         SizeChangedEventHandler sizeChange=(sender,args)=>reflow();stage.SizeChanged+=sizeChange;reflow();
-        var priorState=WindowState;bool expand=!IsDesignPreview&&!IsDesignSelfTest&&IsVisible&&priorState==WindowState.Normal;
-        shade.Children.Add(shell);MountStudioModal(shade,token,shell,0);
-        if(expand)WindowState=WindowState.Maximized;
-        token.Closed+=(sender,args)=>{stage.SizeChanged-=sizeChange;if(expand&&WindowState==WindowState.Maximized)WindowState=priorState;};
+        shade.Children.Add(shell);MountStudioModal(shade,token,shell,0,true);
+        token.Closed+=(sender,args)=>stage.SizeChanged-=sizeChange;
+        if(!IsDesignSelfTest){
+            if(!IsVisible)Show();
+            if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+            Activate();
+        }
         KeyEventHandler shortcut=(sender,args)=>{
             if(args.Key!=Key.S||Keyboard.Modifiers!=ModifierKeys.Control)return;
             args.Handled=true;

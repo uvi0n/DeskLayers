@@ -62,7 +62,10 @@ public partial class Desk {
         if(id=="launcher")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"launcher-label",L("Подпись ярлыка","Shortcut label")},new[]{"launcher-icon",L("Значок ярлыка","Shortcut icon")}});
         if(id=="tasks")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"tasks-text",L("Активные задачи","Active tasks")},new[]{"tasks-completed",L("Завершённые задачи","Completed tasks")},new[]{"tasks-progress",L("Прогресс","Progress")}});
         if(id=="markets")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"market-code",L("Коды валют","Currency codes")},new[]{"market-value",L("Суммы","Amounts")},new[]{"market-status",L("Время обновления и статус","Update time and status")}});
-        if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"days",L("Числа месяца","Dates in the grid")}});
+        if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},
+            new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"calendar-weekday",L("Будни","Workdays")},
+            new[]{"calendar-weekend",L("Выходные","Weekends")},new[]{"calendar-neighbor",L("Соседние месяцы","Adjacent months")},
+            new[]{"calendar-today",L("Сегодня","Today")},new[]{"days",L("Все числа (базовый цвет)","All dates (base color)")}});
         if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Громкость и базовый цвет значков","Volume and default icon color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
@@ -113,10 +116,11 @@ public partial class Desk {
         resetShared.Name="ResetSharedWidgetColor";resetShared.Visibility=Visibility.Collapsed;
         var role=new ComboBox{Name="WidgetColorRole",ItemsSource=descriptors.Select(x=>x[1]).ToArray(),SelectedIndex=0,Margin=new Thickness(0,6,0,6)};
         System.Windows.Automation.AutomationProperties.SetName(role,L("Выбрать элемент для настройки цвета","Choose an element to recolor"));
-        var quickClockColors=new List<Action>();
-        if(id=="clock"){
-            var choices=new WrapPanel{Name="ClockColorRoleQuickChoices",Margin=new Thickness(0,4,0,1)};body.Children.Add(choices);
-            foreach(string roleKey in new[]{"time","weekday","date"}){
+        var quickRoleColors=new List<Action>();
+        if(id=="clock"||id=="calendar"){
+            var choices=new WrapPanel{Name=id=="clock"?"ClockColorRoleQuickChoices":"CalendarColorRoleQuickChoices",Margin=new Thickness(0,4,0,1)};body.Children.Add(choices);
+            var keys=id=="clock"?new[]{"time","weekday","date"}:new[]{"calendar-weekday","calendar-weekend","calendar-neighbor","calendar-today","weekdays"};
+            foreach(string roleKey in keys){
                 string key=roleKey;int index=Array.FindIndex(descriptors,item=>item[0]==key);
                 string name=descriptors[index][1];
                 var button=StudioButton(name,()=>role.SelectedIndex=index);button.Tag=key;button.Padding=new Thickness(8,5,8,5);
@@ -124,16 +128,21 @@ public partial class Desk {
                 var sample=new Border{Width=13,Height=13,CornerRadius=new CornerRadius(4),Margin=new Thickness(0,0,6,0),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
                 DockPanel.SetDock(sample,Dock.Left);content.Children.Add(sample);content.Children.Add(new TextBlock{Text=name});
                 button.Content=content;System.Windows.Automation.AutomationProperties.SetName(button,name);choices.Children.Add(button);
-                quickClockColors.Add(()=>{
+                quickRoleColors.Add(()=>{
                     bool selectedRole=role.SelectedIndex==index;
                     button.Background=selectedRole?StudioSelected:StudioPanel;
                     button.FontWeight=selectedRole?FontWeights.SemiBold:FontWeights.Normal;
                     Brush fallback=key=="time"?WidgetBrush(draft,"text",ThemeWidgetInk(draft)):ThemeWidgetAccent(draft);
-                    sample.Background=WidgetBrush(draft,key,fallback);
+                    sample.Background=id=="calendar"?CalendarRoleSwatch(draft,key):WidgetBrush(draft,key,fallback);
                 });
             }
         }
         body.Children.Add(role);
+        if(id=="calendar"){
+            var calendarNote=Label(L("Цвета дат настраиваются отдельно. «Все числа» задаёт базовый цвет.",
+                "Date categories have separate colors. “All dates” sets the base."),11,StudioMuted);
+            calendarNote.TextWrapping=TextWrapping.Wrap;body.Children.Add(calendarNote);
+        }
         var sharedActions=new DockPanel();
         resetShared.Margin=new Thickness(7,0,0,0);DockPanel.SetDock(resetShared,Dock.Right);sharedActions.Children.Add(resetShared);
         sharedActions.Children.Add(StudioButton(L("Общий цвет","Shared color"),()=>role.SelectedIndex=descriptors.Length-1));
@@ -144,17 +153,28 @@ public partial class Desk {
         DockPanel.SetDock(swatch,Dock.Left);colorField.Children.Add(swatch);
         var chip=new TextBox{Name="WidgetColorHex",ToolTip=L("#RRGGBB или rgb(29, 185, 84)","Use #RRGGBB or rgb(29, 185, 84)"),Text=WidgetColor(draft,"text")??""};colorField.Children.Add(chip);
         var colorStatus=Label("",12,StudioMuted);body.Children.Add(colorStatus);
+        Button weekendRed=null;
+        if(id=="calendar"){
+            weekendRed=StudioButton(L("Красный для выходных","Red for weekends"),()=>{
+                if(role.SelectedIndex>=0&&descriptors[role.SelectedIndex][0]=="calendar-weekend")chip.Text="#FF595E";
+            });
+            weekendRed.Name="CalendarWeekendQuickRed";weekendRed.Visibility=Visibility.Collapsed;
+            weekendRed.ToolTip=L("Применяется только к датам выходных этого месяца","Applies only to weekend dates in the current month");
+            body.Children.Add(weekendRed);
+        }
         bool changing=false;
         Action paintSwatch=()=>{
             var value=NormalizeColorInput(chip.Text);string k=descriptors[Math.Max(0,role.SelectedIndex)][0];
-            swatch.Background=value!=null?ColorBrush(value):k=="border"?StudioEdge:k=="text"?ThemeWidgetInk(draft):ThemeWidgetAccent(draft);
+            swatch.Background=id=="calendar"&&(k=="weekdays"||k=="days"||k.StartsWith("calendar-",StringComparison.Ordinal))?CalendarRoleSwatch(draft,k):
+                value!=null?ColorBrush(value):k=="border"?StudioEdge:k=="text"?ThemeWidgetInk(draft):ThemeWidgetAccent(draft);
+            if(weekendRed!=null)weekendRed.Visibility=ShowIf(k=="calendar-weekend");
             colorStatus.Text=value!=null?value:String.IsNullOrWhiteSpace(chip.Text)?L("Цвет темы","Theme color"):L("Пример: #1DB954 или rgb(29, 185, 84)","Example: #1DB954 or rgb(29, 185, 84)");
             bool unified=WidgetColor(draft,"unified-ink")!=null;
             unifiedNote.Text=unified?L("Общий цвет включён. Сбросьте его, чтобы вернуть отдельные цвета.","Shared color is on. Reset it to restore individual colors."):
                 k=="unified-ink"?L("Один цвет для текста и значков; фон не меняется.","One color for text and icons; backgrounds stay the same."):"";
             unifiedNote.Visibility=ShowIf(unifiedNote.Text.Length>0);
             resetShared.Visibility=ShowIf(unified);
-            foreach(var paint in quickClockColors)paint();
+            foreach(var paint in quickRoleColors)paint();
         };
         chip.TextChanged+=(sender,eventArgs)=>{
             if(!changing&&role.SelectedIndex>=0){
