@@ -24,7 +24,7 @@ public partial class Desk {
         if(DesktopWidgetCanArrange(id)&&!layoutSelection.Contains(id))layoutSelection.Add(id);
     }
     void ClearDesktopDraft(){
-        layoutDraft.Clear();layoutSizeDraft.Clear();layoutAddedDraft.Clear();layoutWallpaperDraft=null;
+        layoutDraft.Clear();layoutSizeDraft.Clear();layoutAddedDraft.Clear();layoutWallpaperDraft=null;DiscardPersonalMapSnapshot();
     }
     int DesktopDraftCount(){return layoutDraft.Keys.Union(layoutSizeDraft.Keys).Union(layoutAddedDraft).Count()+(layoutWallpaperDraft!=null?1:0);}
     void ForgetDesktopWidgetDraft(string id){

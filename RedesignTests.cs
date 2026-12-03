@@ -561,7 +561,7 @@ public partial class Desk {
             log.Add("PASS layout staging, discard, apply, lock and negative monitor coordinates");
             log.Add("PASS named presets, duplicate name guard and safe restore");
             d.CheckDesktopGrid();
-            d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();
+            d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
@@ -638,6 +638,10 @@ public partial class Desk {
             d.OpenWallpaper12Tab(2);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
             capture("24-live-wallpapers");
+            d.CheckSlotPersonalWallpapers(fakeNotes);d.OpenWallpaper12Tab(3);measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotPersonalWallpaperLibrary"),
+                "Personal wallpaper library opens from the wallpaper navigation without touching real user files");
+            capture("27-personal-wallpapers");
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");
             capture("25-new-mixer");d.editor.Close();

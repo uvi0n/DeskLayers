@@ -10,7 +10,8 @@ using System.Windows.Media.Imaging;
 
 public partial class Desk {
     readonly HashSet<string> layoutAddedDraft=new HashSet<string>(StringComparer.Ordinal);
-    string layoutWallpaperDraft;
+    string layoutWallpaperDraft,pendingPersonalMapSnapshot;
+    bool stagingPersonalWallpaper;
     BitmapSource currentDesktopArt;
     string currentDesktopArtSource="";
     DateTime desktopArtReadAt;
@@ -222,6 +223,39 @@ public partial class Desk {
             return null;
         }
         return null;
+    }
+    // Save an independent map copy; removing the item from the personal
+    // gallery must not break a preset or the existing desktop map.
+    static string CreatePersonalWallpaperSnapshot(string root,string key){
+        var image=ReadSlotPersonalWallpaper(root,key,3840);
+        if(image==null)return null;
+        var snapshot=SaveWallpaperSnapshot(root,image);
+        if(snapshot!=null)WriteFullWallpaperSnapshot(root,snapshot,image);
+        return snapshot;
+    }
+    async Task<bool> StagePersonalWallpaperBackdropAsync(string key){
+        if(IsDesignSelfTest||IsDesignPreview||fullscreenPaused||stagingPersonalWallpaper)return false;
+        stagingPersonalWallpaper=true;
+        var caller=studioContent.Content;
+        string snapshot=null;
+        try{
+            snapshot=await Task.Run(()=>CreatePersonalWallpaperSnapshot(folder,key));
+            if(snapshot==null||quitting||!ReferenceEquals(studioContent.Content,caller)||fullscreenPaused)return false;
+            var old=pendingPersonalMapSnapshot;
+            layoutWallpaperDraft=pendingPersonalMapSnapshot=snapshot;
+            snapshot=null;
+            RemoveUnreferencedWallpaper(old);
+            layoutSidebarSection=1;
+            ShowStudioPlacements();
+            return true;
+        }catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        finally{RemoveUnreferencedWallpaper(snapshot);stagingPersonalWallpaper=false;}
+    }
+    void DiscardPersonalMapSnapshot(){
+        var old=pendingPersonalMapSnapshot;
+        pendingPersonalMapSnapshot=null;
+        RemoveUnreferencedWallpaper(old);
     }
     bool DesktopMapVisible(string id){return p.Layout[id].Visible||layoutAddedDraft.Contains(id);}
     bool StageWidgetOnMap(string id){
