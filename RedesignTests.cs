@@ -108,7 +108,7 @@ public partial class Desk {
             var preset=Path.Combine(fakeNotes,"welcome-profile.json");
             CheckStudio(ReadProfile(preset).StudioWelcomePending,"Clean install opens onboarding");
             Directory.CreateDirectory(fakeNotes);CheckFirstRunDefaults(preset);
-            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();
+            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();d.CheckCalendarTodayMarker();
             Directory.CreateDirectory(fakeNotes);File.WriteAllText(preset+".bak","{}");
             CheckStudio(!ReadProfile(preset).StudioWelcomePending,"Upgrade or recovered profile skips onboarding");
             File.WriteAllText(preset,json.Serialize(new Profile{StudioWelcomePending=true}));
@@ -602,7 +602,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.7","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.8","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
