@@ -197,11 +197,36 @@ public partial class Desk {
             paintSwatch();selectPreviewColor(key);
         };
         paintSwatch();body.Loaded+=(sender,args)=>{showSample();paintSwatch();};
+        if(id=="calendar"){
+            body.Children.Add(StudioTitle(L("Готовые цвета календаря","Ready-made calendar colors"),13));
+            var schemes=new WrapPanel{Margin=new Thickness(0,2,0,5)};body.Children.Add(schemes);
+            foreach(bool light in new[]{false,true}){
+                bool onLight=light;
+                var scheme=StudioButton(light?L("Для светлого фона","For light backgrounds"):L("Для тёмного фона","For dark backgrounds"),()=>{
+                    ApplyCalendarColorScheme(draft,onLight);
+                    changing=true;
+                    try{chip.Text=role.SelectedIndex>=0?(WidgetColor(draft,descriptors[role.SelectedIndex][0])??""):"";}
+                    finally{changing=false;}
+                    paintSwatch();redraw();
+                });
+                scheme.Name=light?"CalendarLightColors":"CalendarDarkColors";
+                scheme.ToolTip=L("Заменяет цвета дат и снимает общий цвет только у календаря. Фон и даты не меняются.",
+                    "Replaces date colors and removes the calendar’s shared color. Background and dates stay the same.");
+                schemes.Children.Add(scheme);
+            }
+        }
         var paletteHost=new StackPanel();var picker=new Expander{Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,7)};body.Children.Add(picker);
         picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
         var resetRole=StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>{if(role.SelectedIndex>=0)clearColor(descriptors[role.SelectedIndex][0]);});
         resetRole.Name="ResetSelectedWidgetColor";body.Children.Add(resetRole);
         return key=>{int i=Array.FindIndex(descriptors,x=>x[0]==key);if(i>=0)role.SelectedIndex=i;};
+    }
+    static void ApplyCalendarColorScheme(Placement draft,bool light){
+        string[] roles={"calendar-weekday","calendar-weekend","calendar-holiday","calendar-neighbor","calendar-today","weekdays"};
+        string[] colors=light?new[]{"#1C2636","#BE3743","#8C5208","#687587","#111827","#485871"}:
+            new[]{"#F5F7FC","#FF6B72","#F7BE75","#8EA0B5","#FFFFFF","#C2D0E0"};
+        draft.Look.Colors.Remove("unified-ink");
+        for(int i=0;i<roles.Length;i++)draft.Look.Colors[roles[i]]=colors[i];
     }
     void AddWidgetParts(StackPanel box,string id,Placement draft,Action redraw){
         var parts=VisualParts(id);if(parts.Length==0)return;

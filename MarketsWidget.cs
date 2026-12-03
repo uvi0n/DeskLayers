@@ -26,8 +26,9 @@ public partial class Desk {
     TextBlock liveMarketStatus,liveMarketHeader;
     StackPanel liveMarketHost,liveMarketHome;
     ContentControl liveMarketMode;
-    Button liveMarketSettings,liveMarketRefresh;
-    Window liveMarketWindow;
+    Button liveMarketSettings,liveMarketRefresh,liveMarketExpand;
+    Window liveMarketWindow,marketDetailWindow;
+    MarketChartView activeMarketChart;
     MarketOptions marketApplied;
     string marketEditingCode;
     bool changingMarketFields;
@@ -92,6 +93,12 @@ public partial class Desk {
         liveMarketSettings.ToolTip=L("Настроить список валют","Edit currency list");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketSettings,liveMarketSettings.ToolTip.ToString());
         DockPanel.SetDock(liveMarketSettings,Dock.Right);head.Children.Add(liveMarketSettings);
+        liveMarketExpand=StudioButton("↗",OpenDetailedMarketChart);liveMarketExpand.Name="MarketChartExpand";
+        liveMarketExpand.Width=32;liveMarketExpand.Height=27;liveMarketExpand.MinHeight=25;liveMarketExpand.Padding=new Thickness(0);
+        liveMarketExpand.Margin=new Thickness(3,0,0,0);liveMarketExpand.Visibility=Visibility.Collapsed;
+        liveMarketExpand.ToolTip=L("Подробнее: открыть большой график","Details: open a larger chart");
+        System.Windows.Automation.AutomationProperties.SetName(liveMarketExpand,liveMarketExpand.ToolTip.ToString());
+        DockPanel.SetDock(liveMarketExpand,Dock.Right);head.Children.Add(liveMarketExpand);
         liveMarketRefresh=StudioButton("↻",()=>RequestMarketRefresh(true));
         liveMarketRefresh.Width=26;liveMarketRefresh.Height=26;liveMarketRefresh.MinHeight=24;liveMarketRefresh.Padding=new Thickness(0);liveMarketRefresh.Margin=new Thickness(3,0,0,0);
         liveMarketRefresh.ToolTip=L("Обновить котировки","Refresh rates");
@@ -125,25 +132,29 @@ public partial class Desk {
         if(wnd==null)return 215;
         var h=wnd.ActualHeight>0?wnd.ActualHeight:wnd.Height;
         var frame=wnd.Content as Border;var transform=frame==null?null:frame.LayoutTransform as ScaleTransform;
-        double scale=ContentZoom(liveMarketHost)*(transform==null?1:transform.ScaleY);
-        if(Double.IsNaN(h)||Double.IsInfinity(h)||scale<=0)return 215;
+        double zoom=ContentZoom(liveMarketHost), frameScale=transform==null?1:transform.ScaleY;
+        if(Double.IsNaN(h)||Double.IsInfinity(h)||frameScale<=0||zoom<=0)return 215;
         var padding=frame==null?26:frame.Padding.Top+frame.Padding.Bottom+frame.BorderThickness.Top+frame.BorderThickness.Bottom;
-        return Math.Max(50,(h-padding)/scale-39);
+        return Math.Max(43,(h/frameScale-padding)/zoom-39);
     }
     void ResizeMarketMode(){
-        var scroll=liveMarketMode==null?null:liveMarketMode.Content as ScrollViewer;
-        if(scroll!=null)scroll.MaxHeight=MarketModeHeight();
+        var view=liveMarketMode==null?null:liveMarketMode.Content as FrameworkElement;
+        if(view is MarketChartView)view.Height=MarketModeHeight();
+        else if(view is ScrollViewer)view.MaxHeight=MarketModeHeight();
     }
-    void OpenMarketMode(ScrollViewer view){
+    void OpenMarketMode(FrameworkElement view){
         liveMarketHome.Visibility=Visibility.Collapsed;liveMarketRefresh.Visibility=Visibility.Collapsed;liveMarketMode.Visibility=Visibility.Visible;
         liveMarketSettings.Content="←";liveMarketSettings.ToolTip=L("К списку валют","Back to rates");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketSettings,liveMarketSettings.ToolTip.ToString());
         liveMarketMode.Content=view;ResizeMarketMode();
     }
     void CloseMarketMode(){
-        CancelMarketChart();
+        var view=activeMarketChart;activeMarketChart=null;
+        if(view!=null)view.Stop();
+        if(marketDetailWindow!=null)marketDetailWindow.Close();
         if(liveMarketMode==null||liveMarketMode.Content==null)return;
         liveMarketMode.Content=null;liveMarketMode.Visibility=Visibility.Collapsed;liveMarketHome.Visibility=Visibility.Visible;liveMarketRefresh.Visibility=Visibility.Visible;
+        liveMarketExpand.Visibility=Visibility.Collapsed;liveMarketHeader.Text=L("Курсы валют","Exchange rates");
         liveMarketSettings.Content="⚙";liveMarketSettings.ToolTip=L("Настроить список валют","Edit currency list");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketSettings,liveMarketSettings.ToolTip.ToString());
     }
@@ -178,9 +189,42 @@ public partial class Desk {
         OpenMarketMode(new ScrollViewer{Content=box,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
     }
     void ShowMarketHistory(Placement pos,string code){
-        CancelMarketChart();
+        CloseMarketMode();
         var quote=ValidMarketCode(MarketSettings(pos).Source,"USD");
-        OpenMarketMode(BuildMarketChart(code,quote,MarketModeHeight()));
+        activeMarketChart=BuildMarketChart(code,quote,pair=>liveMarketHeader.Text=pair);
+        OpenMarketMode(activeMarketChart);liveMarketExpand.Visibility=Visibility.Visible;
+    }
+    void OpenDetailedMarketChart(){
+        var plot=activeMarketChart;
+        if(plot==null)return;
+        if(marketDetailWindow!=null){if(!IsDesignSelfTest)marketDetailWindow.Activate();return;}
+        var placeholder=Label(L("График открыт отдельно.","Chart is open in another window."),11,StudioMuted);
+        placeholder.TextWrapping=TextWrapping.Wrap;liveMarketMode.Content=placeholder;
+        plot.Height=Double.NaN;plot.SetDetail(true);
+        var work=SystemParameters.WorkArea;
+        var detail=new Window{Name="MarketDetailWindow",Title=L("График валюты","Currency chart"),Width=Math.Min(1020,work.Width*.88),
+            Height=Math.Min(650,work.Height*.85),MinWidth=Math.Min(420,work.Width*.88),MinHeight=Math.Min(330,work.Height*.85),
+            ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.CanResizeWithGrip,Background=StudioBase};
+        if(liveMarketWindow!=null&&liveMarketWindow.IsVisible)detail.Owner=liveMarketWindow;
+        else detail.WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        marketDetailWindow=detail;
+        var card=new DockPanel{Margin=new Thickness(20)};
+        var head=new DockPanel{Margin=new Thickness(0,0,0,11)};DockPanel.SetDock(head,Dock.Top);card.Children.Add(head);
+        var close=StudioButton(L("Закрыть","Close"),detail.Close);DockPanel.SetDock(close,Dock.Right);head.Children.Add(close);
+        plot.Pair.FontSize=22;plot.Pair.FontWeight=FontWeights.SemiBold;plot.Pair.VerticalAlignment=VerticalAlignment.Center;
+        MouseButtonEventHandler drag=(sender,args)=>{if(detail.IsVisible&&args.LeftButton==MouseButtonState.Pressed){detail.DragMove();args.Handled=true;}};plot.Pair.MouseLeftButtonDown+=drag;
+        head.Children.Add(plot.Pair);
+        card.Children.Add(plot);detail.Content=card;
+        detail.PreviewKeyDown+=(sender,args)=>{
+            if(args.Key!=Key.Escape)return;
+            var focused=Keyboard.FocusedElement as ComboBox;if(focused!=null&&focused.IsDropDownOpen)return;
+            args.Handled=true;detail.Close();
+        };
+        detail.Closed+=(sender,args)=>{
+            marketDetailWindow=null;plot.Pair.MouseLeftButtonDown-=drag;card.Children.Remove(plot);head.Children.Remove(plot.Pair);detail.Content=null;
+            if(ReferenceEquals(activeMarketChart,plot)){plot.SetDetail(false);liveMarketMode.Content=plot;ResizeMarketMode();}
+        };
+        if(!IsDesignSelfTest)detail.Show();
     }
     static readonly Dictionary<string,DrawingImage> marketBadges=new Dictionary<string,DrawingImage>();
     static Rect SymbolRect(double x,double y,double w,double h){return new Rect(x,y,w,h);}
@@ -507,12 +551,29 @@ public partial class Desk {
             target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var series=StudioTestChildren(liveMarketMode).OfType<MarketChartSurface>().Single();
             var newerStyle=StudioTestChildren(liveMarketMode).OfType<ComboBox>().Single(x=>x.Name=="MarketChartStyle");
+            CheckStudio(newerStyle.SelectedIndex==1&&newerStyle.Items.Count==3,"Fiat keeps the area graph, with no manufactured candles");
             newerStyle.SelectedIndex=2;
             series.Measure(new Size(230,132));series.Arrange(new Rect(0,0,230,132));
             var pixels=new System.Windows.Media.Imaging.RenderTargetBitmap(230,132,96,96,PixelFormats.Pbgra32);pixels.Render(series);
             CheckStudio(series.StyleIndex==2&&series.Visibility==Visibility.Visible&&liveMarketHome.Visibility==Visibility.Collapsed,
                 "Flag opens a history chart in the same widget with selectable plot style");
             CheckStudio(!StudioTestChildren(result).OfType<Button>().Any(),"Settings preview contains no active chart or settings buttons");
+            CloseMarketMode();
+            liveMarketCells["BTC"].History.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var compact=activeMarketChart;
+            compact.Height=67;compact.Measure(new Size(200,67));compact.Arrange(new Rect(0,0,200,67));
+            var cryptoPlot=StudioTestChildren(compact).OfType<MarketChartSurface>().Single();
+            var cryptoStyle=StudioTestChildren(compact).OfType<ComboBox>().Single(x=>x.Name=="MarketChartStyle");
+            var cryptoPeriod=StudioTestChildren(compact).OfType<ComboBox>().Single(x=>x.Name=="MarketChartRange");
+            CheckStudio(cryptoStyle.SelectedIndex==3&&cryptoPlot.StyleIndex==3&&cryptoPlot.RenderSize.Height>22&&
+                !StudioTestChildren(compact).OfType<ScrollViewer>().Any(),"Genuine crypto candlesticks are default and fit the compact chart without scrolling");
+            cryptoPeriod.SelectedIndex=2;cryptoStyle.SelectedIndex=0;
+            liveMarketExpand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(marketDetailWindow!=null&&!marketDetailWindow.IsVisible&&marketDetailWindow.Width>480&&Double.IsNaN(compact.Height)&&
+                StudioTestChildren(marketDetailWindow).Contains(cryptoPlot)&&cryptoPeriod.SelectedIndex==2&&cryptoStyle.SelectedIndex==0,
+                "Details moves the same chart to a larger view, preserving range and chart style");
+            marketDetailWindow.Close();
+            CheckStudio(ReferenceEquals(liveMarketMode.Content,compact)&&!Double.IsNaN(compact.Height),"Closing details returns to the compact chart");
             CloseMarketMode();
         }finally{CloseMarketMode();live.Markets=oldOptions;PaintMarketsWidget(live);}
     }
