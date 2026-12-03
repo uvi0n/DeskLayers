@@ -46,9 +46,14 @@ public partial class Desk {
         new SlotWallTopic("Млечный Путь","Milky Way","Milky Way panorama"),
         new SlotWallTopic("Вечерние отражения","Reflections","city lights water reflection")
     };
+    static readonly string[] SlotWallPhotoCategories={
+        "Featured pictures of landscapes","Featured pictures of cityscapes","Featured pictures of forests",
+        "Featured pictures of lakes","Featured pictures of sunsets","Featured pictures of bridges","Featured pictures of architecture"
+    };
     sealed class SlotWallDiscoverCursor {
-        readonly int[] offsets=new int[WallpaperTopics.Length];
+        readonly int[] offsets;
         int position;
+        public SlotWallDiscoverCursor(int count=0){offsets=new int[count>0?count:WallpaperTopics.Length];}
         public int Topic(){
             for(int i=0;i<offsets.Length;i++){int topic=(position+i)%offsets.Length;if(offsets[topic]>=0)return topic;}
             return -1;
@@ -97,6 +102,12 @@ public partial class Desk {
         return Uri.TryCreate(value,UriKind.Absolute,out uri)&&uri.Scheme=="https"&&uri.IsDefaultPort&&String.IsNullOrEmpty(uri.UserInfo)&&
             String.Equals(uri.Host,host,StringComparison.OrdinalIgnoreCase)&&uri.AbsolutePath.StartsWith(prefix,StringComparison.Ordinal)?uri:null;
     }
+    static Uri SlotWallCommonsThumb(string value){
+        const string prefix="/wikipedia/commons/thumb/";
+        var uri=SlotWallUri(value,"thumb.wikimedia.org",prefix)??SlotWallUri(value,"upload.wikimedia.org",prefix);
+        if(uri==null)return null;
+        return new UriBuilder(uri){Query="",Fragment=""}.Uri;
+    }
     static string SlotWallText(string value,int max){
         if(String.IsNullOrWhiteSpace(value))return "";
         var text=WebUtility.HtmlDecode(Regex.Replace(value,"<[^>]{0,512}>"," "));
@@ -120,7 +131,7 @@ public partial class Desk {
         if(i==null||!SlotWallGoodSize(i.width,i.height)||i.width<700||i.height<450||i.size<1||i.size>SlotWallImageCap||
             (i.mime!="image/jpeg"&&i.mime!="image/png")||String.IsNullOrEmpty(i.sha1)||!Regex.IsMatch(i.sha1,@"\A[a-z0-9]{31}\z|\A[a-f0-9]{40}\z"))return null;
         var original=SlotWallUri(i.url,"upload.wikimedia.org","/wikipedia/commons/");
-        var thumb=SlotWallUri(i.thumburl,"upload.wikimedia.org","/wikipedia/commons/thumb/");
+        var thumb=SlotWallCommonsThumb(i.thumburl);
         var article=SlotWallUri(i.descriptionurl,"commons.wikimedia.org","/wiki/File:");
         if(original==null||thumb==null||article==null||original.AbsolutePath.Contains("/thumb/")||!String.IsNullOrWhiteSpace(SlotWallField(i,"Restrictions"))||
             !String.IsNullOrWhiteSpace(SlotWallField(i,"DeletionReason"))||SlotWallField(i,"NonFree").Equals("true",StringComparison.OrdinalIgnoreCase))return null;
@@ -177,6 +188,18 @@ public partial class Desk {
             " filew:<7681 fileh:<7681 -filemime:svg -filemime:pdf -filemime:tiff -filemime:gif -filemime:webm";
         return "generator=search&gsrnamespace=6&gsrlimit="+SlotWallPageSize.ToString(CultureInfo.InvariantCulture)+
             "&gsrsearch="+Uri.EscapeDataString(terms)+"&gsroffset="+offset.ToString(CultureInfo.InvariantCulture);
+    }
+    static string SlotWallPhotoRequest(int topic,string query,int resolution,int offset){
+        int minimum=Math.Max(1440,SlotWallResolution[Math.Max(0,Math.Min(SlotWallResolution.Length-1,resolution))]);
+        string terms="incategory:\""+SlotWallPhotoCategories[topic]+"\" "+
+            (String.IsNullOrEmpty(query)?"":SlotWallQueryText(query)+" ")+
+            "filew:>"+(minimum-1).ToString(CultureInfo.InvariantCulture)+" fileh:>"+(minimum-1).ToString(CultureInfo.InvariantCulture)+
+            " filew:<7681 fileh:<7681 filemime:jpeg";
+        return "generator=search&gsrnamespace=6&gsrlimit="+SlotWallPageSize.ToString(CultureInfo.InvariantCulture)+
+            "&gsrsearch="+Uri.EscapeDataString(terms)+"&gsroffset="+offset.ToString(CultureInfo.InvariantCulture);
+    }
+    static bool SlotWallPhotoSize(SlotWallItem i,int resolution){
+        return Math.Min(i.Width,i.Height)>=(resolution==3?2160:1440)&&Math.Max(i.Width,i.Height)>=(resolution==3?3840:2560);
     }
     static string SlotWallNext(SlotWallReply reply,int previous=0){
         object token;int offset;
@@ -253,7 +276,7 @@ public partial class Desk {
         };
     }
     static Uri SlotWallThumbnail(SlotWallItem i){
-        return i.Museum>0?SlotWallUri(i.Thumb,"www.artic.edu","/iiif/2/"):SlotWallUri(i.Thumb,"upload.wikimedia.org","/wikipedia/commons/thumb/");
+        return i.Museum>0?SlotWallUri(i.Thumb,"www.artic.edu","/iiif/2/"):SlotWallCommonsThumb(i.Thumb);
     }
     static Uri SlotWallSourcePage(SlotWallItem i){
         if(i.Museum>0)return SlotWallUri(i.Page,"api.artic.edu","/api/v1/artworks/");
@@ -496,7 +519,7 @@ public partial class Desk {
                 var museum=SlotMuseumSelection().FirstOrDefault(i=>i.Key==x.Key);
                 if(museum!=null){items[museum.Key]=museum;continue;}
                 if(x.PageId>0&&x.Key=="commons:"+x.PageId&&SlotWallUri(x.Page,"commons.wikimedia.org","/wiki/File:")!=null&&
-                    SlotWallUri(x.Thumb,"upload.wikimedia.org","/wikipedia/commons/thumb/")!=null&&SlotWallGoodSize(x.Width,x.Height))items[x.Key]=x;
+                    SlotWallCommonsThumb(x.Thumb)!=null&&SlotWallGoodSize(x.Width,x.Height))items[x.Key]=x;
                 else{
                     var id=SlotWallNativeId(x.Key);
                     if(id!=0)items[x.Key]=native[id-1];
@@ -577,7 +600,8 @@ public partial class Desk {
         var input=new TextBox{Name="WallpaperCatalogSearch",MinWidth=185,MaxLength=150,MinHeight=32,Margin=new Thickness(0,0,6,0),
             ToolTip=L("Например: горы, ночной город","For example: mountains, city at night")};filters.Children.Add(input);
         Func<string[],ComboBox> select=values=>{var box=new ComboBox{ItemsSource=values,SelectedIndex=0,MinHeight=32,Margin=new Thickness(0,0,5,0)};filters.Children.Add(box);return box;};
-        var source=select(new[]{L("Коллекция Slot","Slot collection"),"Wikimedia Commons",L("Избранное","Favorites"),L("Музей Чикаго","Chicago art museum"),L("Обзор Wikimedia","Discover Wikimedia")});
+        var source=select(new[]{L("Коллекция Slot","Slot collection"),"Wikimedia Commons",L("Избранное","Favorites"),L("Музей Чикаго","Chicago art museum"),L("Обзор Wikimedia","Discover Wikimedia"),L("Фотообои Wikimedia","Wikimedia photo wallpapers")});
+        source.Name="SlotWallpaperCatalogSource";
         var resolution=select(new[]{L("Размер","Resolution"),"1080p+","1440p+","4K+"});
         var aspect=select(new[]{L("Пропорции","Aspect ratio"),"16:9+",L("Широкие (2.1:1+)","Ultrawide (2.1:1+)"),L("Вертикальные","Portrait")});
         var license=select(new[]{L("Любая открытая лицензия","Any open license"),L("CC0 / общественное достояние","CC0 / public domain"),"CC BY / BY-SA"});
@@ -633,6 +657,15 @@ public partial class Desk {
             if(source.SelectedIndex==4){var task=run(false);GC.KeepAlive(task);}
             else source.SelectedIndex=4;
         }));
+        var photosButton=StudioButton(L("Настоящие фото","Real photos"),()=>{
+            if(searching)return;
+            input.Clear();
+            if(source.SelectedIndex==5){var task=run(false);GC.KeepAlive(task);}
+            else source.SelectedIndex=5;
+        },true);
+        photosButton.Name="SlotWallpaperPhotoFeed";
+        photosButton.ToolTip=L("Избранные снимки Wikimedia, от 2560 × 1440","Wikimedia featured photographs, from 2560 × 1440");
+        collections.Children.Insert(0,photosButton);
         foreach(var topic in WallpaperTopics.Take(8)){
             var selected=topic;
             var selectTopic=StudioButton(L(topic.Ru,topic.En),()=>{
@@ -753,9 +786,9 @@ public partial class Desk {
         };
         run=async append=>{
             if(searching||fullscreenPaused)return;
-            int mode=source.SelectedIndex;bool discovering=mode==4;
+            int mode=source.SelectedIndex;bool curated=mode==5,discovering=mode==4||curated;
             if(!append){current.Cancel();current.Dispose();current=new CancellationTokenSource();next=null;seen.Clear();seenPages.Clear();
-                discover=new SlotWallDiscoverCursor();nativeVisible=SlotWallNativePage;items.Clear();}
+                discover=new SlotWallDiscoverCursor(curated?SlotWallPhotoCategories.Length:0);nativeVisible=SlotWallNativePage;items.Clear();}
             var token=current.Token;
             var query=SlotWallQueryText(input.Text);
             int size=Math.Max(0,resolution.SelectedIndex);
@@ -772,7 +805,7 @@ public partial class Desk {
             if(IsDesignPreview||IsDesignSelfTest){status.Text=L("Поиск по сети не запускается в режиме предпросмотра.","Online search does not run in preview mode.");return;}
             if(!discovering&&query.Length==0){status.Text=L("Введи тему и нажми «Найти».","Enter a topic and click Search.");paint();return;}
             if(append&&!discovering&&(next==null||last!=signature))return;
-            if(append&&discovering&&(discover.Topic()<0||items.Count>=SlotWallDiscoverLimit))return;
+            if(append&&discovering&&(discover.Topic()<0||items.Count>=SlotWallDiscoverLimit||curated&&last!=signature))return;
             last=signature;
             searching=true;source.IsEnabled=resolution.IsEnabled=search.IsEnabled=more.IsEnabled=collections.IsEnabled=false;status.Text=L("Ищу в Wikimedia Commons…","Searching Wikimedia Commons…");
             try{
@@ -782,12 +815,13 @@ public partial class Desk {
                     int topic=discovering?discover.Topic():-1;
                     if(discovering&&topic<0)break;
                     if(discovering)offset=discover.Offset(topic);
-                    var reply=await SlotWallGet(SlotWallSearchRequest(discovering?WallpaperTopics[topic].Query:query,size,offset),token);
+                    var request=curated?SlotWallPhotoRequest(topic,query,size,offset):SlotWallSearchRequest(discovering?WallpaperTopics[topic].Query:query,size,offset);
+                    var reply=await SlotWallGet(request,token);
                     if(token.IsCancellationRequested)return;
                     var result=reply!=null&&reply.query!=null?reply.query.pages:null;
                     if(result!=null)foreach(var resultPage in result.Where(x=>x!=null).OrderBy(x=>x.index)){
                         var found=ReadSlotWallPage(resultPage);
-                        if(found!=null&&items.Count<limit&&!seenPages.Contains(found.PageId)&&seen.Add(found.Sha)){
+                        if(found!=null&&(!curated||SlotWallPhotoSize(found,size))&&items.Count<limit&&!seenPages.Contains(found.PageId)&&seen.Add(found.Sha)){
                             seenPages.Add(found.PageId);items.Add(found);
                         }
                     }
@@ -804,7 +838,8 @@ public partial class Desk {
                 }
                 paint();
                 status.Text=items.Count==0?L("Нет подходящих работ. Попробуй ещё страницу, другую тему или ослабь фильтры.","No qualifying images. Try another page or collection, or relax the filters."):
-                    L("Загружено: ","Loaded: ")+items.Count+(discovering?
+                    L("Загружено: ","Loaded: ")+items.Count+(curated?
+                    L(" · фото из подборок Wikimedia"," · photographs from Wikimedia collections"):discovering?
                     L(" · подборки из 18 тем Wikimedia"," · collections across 18 Wikimedia themes"):
                     L(" · показываются подходящие под фильтры"," · showing images that pass the filters"));
             }catch(Exception e){
@@ -824,7 +859,7 @@ public partial class Desk {
         };
         resolution.SelectionChanged+=(s,e)=>{
             // A higher/lower size filter changes the Wikimedia search itself; do not append an old page.
-            if(!searching&&(source.SelectedIndex==4||(source.SelectedIndex==1&&SlotWallQueryText(input.Text).Length>0))){var task=run(false);GC.KeepAlive(task);}
+            if(!searching&&(source.SelectedIndex==4||source.SelectedIndex==5||(source.SelectedIndex==1&&SlotWallQueryText(input.Text).Length>0))){var task=run(false);GC.KeepAlive(task);}
             else paint();
         };
         foreach(var selector in new[]{aspect,license,color})selector.SelectionChanged+=(s,e)=>paint();
@@ -886,6 +921,18 @@ public partial class Desk {
             extmetadata=new Dictionary<string,SlotWallValue>{{"Artist",new SlotWallValue{value="<b>Artist</b>"}},{"LicenseShortName",new SlotWallValue{value="CC BY 4.0"}},{"LicenseUrl",new SlotWallValue{value="https://creativecommons.org/licenses/by/4.0/"}}}};
         var exact=new SlotWallPage{pageid=21,title="File:Fixture.jpg",imageinfo=new[]{info}};
         CheckStudio(ReadSlotWallPage(exact)!=null&&ReadSlotWallPage(exact).Artist=="Artist","Wallpaper card carries verified source and author");
+        info.thumburl="https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Fixture.jpg/960px-Fixture.jpg?utm_source=commons.wikimedia.org";
+        info.width=3840;info.height=2160;
+        var modern=ReadSlotWallPage(exact);
+        CheckStudio(modern!=null&&SlotWallThumbnail(modern).Host=="thumb.wikimedia.org"&&SlotWallThumbnail(modern).Query==""&&
+            SlotWallPhotoSize(modern,3)&&!SlotWallPhotoSize(new SlotWallItem{Width=2160,Height=2160},3),
+            "Current Wikimedia CDN previews are accepted without tracking; exact 3840 x 2160 photos qualify");
+        var photoSearch=Uri.UnescapeDataString(SlotWallPhotoRequest(0,"forest",3,20));
+        CheckStudio(SlotWallPhotoCategories.Length==7&&photoSearch.Contains("incategory:\"Featured pictures of landscapes\" forest filew:>2159 fileh:>2159")&&
+            photoSearch.Contains("filemime:jpeg")&&photoSearch.EndsWith("gsroffset=20",StringComparison.Ordinal)&&
+            SlotWallCommonsThumb("https://thumb.wikimedia.org.evil.test/wikipedia/commons/thumb/a.jpg")==null&&
+            SlotWallCommonsThumb("https://thumb.wikimedia.org/unauthorized/a.jpg")==null,
+            "Photo feed uses bounded curated categories, carries searches across pages and rejects unrelated domains");
         info.extmetadata["Restrictions"]=new SlotWallValue{value="personality"};
         CheckStudio(ReadSlotWallPage(exact)==null,"Uncertain reuse rights exclude a wallpaper instead of assuming permission");
     }
