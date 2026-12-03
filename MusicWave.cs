@@ -175,15 +175,32 @@ public partial class Desk {
                 audioTargets[i]=1-Math.Exp(-target*gain*1.55);
             }
         }
-        internal static double SmoothWaveLevel(double before,double target,double elapsed,double smoothing){
-            double tau=target>before?.017+smoothing*.020:.058+smoothing*.062;
-            return before+(target-before)*(1-Math.Exp(-elapsed/tau));
+        internal struct WaveSmoothingFrame {
+            readonly double elapsed,smoothing;
+            double attack,release;
+            public WaveSmoothingFrame(double elapsed,double smoothing){
+                this.elapsed=elapsed;this.smoothing=smoothing;attack=release=-1;
+            }
+            public double Apply(double before,double target){
+                if(before==target)return before;
+                double amount;
+                if(target>before){
+                    if(attack<0)attack=1-Math.Exp(-elapsed/(.017+smoothing*.020));
+                    amount=attack;
+                }else{
+                    if(release<0)release=1-Math.Exp(-elapsed/(.058+smoothing*.062));
+                    amount=release;
+                }
+                return before+(target-before)*amount;
+            }
         }
         public void PresentAudio(double elapsed){
+            var frame=new WaveSmoothingFrame(elapsed,release);
             bool changed=false;
             for(int i=0;i<count;i++){
                 double before=levels[i],target=audioTargets[i];
-                double after=SmoothWaveLevel(before,target,elapsed,release);
+                if(before==target)continue;
+                double after=frame.Apply(before,target);
                 if(target==0&&after<.006)after=0;
                 else if(Math.Abs(target-after)<.00015)after=target;
                 levels[i]=after;
@@ -351,11 +368,16 @@ public partial class Desk {
         frames.Reset();
         CheckStudio(frames.Accept(0,out dt)&&!frames.Accept(.003,out dt)&&frames.Accept(.017,out dt)&&frames.Accept(.470,out dt)&&dt<=.064,
             "Composition cadence stays monotonic and bounds a late frame without replaying a backlog");
-        double whole=MusicWave.SmoothWaveLevel(.16,.83,1.0/30,.46);
-        double split=MusicWave.SmoothWaveLevel(MusicWave.SmoothWaveLevel(.16,.83,1.0/60,.46),.83,1.0/60,.46);
-        double release=MusicWave.SmoothWaveLevel(.83,.16,1.0/30,.46);
-        CheckStudio(Math.Abs(whole-split)<.00001&&whole>.55&&release>.50&&release<.83,
-            "Time-based audio attack and release are smooth at both 30 and 60 Hz");
+        var fullFrame=new MusicWave.WaveSmoothingFrame(1.0/30,.46);
+        var halfFrame=new MusicWave.WaveSmoothingFrame(1.0/60,.46);
+        double whole=fullFrame.Apply(.16,.83);
+        double split=halfFrame.Apply(halfFrame.Apply(.16,.83),.83);
+        double release=fullFrame.Apply(.83,.16);
+        CheckStudio(Math.Abs(whole-split)<.00001&&whole>.55&&release>.50&&release<.83
+            &&Math.Abs(fullFrame.Apply(.26,.65)-(.26+.39*(whole-.16)/.67))<.00001
+            &&Math.Abs(fullFrame.Apply(.71,.34)-(.71-.37*(.83-release)/.67))<.00001
+            &&fullFrame.Apply(.5,.5)==.5,
+            "One pair of smoothing factors serves an entire mixed frame without changing rise, fall or stable levels");
 
         var look=baseLook.Draft();look.Look.WaveSlot="bottom";look.Look.WaveStyle="bars";look.Look.WaveDensity=30;
         var bar=new MusicWave(false);bar.SetLook(look,ThemeWidgetInk(look),ThemeWidgetAccent(look));
@@ -481,6 +503,10 @@ public partial class Desk {
             &&SelectWaveMode(true,true,true,true,false,false,true)==WaveRunMode.Still
             &&SelectWaveMode(true,false,true,true,true,false,true)==WaveRunMode.Off,
             "Fullscreen, focus and invisible widgets stop all motion, and paused or source-less players stop audio analysis");
+        CheckStudio(WaveMotionAllowed(true,true)&&!WaveMotionAllowed(true,false)&&!WaveMotionAllowed(false,true)&&
+            SelectWaveMode(true,true,true,true,true,false,WaveMotionAllowed(false,true))==WaveRunMode.Still&&
+            !IsWaveAnimated(SelectWaveMode(true,true,false,true,true,false,WaveMotionAllowed(false,true))),
+            "Turning off Slot transitions or Windows animations keeps waves static and prevents audio capture");
     }
 
     void PaintVisualizerLook(Placement pos){
@@ -558,10 +584,12 @@ public partial class Desk {
         return true;
     }
     static bool IsWaveAnimated(WaveRunMode mode){return mode==WaveRunMode.Decorative||mode==WaveRunMode.Audio;}
+    static bool WaveMotionAllowed(bool appMotion,bool windowsMotion){return appMotion&&windowsMotion;}
+    bool WaveMotionEnabled {get{return WaveMotionAllowed(p.StudioMotion,SystemParameters.ClientAreaAnimation);}}
     void SyncWaveRuntime(Placement pos){
         if(IsDesignSelfTest)return;
         bool playingSource=!String.IsNullOrEmpty(wavePlayerSource),blocked=quitting||WidgetsSuppressed;
-        bool motion=SystemParameters.ClientAreaAnimation;
+        bool motion=WaveMotionEnabled;
         var mode=SelectWaveMode(pos.Look.WaveOn,liveWave!=null&&pos.Visible&&liveWave.IsVisible,
             pos.Look.WaveAudioReactive,playing,playingSource,blocked,motion);
         bool changing=liveWave!=null&&SetWaveMode(liveWave,pos,mode,ref waveRunMode,decorativeClock);
@@ -593,7 +621,7 @@ public partial class Desk {
         var frame=args as RenderingEventArgs;
         if(frame==null)return;
         if(quitting){StopWaveCapture();SetWaveRendering(false);return;}
-        if(WidgetsSuppressed||!SystemParameters.ClientAreaAnimation){SyncCurrentWaves();return;}
+        if(WidgetsSuppressed||!WaveMotionEnabled){SyncCurrentWaves();return;}
         double now=frame.RenderingTime.TotalSeconds,delta;
         if(!liveWaveFrames.Accept(now,out delta))return;
         if(now<lastWaveTimestamp)nextAudioSample=Double.NegativeInfinity;
