@@ -702,8 +702,8 @@ public partial class Desk {
             var catalogRoot=StudioTestChildren(d.studioContent).OfType<DockPanel>().Single(x=>x.Name=="SlotOnlineWallpaperCatalog");
             var wallFilter=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperCatalogFilters");
             var wallpaperSource=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="SlotWallpaperCatalogSource");
-            var wallpaperSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
-            CheckStudio(wallpaperSearch.ActualWidth>300&&wallpaperSource.ActualWidth==0,"Wallpaper search is prominent and advanced filters start collapsed");
+            var catalogSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
+            CheckStudio(catalogSearch.ActualWidth>300&&((StackPanel)((WrapPanel)wallpaperSource.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper search is prominent and advanced filters start collapsed");
             capture("23-online-wallpapers");
             wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
             CheckStudio(wallpaperSource.ActualWidth>0,"Wallpaper filters can be opened");
