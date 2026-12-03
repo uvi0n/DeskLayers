@@ -137,6 +137,9 @@ public partial class Desk {
         if(key=="music"){
             ids=new[]{"music","clock"};
             slots=new[]{new[]{.05,.08,.29,.45},new[]{.74,.07,.20,.14}};
+        }else if(key=="night"){
+            ids=new[]{"music","textnote","weather"};
+            slots=new[]{new[]{.05,.10,.27,.39},new[]{.70,.11,.24,.31},new[]{.05,.55,.23,.17}};
         }else if(key=="work"){
             ids=new[]{"tasks","calendar","clock"};
             slots=new[]{new[]{.05,.08,.26,.35},new[]{.66,.28,.29,.36},new[]{.74,.07,.20,.14}};

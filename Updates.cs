@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -145,8 +145,9 @@ public partial class Desk {
         }
     }
     static bool IsSlotUpdateFile(string filename){
-        return String.Equals(filename,"Slot.exe",StringComparison.OrdinalIgnoreCase)||
-               String.Equals(filename,"DeskLayers.exe",StringComparison.OrdinalIgnoreCase);
+        return filename!=null&&System.Text.RegularExpressions.Regex.IsMatch(filename,
+            @"\A(?:Slot|DeskLayers)(?: \([1-9][0-9]{0,2}\))?\.exe\z",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
     static bool CanReplaceSlotAssembly(AssemblyName before,AssemblyName after){
         return (before.Name=="DeskLayers"||before.Name=="Slot")&&after.Name=="Slot"&&before.Version<after.Version;
