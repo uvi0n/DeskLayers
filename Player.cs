@@ -44,7 +44,10 @@ public partial class Desk {
         string kind=WidgetKind(id);
         if(editor!=null)editor.Close();
         var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=kind=="music"?CurrentLyricsTrack():""};
-        if(kind=="music"&&!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
+        if(kind=="music"){
+            lyricEdit.Folder=p.StudioLyricsFolder??"";lyricEdit.Karalyr=p.StudioKaralyr;
+            if(!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
+        }
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
         string selectedPreviewColor=null;
         Action<string> highlight=key=>{if(selectedPreviewColor!=key){selectedPreviewColor=key;if(redraw!=null)redraw();}};
@@ -171,6 +174,8 @@ public partial class Desk {
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
             if(kind=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
+                if(p.StudioKaralyr!=lyricEdit.Karalyr)lyricsRetry.Remove(CurrentOnlineLyricsKey());
+                p.StudioLyricsFolder=lyricEdit.Folder??"";p.StudioKaralyr=lyricEdit.Karalyr;
                 if(!String.IsNullOrEmpty(lyricEdit.Key)){
                     if(IsLocalLyricsFile(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
                 }

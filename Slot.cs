@@ -30,6 +30,7 @@ public class Profile {
     public bool? WeatherIsDay;
     public bool WeatherConditionChecked;
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
+    public string StudioLyricsFolder=""; public bool StudioKaralyr;
     public List<string> RecentAccents=new List<string>();
     public string DefaultWidgetMaterial;
     public bool PauseOnFullscreen=true;
