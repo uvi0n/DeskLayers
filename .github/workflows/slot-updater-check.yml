@@ -63,19 +63,22 @@ jobs:
         shell: pwsh
         run: |
           $bin = (Resolve-Path checks/Slot.exe).Path
+          $failures = @()
           foreach ($language in @('ru','en')) {
             $flag = if ($language -eq 'ru') {'--redesign-self-test'} else {'--redesign-self-test-en'}
             $log = Join-Path (Resolve-Path checks).Path "$language.txt"
             $process = Start-Process $bin -ArgumentList @($flag,('"' + $log + '"')) -WindowStyle Hidden -PassThru
-            if (!$process.WaitForExit(180000)) { throw "Self-test timed out ($language)" }
+            if (!$process.WaitForExit(180000)) { $failures += "timeout-$language"; continue }
             if (Test-Path $log) { Get-Content -LiteralPath $log -Encoding UTF8 }
-            if ($process.ExitCode -ne 0 -or !(Test-Path $log)) { throw "Self-test failed ($language)" }
+            if ($process.ExitCode -ne 0 -or !(Test-Path $log)) { $failures += $language }
           }
+          if ($failures.Count) { throw "Self-tests failed: $failures" }
       - name: Require visual wave samples
         shell: pwsh
         run: |
           if (!(Test-Path checks/slot-wave-frames.png)) { throw 'Motion frame contact sheet missing' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: slot-1.1.0-tested
           path: checks/
