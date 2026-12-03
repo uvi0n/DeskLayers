@@ -221,7 +221,7 @@ public partial class Desk {
         actions.Children.Add(toggle);
         var configure=StudioCardTool("WidgetCardSettings",L("Настроить","Edit"),L("Настроить виджет","Customize widget"),name,64,()=>EditWidget(id));
         if(replicableWidgets.Contains(id)||!IsWidgetCopy(id)&&Slot12Descriptor(id)!=null){
-            var more=StudioCardTool("WidgetAddAnother",L("+ Копия","+ Copy"),L("Добавить ещё один","Add another"),name,49,()=>CopyWidget(id));
+            var more=StudioCardTool("WidgetAddAnother",L("+ Копия","+ Copy"),L("Добавить ещё один","Add another"),name,56,()=>CopyWidget(id));
             more.IsEnabled=CanAddWidgetCopy(id);DockPanel.SetDock(more,Dock.Right);
             widgetCopyButtons[id]=more;actions.Children.Add(more);
         }
@@ -244,7 +244,7 @@ public partial class Desk {
     }
     void CheckCompactWidgetCard(){
         var card=covers["music"];
-        var visibility=card.Visibility;
+        var visibility=card.Visibility;double originalWidth=card.Width;card.Width=224;
         card.Visibility=Visibility.Visible; // Earlier gallery filter fixtures can collapse this card.
         card.Measure(new Size(card.Width,card.Height));
         card.Arrange(new Rect(0,0,card.Width,card.Height));
@@ -259,7 +259,7 @@ public partial class Desk {
             buttons.All(x=>x.ActualHeight>=32&&x.ActualWidth>=32&&Math.Abs(x.ActualHeight-actions.ActualHeight)<.1&&
                 !String.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(x))),
             "Library actions fit one reachable row with accessible names");
-        card.Visibility=visibility;
+        card.Visibility=visibility;card.Width=originalWidth;
         var replicable=covers.First(x=>widgetCopyButtons.ContainsKey(x.Key)).Value;
         var copy=StudioTestChildren(replicable).OfType<Button>().Single(x=>x.Name=="WidgetAddAnother");
         CheckStudio(copy.Parent is DockPanel&&copy.ToolTip!=null&&Equals(copy.Content,L("+ Копия","+ Copy"))&&
@@ -269,7 +269,7 @@ public partial class Desk {
     FrameworkElement StudioGalleryArt(string id){
         string kind=WidgetKind(id);
         var slot12Art=Slot12Preview(id,new Placement());if(slot12Art!=null)return new Viewbox{Stretch=Stretch.Uniform,Child=slot12Art};if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
-        if(WidgetKind(id)=="network")return new Viewbox{Stretch=Stretch.Uniform,Child=NetworkHealthWidgetPreview(new Placement())};if(IsUtilityWidget(id)){
+        if(kind=="pulse")return new Viewbox{Stretch=Stretch.Uniform,Child=PulseWidgetPreview(new Placement(),new double?[]{64,42,38,61})};if(WidgetKind(id)=="network")return new Viewbox{Stretch=Stretch.Uniform,Child=NetworkHealthWidgetPreview(new Placement())};if(IsUtilityWidget(id)){
             var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             string example=id=="pulse"?"CPU   GPU   RAM":id=="launcher"?"↗  "+L("Открыть","Open"):id=="tasks"?L("☑   Сделано 2 из 4","☑   2 of 4 done"):"▱   85%";
             box.Children.Add(StudioTitle(example,18));
