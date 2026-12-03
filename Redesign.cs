@@ -279,6 +279,7 @@ public partial class Desk {
     }
     FrameworkElement StudioGalleryArt(string id){
         string kind=WidgetKind(id);
+        if(IsCanvasDecoration(id))return new Viewbox{Stretch=Stretch.Uniform,Child=CanvasGalleryArtwork(kind)};
         var slot12Art=Slot12Preview(id,new Placement());if(slot12Art!=null)return new Viewbox{Stretch=Stretch.Uniform,Child=slot12Art};if(kind=="music")return new Viewbox{Stretch=Stretch.Uniform,Child=MusicExample()};
         if(kind=="pulse")return new Viewbox{Stretch=Stretch.Uniform,Child=PulseWidgetPreview(new Placement(),new double?[]{64,42,38,61})};if(WidgetKind(id)=="network")return new Viewbox{Stretch=Stretch.Uniform,Child=NetworkHealthWidgetPreview(new Placement())};if(IsUtilityWidget(id)){
             var box=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -781,7 +782,7 @@ public partial class Desk {
             if(active.Length==0)right.Children.Add(Label(L("На столе пока пусто.","Nothing on your desktop yet."),13,StudioMuted));
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
-                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)ForgetDesktopWidgetDraft(key);if(key=="music")RefreshMusicResizeGrips(pos);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
+                var lockButton=StudioButton(pos.Locked?"🔒":"◇",()=>{pos.Locked=!pos.Locked;if(pos.Locked)ForgetDesktopWidgetDraft(key);if(key=="music")RefreshMusicResizeGrips(pos);Window live;if(tiles.TryGetValue(key,out live))RefreshCanvasDecorationPointer(key,live,pos);Save();draw();});lockButton.ToolTip=pos.Locked?L("Разблокировать положение","Unlock position"):L("Закрепить положение","Lock position");DockPanel.SetDock(lockButton,Dock.Right);row.Children.Add(lockButton);
                 var hide=StudioButton("◉",()=>{if(layoutAddedDraft.Contains(key)){ForgetDesktopWidgetDraft(key);draw();}else Toggle(key);});hide.ToolTip=L("Скрыть с рабочего стола","Hide from desktop");DockPanel.SetDock(hide,Dock.Right);row.Children.Add(hide);
                 var select=new CheckBox{IsChecked=layoutSelection.Contains(key),IsEnabled=!pos.Locked,VerticalAlignment=VerticalAlignment.Center,ToolTip=L("Выбрать для выравнивания","Select for alignment")};
                 System.Windows.Automation.AutomationProperties.SetName(select,L("Выбрать ","Select ")+DisplayName(key));DockPanel.SetDock(select,Dock.Left);row.Children.Insert(0,select);

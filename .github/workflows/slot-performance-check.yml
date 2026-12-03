@@ -37,7 +37,7 @@ jobs:
           $env:SLOT_AUDIO_DLL = (Resolve-Path 'native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll').Path
           ./build.ps1
           $version = [Reflection.AssemblyName]::GetAssemblyName($env:DESKLAYERS_BUILD_OUTPUT).Version
-          if ($version -ne [version]'1.2.8.0') { throw "Unexpected build version: $version" }
+          if ($version -ne [version]'1.2.9.0') { throw "Unexpected build version: $version" }
       - name: Verify the updater leaves an old Slot intact on a bad checksum
         shell: pwsh
         run: |
@@ -99,7 +99,7 @@ jobs:
       - name: Require visual wave samples
         shell: pwsh
         run: |
-          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png','26-cobalt-wallpaper.png','27-personal-wallpapers.png','21-wallpaper-map.png','28-pc-pulse.png','29-pc-pulse-sensors.png','31-widget-styles.png','01-library.png','02-widget.png') {
+          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png','26-cobalt-wallpaper.png','27-personal-wallpapers.png','21-wallpaper-map.png','28-pc-pulse.png','29-pc-pulse-sensors.png','31-widget-styles.png','32-desktop-panel.png','33-drawing-board.png','34-desktop-text.png','01-library.png','02-widget.png') {
             if (!(Test-Path (Join-Path 'checks' $file))) { throw "Visual QA sample missing: $file" }
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

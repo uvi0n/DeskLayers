@@ -155,15 +155,15 @@ public partial class Desk {
         var customize=new MenuItem{Name="DesktopWidgetSettings",Header=L("Настроить","Customize")};
         customize.Click+=(sender,args)=>EditWidget(id);menu.Items.Add(customize);
         var pin=new MenuItem {Header=L("Закрепить положение","Lock position")};menu.Items.Add(pin);
-        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);Save();};
+        menu.Opened+=delegate{pin.IsEnabled=!pos.Locked;};pin.Click+=delegate {pos.Locked=true;if(id=="music")RefreshMusicResizeGrips(pos);RefreshCanvasDecorationPointer(id,w,pos);Save();};
         var over=new MenuItem{Name="WidgetAlwaysOnTop",Header=L("Поверх всех окон","Always on top"),IsCheckable=true,IsChecked=pos.AlwaysOnTop};
         menu.Items.Add(over);menu.Opened+=(sender,args)=>over.IsChecked=pos.AlwaysOnTop;
         over.Click+=(sender,args)=>{pos.AlwaysOnTop=over.IsChecked;SyncDesktop();Save();};
         var hide=new MenuItem {Header=L("Скрыть","Hide")};hide.Click+=delegate{Toggle(id);};menu.Items.Add(hide);AddSlotHistoryMenu(menu);shell.ContextMenu=menu;
         bool note=IsNote(id);
         stack.MaxWidth=double.PositiveInfinity;stack.VerticalAlignment=note?VerticalAlignment.Stretch:kind=="music"?VerticalAlignment.Top:VerticalAlignment.Center;
-        if(note){stack.Width=double.NaN;stack.MinWidth=190;}
-        w.MinWidth=kind=="calendar"?275:kind=="music"?218:kind=="markets"?240:note?225:160;w.MinHeight=note?130:kind=="markets"?135:48;
+        if(note){stack.Width=double.NaN;stack.MinWidth=190;}if(IsCanvasDecoration(id)){stack.ClipToBounds=true;shell.ClipToBounds=true;stack.VerticalAlignment=CanvasVerticalAlignment(pos,kind==CanvasPanelId);}
+        w.MinWidth=kind=="calendar"?275:kind=="music"?218:kind=="markets"?240:kind=="s12-drawing"?230:note?225:160;w.MinHeight=note?130:kind=="markets"?135:kind=="s12-drawing"?165:48;
         if(pos.Width>0 && pos.Height>0){w.SizeToContent=SizeToContent.Manual;w.Width=pos.Width;w.Height=pos.Height;}
         else{var initial=StudioStartingSize(id);w.Width=initial.Width;
             if(IsMedia(id)||kind=="calendar"){w.SizeToContent=SizeToContent.Height;w.MinHeight=Math.Max(w.MinHeight,initial.Height);}
@@ -181,7 +181,7 @@ public partial class Desk {
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(id,w,shell,pos);
         MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
-        tiles[id]=w; WireTile(w);
+        tiles[id]=w; if(IsCanvasDecoration(id))w.SourceInitialized+=(sender,args)=>RefreshCanvasDecorationPointer(id,w,pos); WireTile(w);
     }
     void ApplyTheme(){
         ApplyAppPalette();section.Foreground=StudioText;Background=StudioBase;
@@ -204,10 +204,10 @@ public partial class Desk {
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(id))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(WidgetKind(id)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
+        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
         ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(id,out playerCopy))playerCopy.Apply();
         ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);
-        var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(id,tile,b,contents,pos);
+        var contents=b.Child as StackPanel;if(contents!=null){if(IsCanvasDecoration(id)){contents.VerticalAlignment=CanvasVerticalAlignment(pos,WidgetKind(id)==CanvasPanelId);PaintCanvasDecorationText(contents,pos);RefreshCanvasDecorationPointer(id,tile,pos);}SizeTileContent(id,tile,b,contents,pos);}
         if(id=="markets")PaintMarketsWidget(pos);
         if(id=="pulse")PaintPulseWidget(pos);
         if(id=="launcher")PaintLauncherWidget(pos);

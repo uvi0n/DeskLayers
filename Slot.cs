@@ -97,6 +97,7 @@ public partial class Desk : Window {
             Visible=!settings.StudioWelcomePending&&(id=="music"||(id=="clock"&&settings.Clock)||(id=="weather"&&settings.Weather)),
             StudioAutoLyrics=id=="music"&&settings.FreshInstall&&!preview};
         if(settings.FreshInstall&&IsNote(id))pos.Theme=id=="sketchnote"?Rose:Lemon;
+        if(id==CanvasTextId)pos.Material="Прозрачный";
         AdoptLibrarySurface(settings,id,pos);return pos;
     }
     static bool ShouldProvisionStartup(Profile settings,bool preview){return settings.FreshInstall&&!preview;}
