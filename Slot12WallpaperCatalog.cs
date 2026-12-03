@@ -20,7 +20,7 @@ public partial class Desk {
     const string SlotWallCommons="https://commons.wikimedia.org/w/api.php";
     const string SlotWallProps="url|size|mime|sha1|extmetadata";
     const string SlotWallMeta="Artist|Attribution|LicenseShortName|LicenseUrl|Copyrighted|Restrictions|DeletionReason|NonFree";
-    const int SlotWallPageSize=20,SlotWallMaxResults=120,SlotWallPagesPerAction=3,SlotWallDiscoverLimit=240,SlotWallCachedPreviews=48,SlotWallThumbCap=900000,SlotWallImageCap=24*1024*1024;
+    const int SlotWallPageSize=20,SlotWallMaxResults=240,SlotWallPagesPerAction=3,SlotWallDiscoverLimit=240,SlotWallCachedPreviews=48,SlotWallThumbCap=900000,SlotWallImageCap=24*1024*1024;
     static readonly int[] SlotWallResolution={0,1080,1440,2160};
     sealed class SlotWallTopic {
         public readonly string Ru,En,Query;
@@ -217,8 +217,8 @@ public partial class Desk {
     }
     static string SlotWallSearchRequest(string query,int resolution,int offset){
         int minimum=SlotWallResolution[Math.Max(0,Math.Min(SlotWallResolution.Length-1,resolution))];
-        var terms=query+" filew:>"+Math.Max(700,minimum).ToString(CultureInfo.InvariantCulture)+
-            " fileh:>"+Math.Max(450,minimum).ToString(CultureInfo.InvariantCulture)+
+        var terms=query+" filew:>"+(Math.Max(700,minimum)-1).ToString(CultureInfo.InvariantCulture)+
+            " fileh:>"+(Math.Max(450,minimum)-1).ToString(CultureInfo.InvariantCulture)+
             " filew:<7681 fileh:<7681 -filemime:svg -filemime:pdf -filemime:tiff -filemime:gif -filemime:webm";
         return "generator=search&gsrnamespace=6&gsrlimit="+SlotWallPageSize.ToString(CultureInfo.InvariantCulture)+
             "&gsrsearch="+Uri.EscapeDataString(terms)+"&gsroffset="+offset.ToString(CultureInfo.InvariantCulture);
@@ -667,7 +667,7 @@ public partial class Desk {
         };
         Func<string[],ComboBox> select=values=>{var box=new ComboBox{ItemsSource=values,SelectedIndex=0,MinHeight=32,Margin=new Thickness(0,0,5,0)};filters.Children.Add(box);return box;};
         var resolution=select(new[]{L("Любое качество","Any resolution"),"1080p+","1440p+","4K+"});resolution.Name="WallpaperCatalogQuality";
-        var aspect=select(new[]{L("Любые пропорции","Any aspect ratio"),"16:9+",L("Широкие (2.1:1+)","Ultrawide (2.1:1+)"),L("Вертикальные","Portrait"),L("Квадратные","Square"),L("Альбомные","Landscape")});
+        var aspect=select(new[]{L("Любые пропорции","Any aspect ratio"),"≈16:9",L("Широкие (2.1:1+)","Ultrawide (2.1:1+)"),L("Вертикальные","Portrait"),L("Квадратные","Square"),L("Альбомные","Landscape")});
         var license=select(new[]{L("Любая открытая лицензия","Any open license"),L("CC0 / общественное достояние","CC0 / public domain"),"CC BY / BY-SA"});
         var color=select(new[]{L("Любой цвет","Any color"),L("Тёмные","Dark"),L("Тёплые","Warm"),L("Холодные","Cool"),L("Зелёные","Green"),L("Нейтральные","Neutral")});
         var sort=select(new[]{L("По совпадению","Most relevant"),L("Сначала крупнее","Largest first")});
@@ -970,7 +970,7 @@ public partial class Desk {
             "Orbit, Horizon and Glass render distinct swatches offline");
         var search=Uri.UnescapeDataString(SlotWallSearchRequest(WallpaperTopics.Single(x=>x.En=="Space").Query,3,20));
         var response=new SlotWallReply{@continue=new Dictionary<string,object>{{"gsroffset",40}}};
-        CheckStudio(WallpaperTopics.Length>=18&&search.Contains("nebula Hubble filew:>2160 fileh:>2160")&&search.EndsWith("gsroffset=20",StringComparison.Ordinal)&&
+        CheckStudio(WallpaperTopics.Length>=18&&search.Contains("nebula Hubble filew:>2159 fileh:>2159")&&search.EndsWith("gsroffset=20",StringComparison.Ordinal)&&
             SlotWallNext(response,20)=="40"&&SlotWallNext(response,40)==null,
             "Discovery topics search at the requested size and only follow forward-moving bounded cursors");
         var tour=new SlotWallDiscoverCursor();
