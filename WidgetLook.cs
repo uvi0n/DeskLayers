@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 public sealed class WidgetLook {
@@ -48,7 +49,7 @@ public partial class Desk {
         string font=pos!=null&&pos.Look!=null?pos.Look.Font:null;
         return new FontFamily(String.IsNullOrWhiteSpace(font)||font==DefaultFont?fallback:font);
     }
-    static readonly string[] clockLayoutKeys={"classic","weekday-hero","date-hero","time-hero"};
+    static readonly string[] clockLayoutKeys={"classic","weekday-hero","date-hero","time-hero","stencil"};
     static int ClockLayoutIndex(Placement pos){
         return Math.Max(0,Array.IndexOf(clockLayoutKeys,pos!=null&&pos.Look!=null?pos.Look.ClockLayout:null));
     }
@@ -114,7 +115,7 @@ public partial class Desk {
             var arrangement=new ComboBox{Name="ClockLayoutChoice",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{
                 L("Обычная","Classic"),L("Большой день недели","Big weekday"),
                 L("Большой день недели · дата сверху","Big weekday · date above"),
-                L("Большой день недели · время сверху","Big weekday · time above")},SelectedIndex=ClockLayoutIndex(draft)};
+                L("Большой день недели · время сверху","Big weekday · time above"),L("Трафарет · английский","Stencil · English")},SelectedIndex=ClockLayoutIndex(draft)};
             fontBody.Children.Add(arrangement);
             arrangement.SelectionChanged+=(sender,eventArgs)=>{
                 if(arrangement.SelectedIndex>=0){draft.Look.ClockLayout=clockLayoutKeys[arrangement.SelectedIndex];refreshLayoutSample();redraw();}
@@ -411,6 +412,29 @@ public partial class Desk {
         ApplyClockTypography(root,row,draft,time,day,date,340,150,1,new Thickness(4),new Thickness(1),"Segoe UI");
         CheckStudio(root.Children[0]==time&&row.Children[0]==day&&row.Children[1]==date&&!day.Text.Contains("\u2009")&&
             copy.ClockLayout=="date-hero"&&copy.ElementFonts["weekday"]=="Consolas","Classic clock restores its composition and presets copy fonts by value");
+        draft.Look.ClockLayout="stencil";
+        root.Measure(new Size(480,222));
+        PaintClockCaptions(draft,new DateTime(2026,12,4),time,day,date,"00:55");
+        ApplyClockTypography(root,row,draft,time,day,date,480,222,1,new Thickness(4),new Thickness(0),"Segoe UI Light");
+        root.Measure(new Size(480,222));root.Arrange(new Rect(0,0,480,222));
+        var stencilImage=((InlineUIContainer)day.Inlines.FirstInline).Child as Image;
+        CheckStudio(root.Children[0]==date&&root.Children[1]==day&&root.Children[2]==time&&stencilImage!=null&&
+            stencilImage.ActualWidth>200&&root.DesiredSize.Height<=222&&
+            System.Windows.Automation.AutomationProperties.GetName(day)=="FRIDAY"&&
+            date.Text.Replace("\u2009","")=="4 DEC 2026"&&time.Text.Replace("\u2009","")=="-00:55-",
+            "The white stencil clock uses the scalable Friday artwork with English captions and fits its reference frame");
+        for(int i=0;i<7;i++){
+            var moment=new DateTime(2026,12,4,0,55,0).AddDays(i);
+            PaintClockCaptions(draft,moment,time,day,date);
+            string english=moment.ToString("dddd",ClockStencilCulture).ToUpperInvariant();
+            CheckStudio(day.Inlines.FirstInline is InlineUIContainer&&System.Windows.Automation.AutomationProperties.GetName(day)==english
+                &&StencilWord(english).Children.Count==english.Length,"Stencil clock renders every rolling weekday from original glyphs");
+        }
+        draft.Look.ElementFonts["weekday"]="Georgia";
+        PaintClockCaptions(draft,new DateTime(2026,12,4),time,day,date);
+        ApplyClockTypography(root,row,draft,time,day,date,480,222,1,new Thickness(4),new Thickness(0),"Segoe UI Light");
+        CheckStudio(day.FontFamily.Source=="Georgia"&&day.Text.Replace("\u2009","")=="FRIDAY"&&!(day.Inlines.FirstInline is InlineUIContainer),
+            "An explicit weekday font can override the stencil artwork");
     }
     static readonly Dictionary<Typeface,ClockTextExtent> clockHeroWeekdayExtents=new Dictionary<Typeface,ClockTextExtent>();
     static readonly Dictionary<Typeface,ClockTextExtent> clockHeroDateExtents=new Dictionary<Typeface,ClockTextExtent>();
@@ -424,9 +448,69 @@ public partial class Desk {
     static string ClockDateCaption(Placement pos,DateTime now){
         return ClockLayoutIndex(pos)==0?now.ToString("d MMMM",widgetRussian):now.ToString("d MMM yyyy",widgetRussian).ToUpper(widgetRussian);
     }
+    static readonly CultureInfo ClockStencilCulture=CultureInfo.GetCultureInfo("en-US");
+    static bool IsClockStencil(Placement pos){return ClockLayoutIndex(pos)==4;}
+    // Slot-original display glyphs, drawn on a 100-unit cap height. No font or external assets.
+    static readonly Dictionary<char,Geometry> ClockStencilGlyphs=new Dictionary<char,Geometry>{
+        {'A',StencilGlyph("M0,100 L49,0 81,65 63,65 49,34 16,100 Z M70,84 L89,84 98,100 79,100 Z")},
+        {'D',StencilGlyph("M0,0 L31,0 A50,50 0 0 1 31,100 L0,100 16,84 31,84 A34,34 0 0 0 31,16 L16,16 Z")},
+        {'E',StencilGlyph("M0,0 L67,0 67,16 16,16 Z M0,46 L59,46 59,61 16,61 16,85 67,85 67,100 0,100 Z")},
+        {'F',StencilGlyph("M0,0 L67,0 67,16 16,16 Z M0,49 L67,49 67,65 16,65 16,100 0,100 Z")},
+        {'H',StencilGlyph("M0,0 L16,16 16,43 63,43 63,0 79,0 79,100 63,100 63,59 16,59 16,100 0,100 Z")},
+        {'I',StencilGlyph("M0,0 L16,16 16,84 0,100 Z")},
+        {'M',StencilGlyph("M0,100 L0,0 46,51 92,0 92,100 76,100 76,39 46,73 16,39 16,100 Z")},
+        {'N',StencilGlyph("M0,100 L0,0 70,66 70,0 86,0 86,100 16,34 16,100 Z")},
+        {'O',StencilGlyph("F0 M46,0 A46,50 0 1 1 46,100 A46,50 0 1 1 46,0 Z M46,16 A30,34 0 1 0 46,84 A30,34 0 1 0 46,16 Z")},
+        {'R',StencilGlyph("M0,0 L42,0 A34,34 0 0 1 57,64 L77,100 59,100 30,50 42,50 A17,17 0 0 0 42,16 L10,16 Z")},
+        {'S',StencilGlyph("M74,0 L61,16 29,16 A13,13 0 0 0 29,42 L47,42 A29,29 0 0 1 47,100 L0,100 13,84 47,84 A13,13 0 0 0 47,58 L29,58 A29,29 0 0 1 29,0 Z")},
+        {'T',StencilGlyph("M0,0 L85,0 85,16 15,16 Z M35,30 L51,30 51,100 35,100 Z")},
+        {'U',StencilGlyph("M0,0 L16,16 16,55 A25,29 0 0 0 66,55 L66,0 82,0 82,55 A41,45 0 0 1 0,55 Z")},
+        {'W',StencilGlyph("M0,0 L17,0 43,69 62,22 81,69 108,0 125,0 81,100 62,55 43,100 Z")},
+        {'Y',StencilGlyph("M0,0 L20,0 49,37 78,0 98,0 20,100 0,100 39,50 Z")}
+    };
+    sealed class StencilLabelState{public string Word;public double Height;public Brush Ink;}
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBlock,StencilLabelState> stencilLabels=
+        new System.Runtime.CompilerServices.ConditionalWeakTable<TextBlock,StencilLabelState>();
+    static Geometry StencilGlyph(string path){var g=Geometry.Parse(path);g.Freeze();return g;}
+    static readonly Dictionary<string,DrawingGroup> stencilShapes=new Dictionary<string,DrawingGroup>();
+    static DrawingGroup StencilWord(string word){
+        DrawingGroup glyphs;if(stencilShapes.TryGetValue(word,out glyphs))return glyphs;
+        glyphs=new DrawingGroup();double offset=0;
+        foreach(char letter in word){
+            Geometry glyph;if(!ClockStencilGlyphs.TryGetValue(letter,out glyph))return null;
+            var mark=new DrawingGroup{Transform=new TranslateTransform(offset-glyph.Bounds.Left,0)};
+            mark.Children.Add(new GeometryDrawing(Brushes.White,null,glyph));glyphs.Children.Add(mark);offset+=glyph.Bounds.Width+44;
+        }
+        glyphs.Freeze();stencilShapes[word]=glyphs;return glyphs;
+    }
+    static void DrawStencilLabel(TextBlock day,string word){
+        var drawing=StencilWord(word);if(drawing==null){day.Text=word;return;}
+        var prior=stencilLabels.GetValue(day,key=>new StencilLabelState());double height=day.FontSize;
+        if(prior.Word==word&&Math.Abs(prior.Height-height)<.01&&prior.Ink==day.Foreground&&day.Inlines.FirstInline is InlineUIContainer)return;
+        prior.Word=word;prior.Height=height;prior.Ink=day.Foreground;
+        var shape=new DrawingGroup();
+        foreach(var mark in drawing.Children.OfType<DrawingGroup>()){
+            var colored=new DrawingGroup{Transform=mark.Transform};
+            colored.Children.Add(new GeometryDrawing(day.Foreground,null,((GeometryDrawing)mark.Children[0]).Geometry));shape.Children.Add(colored);
+        }
+        var image=new Image{Source=new DrawingImage(shape),Width=height*drawing.Bounds.Width/100,Height=height,
+            Stretch=Stretch.Fill,IsHitTestVisible=false};
+        System.Windows.Automation.AutomationProperties.SetName(day,word);
+        day.Inlines.Clear();day.Inlines.Add(new InlineUIContainer(image){BaselineAlignment=BaselineAlignment.Center});
+    }
     static void PaintClockCaptions(Placement pos,DateTime now,TextBlock time,TextBlock day,TextBlock date,string sampleTime=null){
-        time.Text=sampleTime??now.ToString("HH:mm");
-        day.Text=ClockWeekdayCaption(pos,now);date.Text=ClockDateCaption(pos,now);
+        string digits=sampleTime??now.ToString("HH:mm");
+        if(IsClockStencil(pos)){
+            time.Text=SpaceClockCaption("-"+digits+"-");
+            date.Text=SpaceClockCaption(now.ToString("d MMM yyyy",ClockStencilCulture).ToUpperInvariant());
+            string weekday=now.ToString("dddd",ClockStencilCulture).ToUpperInvariant();
+            if(WidgetElementFontName(pos,"weekday")==null)DrawStencilLabel(day,weekday);
+            else {day.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);day.Text=SpaceClockCaption(weekday);}
+        }else{
+            time.Text=digits;
+            day.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
+            day.Text=ClockWeekdayCaption(pos,now);date.Text=ClockDateCaption(pos,now);
+        }
     }
     static ClockTextExtent ClockHeroExtent(Typeface font,bool weekday){
         var cache=weekday?clockHeroWeekdayExtents:clockHeroDateExtents;ClockTextExtent value;
@@ -450,7 +534,7 @@ public partial class Desk {
     }
     static Typeface ClockTypeface(TextBlock label){return new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch);}
     static void ArrangeClockParts(StackPanel root,StackPanel row,TextBlock time,TextBlock weekday,TextBlock date,int layout){
-        UIElement[] target=layout==0?new UIElement[]{time,row}:layout==2?new UIElement[]{date,weekday,time,row}:
+        UIElement[] target=layout==0?new UIElement[]{time,row}:(layout==2||layout==4)?new UIElement[]{date,weekday,time,row}:
             layout==3?new UIElement[]{time,weekday,date,row}:new UIElement[]{weekday,date,time,row};
         UIElement[] rowTarget=layout==0?new UIElement[]{weekday,date}:new UIElement[0];
         if(!root.Children.Cast<UIElement>().SequenceEqual(target)||!row.Children.Cast<UIElement>().SequenceEqual(rowTarget)){
@@ -477,6 +561,25 @@ public partial class Desk {
         if(layout==0){
             var sizes=FitClockFonts(width,height,scale,padding,border,ClockTypeface(time),ClockTypeface(weekday),ClockTypeface(date),showTime,showDay,showDate);
             time.FontSize=sizes.Width;weekday.FontSize=date.FontSize=sizes.Height;
+        }else if(layout==4){
+            time.FontWeight=FontWeights.SemiBold;
+            var clockTypeface=ClockTypeface(time);var dateTypeface=ClockTypeface(date);var dayTypeface=ClockTypeface(weekday);
+            var englishDays=ClockStencilCulture.DateTimeFormat.DayNames.Select(x=>x.ToUpperInvariant());
+            var dayExtent=WidgetElementFontName(pos,"weekday")==null?
+                new ClockTextExtent(englishDays.Max(x=>StencilWord(x).Bounds.Width/100),1.10):
+                new ClockTextExtent(englishDays.Max(x=>MeasureClockText(SpaceClockCaption(x),dayTypeface).Width)*1.03,1.35);
+            var digitExtent=MeasureClockText(SpaceClockCaption("-88:88-"),clockTypeface);
+            var dateExtent=Enumerable.Range(1,12).Select(m=>MeasureClockText(SpaceClockCaption(new DateTime(2088,m,28).
+                ToString("d MMM yyyy",ClockStencilCulture).ToUpperInvariant()),dateTypeface)).OrderByDescending(x=>x.Width).First();
+            double insideW=Math.Max(1,width/scale-padding.Left-padding.Right-border.Left-border.Right-2);
+            double insideH=Math.Max(1,height/scale-padding.Top-padding.Bottom-border.Top-border.Bottom-8);
+            double neededW=Math.Max(showDay?dayExtent.Width:0,Math.Max(showTime?digitExtent.Width*.73:0,showDate?dateExtent.Width*.35:0));
+            double neededH=(showDay?dayExtent.Height+.17:0)+(showTime?digitExtent.Height*.73+.05:0)+(showDate?dateExtent.Height*.35+.05:0);
+            double hero=Bound(Math.Min(insideW/Math.Max(.1,neededW),insideH/Math.Max(.1,neededH)),1,250);
+            weekday.FontSize=hero;time.FontSize=Math.Max(1,hero*.73);date.FontSize=Math.Max(1,hero*.35);
+            weekday.Margin=new Thickness(0,hero*.08,0,hero*.08);
+            string word=System.Windows.Automation.AutomationProperties.GetName(weekday);
+            if(!String.IsNullOrEmpty(word)&&WidgetElementFontName(pos,"weekday")==null)DrawStencilLabel(weekday,word);
         }else{
             double hero=ClockHeroSize(width,height,scale,padding,border,ClockTypeface(time),ClockTypeface(weekday),ClockTypeface(date),showTime,showDay,showDate);
             time.FontSize=Math.Max(1,hero*.48);weekday.FontSize=hero;date.FontSize=Math.Max(1,hero*.32);

@@ -157,12 +157,12 @@ public partial class Desk {
                 if(part.Name=="CurrentLyricRow")MarkDraftRole(part,"lyrics text");
                 if(part.Name=="UpcomingLyricLines")foreach(var row in LogicalTreeHelper.GetChildren(part).OfType<FrameworkElement>())MarkDraftRole(row,"lyrics-next accent");
             }
-            SetMusicControlMargins(draft,barPreview,buttonPreview);
             PlaceMusicParts(body,playLayout,coverPreview,details,
                 draft.Player?MarkDraftRole(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)),"player-name accent"):null,
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
-                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft));
+                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null);
+            SetMusicControlMargins(draft,barPreview,buttonPreview);
         }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
         else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
         else if(kind=="tasks")body.Children.Add(TodayTasksWidgetPreview(draft));
@@ -204,7 +204,7 @@ public partial class Desk {
             var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,ClipToBounds=true};
             body.Children.Add(MarkDraftRole(digits,"time text"));body.Children.Add(row);
             row.Children.Add(MarkDraftRole(weekday,"weekday accent"));row.Children.Add(MarkDraftRole(calendarDate,"date accent"));
-            PaintClockCaptions(draft,DateTime.Today,digits,weekday,calendarDate,ClockPreviewSampleTime);
+            PaintClockCaptions(draft,IsClockStencil(draft)?new DateTime(2026,12,4):DateTime.Today,digits,weekday,calendarDate,IsClockStencil(draft)?"00:55":ClockPreviewSampleTime);
             ApplyClockTypography(body,row,draft,digits,weekday,calendarDate,width,height,clockScale,previewPadding,
                 new Thickness(WidgetColor(draft,"border")==null?(theme=="Pixel Arcade"?2:0):1),theme=="Pixel Arcade"?"Consolas":"Segoe UI");
         }

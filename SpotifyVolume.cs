@@ -56,11 +56,11 @@ public partial class Desk {
     }
     static string VolumeAlignmentKey(Placement pos){
         var value=pos==null||pos.Look==null?null:pos.Look.VolumeAlignment;
-        return value=="left"||value=="center"?value:"right";
+        return value=="left"||value=="center"||value=="inline-left"||value=="inline-right"?value:"right";
     }
     static HorizontalAlignment VolumeRowPlacement(Placement pos){
         switch(VolumeAlignmentKey(pos)){
-            case "left":return HorizontalAlignment.Left;
+            case "left":case "inline-left":return HorizontalAlignment.Left;
             case "center":return HorizontalAlignment.Center;
             default:return HorizontalAlignment.Right;
         }
@@ -73,6 +73,8 @@ public partial class Desk {
         chooser.Items.Add(new ComboBoxItem{Tag="left",Content=L("Слева","Left")});
         chooser.Items.Add(new ComboBoxItem{Tag="center",Content=L("По центру","Center")});
         chooser.Items.Add(new ComboBoxItem{Tag="right",Content=L("Справа","Right")});
+        chooser.Items.Add(new ComboBoxItem{Tag="inline-left",Content=L("Рядом с кнопками, слева","Beside controls, left")});
+        chooser.Items.Add(new ComboBoxItem{Tag="inline-right",Content=L("Рядом с кнопками, справа","Beside controls, right")});
         chooser.SelectedValue=VolumeAlignmentKey(draft);
         chooser.SelectionChanged+=(sender,args)=>{
             var selected=chooser.SelectedItem as ComboBoxItem;
@@ -81,12 +83,20 @@ public partial class Desk {
         };
         box.Children.Add(chooser);
     }
+    static bool IsInlineMusicVolume(Placement pos){
+        var key=VolumeAlignmentKey(pos);return key=="inline-left"||key=="inline-right";
+    }
+    static void SetMusicVolumeSize(Slider slider,Placement pos){
+        bool inline=IsInlineMusicVolume(pos)&&pos.Controls;
+        slider.Width=inline?52:CompactVolumeWidth;
+        slider.HorizontalAlignment=inline?HorizontalAlignment.Left:HorizontalAlignment.Stretch;
+    }
     static DockPanel CreateVolumeRow(Placement pos){
         return new DockPanel{HorizontalAlignment=VolumeRowPlacement(pos),Margin=new Thickness(2,2,2,0)};
     }
     void ApplyVolumeAppearance(Placement pos,Brush ink){
         if(volumeRow!=null)volumeRow.HorizontalAlignment=VolumeRowPlacement(pos);
-        if(volumeSlider!=null)volumeSlider.Foreground=ink;
+        if(volumeSlider!=null){volumeSlider.Foreground=ink;SetMusicVolumeSize(volumeSlider,pos);}
         if(volumeSpeaker!=null)volumeSpeaker.Stroke=ink;
     }
     static FrameworkElement SpotifyVolumePreview(Brush ink,Placement pos=null){
@@ -94,7 +104,7 @@ public partial class Desk {
         var glyph=new System.Windows.Shapes.Path{Data=SpeakerOnGeometry,Stroke=ink,StrokeThickness=1.6,Stretch=Stretch.Uniform,
             Width=14,Height=14,Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(glyph,Dock.Left);row.Children.Add(glyph);
-        var slider=VolumeControl(32,ink);slider.IsHitTestVisible=false;slider.Focusable=false;row.Children.Add(slider);return row;
+        var slider=VolumeControl(32,ink);if(pos!=null)SetMusicVolumeSize(slider,pos);slider.IsHitTestVisible=false;slider.Focusable=false;row.Children.Add(slider);return row;
     }
     readonly DispatcherTimer volumePoll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
     void UpdateVolumePolling(bool enabled){if(IsDesignSelfTest)return;if(enabled){if(!volumePoll.IsEnabled)volumePoll.Start();}else volumePoll.Stop();}
@@ -106,7 +116,7 @@ public partial class Desk {
             StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform,Width=15,Height=15};
         volumeToggle.Content=volumeSpeaker;volumeToggle.Width=25;volumeToggle.Height=23;volumeToggle.Padding=new Thickness(3);
         DockPanel.SetDock(volumeToggle,Dock.Left);row.Children.Add(volumeToggle);
-        volumeSlider=VolumeControl(0,Brushes.White);volumeSlider.Margin=new Thickness(0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
+        volumeSlider=VolumeControl(0,Brushes.White);SetMusicVolumeSize(volumeSlider,p.Layout["music"]);volumeSlider.Margin=new Thickness(0);volumeSlider.IsEnabled=false;volumeToggle.IsEnabled=false;
         volumeSlider.ToolTip=L("Нет аудиосессии","No audio session");
         row.Children.Add(volumeSlider);
         volumePoll.Tick+=(s,e)=>ReadVolumeControl();

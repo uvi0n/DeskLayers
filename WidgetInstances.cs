@@ -167,6 +167,8 @@ public partial class Desk {
             typography.ElementFonts["weekday"]="Bahnschrift";
             typography.ElementFonts["date"]="Consolas";typography.ElementFonts["time"]="Consolas";
         }
+        var stencil=StarterWidgetStyle("stencil-friday","clock",L("Белый трафарет","White stencil"),"Segoe UI","Glacier",clear,0,480,222,null,"#FFFFFF","#FFFFFF",null);
+        stencil.Appearance.Look.ClockLayout="stencil";stencil.Appearance.MaterialOpacity=0;
         var calendarStyle=StarterWidgetStyle("editorial","calendar",L("Красные выходные","Red weekends"),"Georgia","Paper",solid,13,306,318,"#FBF5EA","#302420","#9D352D","#D9B6A7");
         var month=calendarStyle.Appearance;month.CopyCalendarGrid=true;month.CopyCalendarMonday=true;month.CopyCalendarWeekends=true;
         month.Look.CalendarTodayMarker="outline";
@@ -178,7 +180,7 @@ public partial class Desk {
         var hud=StarterWidgetStyle("hud","music",L("Музыкальный HUD","Music HUD"),"Consolas","Glacier",clear,0,420,116,null,"#EFF5FF","#BDD6F2",null);
         var terminal=hud.Appearance;terminal.Look.PlayerLayout="compact";terminal.Look.MusicCoverRound=0;terminal.Look.TransportStyle="square";
         terminal.StudioLyrics=false;terminal.StudioMusicGlow=false;terminal.Player=false;terminal.Volume=false;terminal.Look.WaveOn=false;
-        return new[]{white,ink,blue,hud,glass,calendarStyle};
+        return new[]{stencil,white,ink,blue,hud,glass,calendarStyle};
     }
     string StarterWidgetType(string kind){
         return kind=="clock"?L("Часы","Clock"):kind=="calendar"?L("Календарь","Calendar"):L("Музыка","Music");
@@ -388,7 +390,7 @@ public partial class Desk {
         readonly LyricView lyrics=new LyricView();
         readonly System.Windows.Shapes.Path speaker;
         Brush ink,accent,transportInk,baseFill;
-        BitmapSource lastArt;string layout,slot,lastLine;
+        BitmapSource lastArt;string layout,slot,volumeDock,lastLine;
         RadialGradientBrush coverGlow;
         bool coverPulseMoving;
         int previousLyric=-1;
@@ -430,19 +432,20 @@ public partial class Desk {
             title.Foreground=WidgetBrush(pos,"title",ink);artist.Foreground=WidgetBrush(pos,"artist",accent);
             source.Foreground=WidgetBrush(pos,"player-name",accent);
             seek.Foreground=elapsed.Foreground=total.Foreground=WidgetBrush(pos,"timeline",accent);speaker.Stroke=volumeSlider.Foreground=transportInk;
-            volume.HorizontalAlignment=VolumeRowPlacement(pos);
+            volume.HorizontalAlignment=VolumeRowPlacement(pos);SetMusicVolumeSize(volumeSlider,pos);mute.Width=IsInlineMusicVolume(pos)&&pos.Controls?25:Double.NaN;
             var key=MusicLayoutKey(pos);var waveSlot=MusicWaveSlot(pos);
-            if(layout!=key||slot!=waveSlot){
-                layout=key;slot=waveSlot;cover.Width=cover.Height=MusicCoverSize(layout);
+            var dock=IsInlineMusicVolume(pos)&&pos.Controls&&pos.Volume?VolumeAlignmentKey(pos):null;
+            if(layout!=key||slot!=waveSlot||volumeDock!=dock){
+                layout=key;slot=waveSlot;volumeDock=dock;cover.Width=cover.Height=MusicCoverSize(layout);
                 cover.Margin=layout=="cover"?new Thickness(0,0,0,8):new Thickness(0,0,9,0);
                 if(slot=="off"){DetachMusicPart(wave);wave=null;}
                 else if(wave==null)wave=desk.ExtraMusicWave(pos) as MusicWave;
-                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot);
+                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock);
             }
             ClipMusicCover(cover,MusicCoverRoundPercent(pos));
             SetMusicControlMargins(pos,timeline,buttons);
             if(wave!=null)wave.SetLook(pos,ink,accent);
-            lyrics.SetLook(pos,ink,accent);teaser.Foreground=WidgetBrush(pos,"lyrics-next",accent);previousLyric=-1;
+            lyrics.SetDivider(ShowMusicLyricsDivider(pos));lyrics.SetLook(pos,ink,accent);teaser.Foreground=WidgetBrush(pos,"lyrics-next",accent);previousLyric=-1;
             baseFill=frame.Background;lastArt=null;ReleaseCopyGlow();
             Paint(desk.CurrentMediaSeconds());desk.SyncCurrentWaves();
         }
@@ -753,9 +756,9 @@ public partial class Desk {
     void CheckBuiltInWidgetStyles(){
         var saved=WidgetStylePresets().Count;
         var catalog=BuiltInWidgetStyles();
-        CheckStudio(catalog.Length==6&&catalog.Select(x=>x.Id).Distinct().Count()==6&&
+        CheckStudio(catalog.Length==7&&catalog.Select(x=>x.Id).Distinct().Count()==7&&
             catalog.GroupBy(x=>x.Kind).Count()==3&&!catalog.Any(ForgetWidgetStyle),
-            "Six independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
+            "Seven independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
         var ink=catalog.Single(x=>x.Id=="starter-ink");var hud=catalog.Single(x=>x.Id=="starter-hud");
         CheckStudio(ink.Appearance.Look.ClockLayout=="weekday-hero"&&MusicLayoutKey(hud.Appearance)=="compact"&&
             MusicCoverRoundPercent(hud.Appearance)==0,"Reference-inspired clock and music presets use the intended production layout");
