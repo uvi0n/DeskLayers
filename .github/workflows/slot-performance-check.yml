@@ -2,7 +2,7 @@ name: Slot desktop map Windows checks
 on:
   push:
     branches:
-      - qa/slot-personal-wallpaper-search
+      - qa/slot-real-wallpapers
 permissions:
   contents: read
 jobs:
