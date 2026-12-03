@@ -62,17 +62,17 @@ public partial class Desk {
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
-            foreach(var id in tiles.Keys) if(p.Layout[id].Visible) tiles[id].Show();
+            StartFullscreenWatch();UpdateSuppressedWindows();
             if(!background) OpenLibrary();
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(){quitting=true;foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
+    void Quit(){if(quitting)return;quitting=true;StopFullscreenWatch();foreach(var note in notes.Values)note.Flush();Save();minute.Stop();tray.Dispose();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
-        if(pos.Visible){if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
+        if(pos.Visible){if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
         Sync(id);Filter();Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
     }
     static Size ResponsiveTileBaseline(string id,Placement pos){

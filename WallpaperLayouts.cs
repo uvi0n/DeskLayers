@@ -110,7 +110,7 @@ public partial class Desk {
         // Apply in one batch. Staging and rendering templates never show a desktop window.
         foreach(string id in additions){
             Placement pos;if(!p.Layout.TryGetValue(id,out pos)||pos.Visible||pos.Locked||!tiles.ContainsKey(id))continue;
-            pos.Visible=true;if(!IsDesignSelfTest&&!studioFocus)tiles[id].Show();Sync(id);
+            pos.Visible=true;if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();Sync(id);
         }
         if(additions.Length>0){Filter();Tick();UpdatePlayer();}
     }
@@ -167,7 +167,7 @@ public partial class Desk {
         }).ConfigureAwait(false);
     }
     async Task LoadMapDesktopArtwork(bool refresh,Action repaint){
-        if(IsDesignSelfTest||IsDesignPreview)return;
+        if(IsDesignSelfTest||IsDesignPreview||fullscreenPaused)return;
         if(pendingDesktopArt==null){
             if(!refresh&&(DateTime.UtcNow-desktopArtReadAt).TotalSeconds<15)return;
             pendingDesktopArt=ReadMapDesktopArtwork();

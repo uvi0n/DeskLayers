@@ -230,7 +230,7 @@ public partial class Desk {
     }
     void RefreshMusicVisualizer(Placement pos,string source){
         if(liveWave==null)return;
-        bool on=pos.Look.WaveOn&&!studioFocus&&pos.Visible&&playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!IsDesignSelfTest;
+        bool on=pos.Look.WaveOn&&!WidgetsSuppressed&&pos.Visible&&playing&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!IsDesignSelfTest;
         if(!on)source=null;
         if(waveSource!=null&&waveSource.Source!=source){waveSource.Stop();waveSource=null;if(waveTimer!=null)waveTimer.Stop();liveWave.Clear();}
         if(String.IsNullOrEmpty(source)||waveSource!=null)return;

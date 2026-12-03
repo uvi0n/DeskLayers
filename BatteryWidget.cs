@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -291,7 +291,7 @@ public partial class Desk {
         return String.Join("|",data.Select(x=>x.Key+"/"+x.Name+"/"+x.Kind+"/"+x.Source+"/"+x.Percent+"/"+x.Charging+"/"+x.Asleep));
     }
     void RefreshBatteryReadings(){
-        if(IsDesignSelfTest||IsDesignPreview||batteryReadPending||p==null)return;
+        if(IsDesignSelfTest||IsDesignPreview||fullscreenPaused||batteryReadPending||p==null)return;
         Placement pos;
         bool use=p.Layout.TryGetValue("battery",out pos)&&BatterySettings(pos).UseCompanion;
         var now=DateTime.UtcNow;
@@ -301,7 +301,7 @@ public partial class Desk {
             BatteryReading[] data;
             try{data=BatteryReadings.Read(use);}catch(Exception){data=new BatteryReading[0];}
             Dispatcher.BeginInvoke(new Action(()=>{
-                batteryReadPending=false;
+                batteryReadPending=false;if(fullscreenPaused||quitting)return;
                 Placement selected;
                 if((p.Layout.TryGetValue("battery",out selected)&&BatterySettings(selected).UseCompanion)!=use){RefreshBatteryReadings();return;}
                 if(BatteryFingerprint(data)==BatteryFingerprint(batteryReadings))return;

@@ -561,8 +561,8 @@ public partial class Desk {
     void RenderStudioLyrics(double seconds){
         if(studioLyricsPanel==null)return;
         var placement=p.Layout["music"];string key=CurrentLyricsTrack();
-        if(!placement.StudioLyrics||studioFocus||String.IsNullOrEmpty(key)){
-            if(!placement.StudioLyrics||session==null||studioFocus)holdLyricFootprint=false;
+        if(!placement.StudioLyrics||WidgetsSuppressed||String.IsNullOrEmpty(key)){
+            if(!placement.StudioLyrics||session==null||WidgetsSuppressed)holdLyricFootprint=false;
             HideLyricBodies();displayLyricsIndex=-2;displayLyricIntro=displayLyricEnd=false;return;
         }
         string onlineKey=CurrentOnlineLyricsKey();
@@ -821,7 +821,7 @@ public partial class Desk {
         }
     }
     async Task<LyricsRecord[]> LyricsResponse(string url,bool multiple,CancellationToken cancel){
-        using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel))
+        using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel,BackgroundWorkToken))
         using(var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,url)){
             timeout.CancelAfter(TimeSpan.FromSeconds(9));
             request.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/Slot)");
@@ -848,7 +848,7 @@ public partial class Desk {
     async void CheckAutoLyrics(){
         if(IsDesignSelfTest)return;
         var music=p.Layout["music"];string key=CurrentLyricsTrack(),onlineKey=CurrentOnlineLyricsKey();
-        bool active=!quitting&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
+        bool active=!quitting&&!fullscreenPaused&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
         if(pendingAutoLyrics!=null&&(!active||session==null||onlineKey!=pendingAutoLyricsKey))pendingAutoLyrics.Cancel();
         if(!active||session==null||String.IsNullOrWhiteSpace(key)){
             lyricsPoll.Stop();if(!findingLyrics)SetLyricStatus(key,"");return;
@@ -865,7 +865,7 @@ public partial class Desk {
         findingLyrics=true;SetLyricStatus(key,"search");
         var cancel=new CancellationTokenSource();pendingAutoLyrics=cancel;pendingAutoLyricsKey=onlineKey;
         try{
-            Func<bool> current=()=>!cancel.IsCancellationRequested&&!quitting&&onlineKey==CurrentOnlineLyricsKey()&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
+            Func<bool> current=()=>!cancel.IsCancellationRequested&&!quitting&&!fullscreenPaused&&onlineKey==CurrentOnlineLyricsKey()&&ShouldLookupLyrics(music,lyricInspectorStatus!=null,studioFocus);
             await Task.Delay(420,cancel.Token);
             if(!current()){lyricsRetry.Remove(onlineKey);return;}
             SetLyricVariants(onlineKey,new LyricsRecord[0]);

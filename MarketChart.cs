@@ -42,6 +42,7 @@ public partial class Desk {
         var periods=new[]{7,30,90,365};
         load=async delegate{
             if(range.SelectedIndex<0)return;
+            if(fullscreenPaused){status.Text=L("Загрузка на паузе.","Loading paused.");status.Visibility=Visibility.Visible;retry.Visibility=Visibility.Visible;return;}
             CancelMarketChart();
             var active=new CancellationTokenSource();marketChartRequest=active;
             try{
@@ -76,7 +77,13 @@ public partial class Desk {
         };
         range.SelectionChanged+=(sender,args)=>load();
         style.SelectionChanged+=(sender,args)=>{chart.StyleIndex=Math.Max(style.SelectedIndex,0);chart.InvalidateVisual();};
-        scroll.Unloaded+=(sender,args)=>CancelMarketChart();
+        bool interrupted=false;
+        Action match=()=>{
+            if(fullscreenPaused&&marketChartRequest!=null){interrupted=true;CancelMarketChart();status.Text=L("Загрузка на паузе.","Loading paused.");}
+            else if(!fullscreenPaused&&interrupted){interrupted=false;if(scroll.IsVisible)load();else retry.Visibility=Visibility.Visible;}
+        };
+        scroll.Loaded+=(sender,args)=>{FullscreenActivityChanged-=match;FullscreenActivityChanged+=match;};
+        scroll.Unloaded+=(sender,args)=>{FullscreenActivityChanged-=match;CancelMarketChart();};
         load();return scroll;
     }
 

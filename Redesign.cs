@@ -27,7 +27,7 @@ public partial class Desk {
         if(primary)b.FontWeight=FontWeights.SemiBold;return b;
     }
     void AnimateStudio(FrameworkElement element,double offset){
-        if(!p.StudioMotion || !SystemParameters.ClientAreaAnimation)return;
+        if(fullscreenPaused||!p.StudioMotion||!SystemParameters.ClientAreaAnimation)return;
         var motion=new TranslateTransform(offset,0);element.RenderTransform=motion;
         var fade=new DoubleAnimation(.25,1,TimeSpan.FromMilliseconds(165)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}};
         element.BeginAnimation(UIElement.OpacityProperty,fade);
@@ -247,13 +247,7 @@ public partial class Desk {
         if(studioFocus==value)return;
         studioFocus=value;
         if(studioFocusMenu!=null)studioFocusMenu.Text=value?L("Вернуть виджеты","Show widgets again"):L("Фокус: скрыть виджеты","Focus: hide widgets");
-        if(!IsDesignSelfTest)foreach(var entry in tiles){
-            if(!value&&p.Layout[entry.Key].Visible)entry.Value.Show();
-            else if(entry.Value.IsVisible){
-                if(IsNote(entry.Key))notes[entry.Key].Flush();
-                entry.Value.Hide();
-            }
-        }
+        UpdateSuppressedWindows();
         RefreshLibraryNotice();Tick();UpdatePlayer();SyncDesktop();
         if(refreshPlacementPage!=null)refreshPlacementPage();
     }
