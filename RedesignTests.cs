@@ -627,7 +627,7 @@ public partial class Desk {
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
             CheckStudio(wallpaperStill.IsFrozen&&wallpaperStill.PixelWidth==320&&wallpaperStill.PixelHeight==180,"Built-in wallpaper exports to a frozen 16:9 bitmap without applying it");
-            d.ShowWallpaperLibrary();measure();capture("20-wallpaper-library");
+            d.ShowLegacyWallpaperLibrary();measure();capture("20-wallpaper-library");
             var wallpaperSearch=StudioTestChildren(d.studioContent).OfType<TextBox>().Single(x=>x.Name=="WallpaperCollectionSearch");
             wallpaperSearch.Text="Cobalt light";
             StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="WallpaperCardPreview").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -710,27 +710,37 @@ public partial class Desk {
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");
-            d.editor.Close();d.OpenWallpaper12Tab(1);measure();
-            CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="SlotOnlineWallpaperCatalog"),"1.2 online catalog opens from the wallpaper navigation");
+            d.editor.Close();d.ShowWallpaperLibrary();measure();
             var catalogRoot=StudioTestChildren(d.studioContent).OfType<DockPanel>().Single(x=>x.Name=="SlotOnlineWallpaperCatalog");
             var wallFilter=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperCatalogFilters");
-            var wallpaperSource=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="SlotWallpaperCatalogSource");
+            var quality=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="WallpaperCatalogQuality");
             var catalogSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
-            CheckStudio(catalogSearch.ActualWidth>300&&((StackPanel)((WrapPanel)wallpaperSource.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper search is prominent and advanced filters start collapsed");
-            var catalogSites=StudioTestChildren(catalogRoot).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperWebSources");
-            var externalLinks=catalogSites.Children.OfType<Button>().ToArray();
-            CheckStudio(externalLinks.Length==4&&externalLinks.All(b=>!b.IsEnabled),"Website searches do not open without a real query");
+            var wallNav=StudioTestChildren(d.studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperWorkspaceNav");
+            CheckStudio(wallNav.Children.Count==4&&catalogSearch.ActualWidth>300&&
+                ((StackPanel)((WrapPanel)quality.Parent).Parent).Visibility==Visibility.Collapsed&&
+                StudioTestChildren(catalogRoot).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperResultCards").Children.Count==0,
+                "Wallpaper navigation starts with a clean search instead of sample collections");
+            var externalMenu=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperWebSources");
+            CheckStudio(!externalMenu.IsEnabled&&externalMenu.ContextMenu.Items.Count==4,"Website searches do not open without a real query");
             catalogSearch.Text="ночь в Токио";measure();
-            CheckStudio(externalLinks.All(b=>b.IsEnabled)&&externalLinks.Any(b=>b.Name=="WallpaperSearchPinterest"),"Free text immediately enables matching site shortcuts");
+            CheckStudio(externalMenu.IsEnabled&&externalMenu.ContextMenu.Items.OfType<MenuItem>().Any(b=>b.Name=="WallpaperSearchPinterest"),
+                "Free text immediately enables matching site shortcuts");
             StudioTestClick(catalogRoot,"Найти");
-            CheckStudio(wallpaperSource.SelectedIndex==1,"Free-text submit picks the native internet catalog");
-            catalogSearch.Clear();wallpaperSource.SelectedIndex=0;measure();
+            CheckStudio(StudioTestChildren(catalogRoot).OfType<TextBlock>().Any(x=>x.Text.Contains("Поиск по сети не запускается")),
+                "Free-text submit uses the native internet catalog, without requests in self tests");
+            catalogSearch.Clear();measure();
             capture("23-online-wallpapers");
             wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
-            CheckStudio(wallpaperSource.ActualWidth>0,"Wallpaper filters can be opened");
+            CheckStudio(quality.ActualWidth>0,"Wallpaper filters can be opened");
             capture("30-wallpaper-filters");
             wallFilter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));measure();
-            CheckStudio(((StackPanel)((WrapPanel)wallpaperSource.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper filters can be collapsed again");
+            CheckStudio(((StackPanel)((WrapPanel)quality.Parent).Parent).Visibility==Visibility.Collapsed,"Wallpaper filters can be collapsed again");
+            StudioTestClick(d.studioContent,"Коллекция Slot");measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<TextBlock>().Any(x=>x.Name=="SlotEmptyWallpaperCollection")&&
+                !StudioTestChildren(d.studioContent).OfType<Border>().Any(x=>x.Name=="WallpaperLibraryCard"),"Slot collection remains intentionally empty");
+            StudioTestClick(d.studioContent,"Избранное");measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<TextBlock>().Any(x=>x.Name=="WallpaperHeroTitle"&&x.Text=="Избранные обои"),
+                "Favorites are reachable from the clean catalog navigation");
             d.OpenWallpaper12Tab(2);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
             capture("24-live-wallpapers");
