@@ -192,26 +192,21 @@ public partial class Desk {
             if(CalendarShowsAgenda(draft))body.Children.Add(BuildCalendarAgenda(draft,DateTime.Today,true));else if(month){var today=DateTime.Today;body.Children.Add(CalendarMonth(draft,today,CalendarPreviewMonthOffset(draft,today,monthOffset),monday,weekends,null));}
         }
         else if(kind=="clock"){
-            bool time=WidgetPart(draft,"time"),day=WidgetPart(draft,"weekday"),showDate=WidgetPart(draft,"date");
-            var font=WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI");
             double width=ValidDesktopDimension(draft.Width)?Bound(draft.Width,48,4096):218;
             double height=ValidDesktopDimension(draft.Height)?Bound(draft.Height,48,2160):105;
             double clockScale=ClockScale(draft.Scale>0?draft.Scale:p.Scale);
             clockPreviewWidth=width/clockScale;clockPreviewHeight=height/clockScale;
             previewPadding=ClockContentPadding(width,height,clockScale);
             body.Width=Double.NaN;body.VerticalAlignment=VerticalAlignment.Center;
-            var sizes=FitClockFonts(width,height,clockScale,previewPadding,new Thickness(WidgetColor(draft,"border")==null?(theme=="Pixel Arcade"?2:0):1),
-                new Typeface(font,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),new Typeface(font,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),
-                time,day,showDate);
-            if(time){
-                var readout=Label(ClockPreviewSampleTime,sizes.Width,WidgetBrush(draft,"time",ink));
-                readout.FontWeight=FontWeights.SemiBold;readout.HorizontalAlignment=HorizontalAlignment.Center;readout.TextAlignment=TextAlignment.Center;
-                readout.TextTrimming=TextTrimming.None;readout.TextWrapping=TextWrapping.NoWrap;readout.Margin=new Thickness(0,1,0,1);
-                body.Children.Add(MarkDraftRole(readout,"time text"));
-            }
-            var cc=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
-            if(day){var word=Label(clockDay.Text,sizes.Height,WidgetBrush(draft,"weekday",accent));word.Margin=new Thickness(0,0,showDate?9:0,0);cc.Children.Add(MarkDraftRole(word,"weekday accent"));}
-            if(showDate)cc.Children.Add(MarkDraftRole(Label(date.Text,sizes.Height,WidgetBrush(draft,"date",accent)),"date accent"));body.Children.Add(cc);
+            var digits=Label("",13,WidgetBrush(draft,"time",ink));
+            var weekday=Label("",13,WidgetBrush(draft,"weekday",accent));
+            var calendarDate=Label("",13,WidgetBrush(draft,"date",accent));
+            var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,ClipToBounds=true};
+            body.Children.Add(MarkDraftRole(digits,"time text"));body.Children.Add(row);
+            row.Children.Add(MarkDraftRole(weekday,"weekday accent"));row.Children.Add(MarkDraftRole(calendarDate,"date accent"));
+            PaintClockCaptions(draft,DateTime.Today,digits,weekday,calendarDate,ClockPreviewSampleTime);
+            ApplyClockTypography(body,row,draft,digits,weekday,calendarDate,width,height,clockScale,previewPadding,
+                new Thickness(WidgetColor(draft,"border")==null?(theme=="Pixel Arcade"?2:0):1),theme=="Pixel Arcade"?"Consolas":"Segoe UI");
         }
         else if(kind=="weather"){
             if(WidgetPart(draft,"city"))body.Children.Add(MarkDraftRole(Label(weatherCity.Text,14,WidgetBrush(draft,"city",ink)),"city text"));

@@ -283,8 +283,8 @@ public partial class Desk : Window {
     void UpdateClock() {
         var now=DateTime.Now;
         if(clock!=null&&clockDay!=null&&date!=null&&calendar!=null){
-            clock.Text=now.ToString("HH:mm");clockDay.Text=now.ToString("dddd",widgetRussian);
-            date.Text=now.ToString("d MMMM",widgetRussian);calendar.Text=now.ToString("dd MMMM",widgetRussian);
+            PaintClockCaptions(p.Layout["clock"],now,clock,clockDay,date);
+            calendar.Text=now.ToString("dd MMMM",widgetRussian);
         }
         UpdateWeatherFields();
     }

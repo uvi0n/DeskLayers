@@ -390,9 +390,11 @@ public partial class Desk {
                 int delta=d;var b=NoteTool(d<0?"‹":"›",d<0?L("Предыдущий месяц","Previous month"):L("Следующий месяц","Next month"),navigate==null?(Action)null:()=>navigate(delta));
                 b.Background=Brushes.Transparent;b.Foreground=ink;b.FontSize=21;DockPanel.SetDock(b,d<0?Dock.Left:Dock.Right);bar.Children.Add(b);
             }
-            var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;bar.Children.Add(navigate==null?MarkDraftRole(caption,"month-nav accent"):caption);
+            var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;caption.FontFamily=WidgetElementFont(look,"month-nav",WidgetTheme(look)=="Pixel Arcade"?"Consolas":"Segoe UI");bar.Children.Add(navigate==null?MarkDraftRole(caption,"month-nav accent"):caption);
         }
         var grid=new UniformGrid{Columns=7};host.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(monday?6:0))%7));
+        string fallback=WidgetTheme(look)=="Pixel Arcade"?"Consolas":"Segoe UI";
+        var headlineFont=WidgetElementFont(look,"weekdays",fallback);var dateFont=WidgetElementFont(look,"days",fallback);
         var holidays=new HashSet<DateTime>(CalendarHolidayDates(look.Look));
         for(int i=0;i<49;i++){
             bool heading=i<7;if(heading&&!WidgetPart(look,"weekdays"))continue;
@@ -400,7 +402,7 @@ public partial class Desk {
             string role=heading?"weekdays":CalendarDateRole(d,month,today,holidays.Contains(d.Date));
             var tint=heading?WidgetBrush(look,"weekdays",isWeekend&&weekends?CalendarWeekendThemeInk(look):accent):
                 CalendarDateInk(look,role,isWeekend,weekends);
-            var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,tint);t.TextAlignment=TextAlignment.Center;
+            var t=Label(heading?d.ToString("ddd",widgetRussian):d.Day.ToString(),13,tint);t.TextAlignment=TextAlignment.Center;t.FontFamily=heading?headlineFont:dateFont;
             if(role=="calendar-neighbor"&&(WidgetColor(look,role)==null||WidgetColor(look,"unified-ink")!=null))t.Opacity=.56;
             var cell=new Border{Margin=new Thickness(1,0,1,1),CornerRadius=new CornerRadius(5),Child=t};
             if(role=="calendar-holiday"){

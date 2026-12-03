@@ -62,12 +62,12 @@ public partial class Desk {
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
-            StartFullscreenWatch();StartDisplayLayoutWatch();StartSlotWallpaperRoutines();UpdateSuppressedWindows();
+            StartFullscreenWatch();StartDisplayLayoutWatch();StartAdaptiveWallpaperWatch();StartSlotWallpaperRoutines();UpdateSuppressedWindows();
             if(!background) OpenLibrary();
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopSlotWallpaperRoutines();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
+    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopSlotWallpaperRoutines();StopAdaptiveWallpaperWatch();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
@@ -178,31 +178,42 @@ public partial class Desk {
             double min=Math.Max(CoverLayoutMinimum(pos),(unscaled+shell.Padding.Top+shell.Padding.Bottom)*(pos.Scale>0?pos.Scale:p.Scale));
             if(Math.Abs(w.MinHeight-min)>1)w.MinHeight=Math.Max(48,min);
         };
-        ResizeEdges(w,shell,pos);RefreshFrostOnMove(w,shell,pos);
+        ResizeEdges(w,shell,pos);RefreshFrostOnMove(id,w,shell,pos);
         MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
         tiles[id]=w; WireTile(w);
     }
     void ApplyTheme(){
         ApplyAppPalette();section.Foreground=StudioText;Background=StudioBase;
-        foreach(var entry in tiles){var pos=p.Layout[entry.Key];var theme=WidgetTheme(pos);bool pixel=theme=="Pixel Arcade";
+        foreach(var entry in tiles)ApplyWidgetTheme(entry.Key,entry.Value);
+        RefreshWidgetThemeReadouts();
+    }
+    void RefreshWidgetThemeReadouts(){UpdateClock();RenderMonth();UpdatePlayer();}
+    void ApplyWidgetTheme(string id,Window tile){
+        var pos=p.Layout[id];
+        if(UsesAdaptiveWallpaper(pos)){
+            CaptureAdaptiveWallpaper(pos,tile);
+            if(Slot12Descriptor(id)!=null)RefreshSlot12Widget(id);
+            if(IsBuilder(id)){StackPanel host;if(blockPanels.TryGetValue(id,out host))PaintStudioWidget(id,host);}
+        }
+        var theme=WidgetTheme(pos);bool pixel=theme=="Pixel Arcade";
         var ink=ThemeWidgetInk(pos);
-        var b=(Border)entry.Value.Content;b.Background=ThemeWidgetFill(theme);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
-        entry.Value.FontFamily=WidgetFont(pos,pixel?"Consolas":"Segoe UI");ink=WidgetBrush(pos,"text",ink);entry.Value.UseLayoutRounding=pixel;
-        if(!p.StudioBlocks.ContainsKey(entry.Key))foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(entry.Key))notes[entry.Key].Style(b,theme);
+        var b=(Border)tile.Content;b.Background=ThemeWidgetFill(theme);b.LayoutTransform=new ScaleTransform(pos.Scale>0?pos.Scale:p.Scale,pos.Scale>0?pos.Scale:p.Scale);
+        tile.FontFamily=WidgetFont(pos,pixel?"Consolas":"Segoe UI");ink=WidgetBrush(pos,"text",ink);tile.UseLayoutRounding=pixel;
+        if(!p.StudioBlocks.ContainsKey(id))foreach(var t in Texts(b))t.Foreground=ink; if(IsNote(id))notes[id].Style(b,theme);
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
-        else {b.BorderThickness=new Thickness(0);if(!IsNote(entry.Key))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
-        if(WidgetKind(entry.Key)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,entry.Value);ApplyCustomFrame(b,pos);if(entry.Key=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(entry.Key=="music")playerName.Foreground=accent;
-        ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(entry.Key,out playerCopy))playerCopy.Apply();
-        ApplySpecificLook(entry.Key,entry.Value,b,pos,ink,accent);PaintReplicaInstance(entry.Key);
-        var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(entry.Key,entry.Value,b,contents,pos);
-        if(entry.Key=="markets")PaintMarketsWidget(pos);
-        if(entry.Key=="pulse")PaintPulseWidget(pos);
-        if(entry.Key=="launcher")PaintLauncherWidget(pos);
-        if(entry.Key=="tasks")PaintTodayTasksWidget(pos);
-        if(entry.Key=="battery")PaintBatteryWidget(pos);
-        if(IsMedia(entry.Key)&&MediaChanged!=null)MediaChanged(entry.Key); } UpdateClock();RenderMonth();UpdatePlayer();
+        else {b.BorderThickness=new Thickness(0);if(!IsNote(id))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
+        if(WidgetKind(id)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
+        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
+        ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(id,out playerCopy))playerCopy.Apply();
+        ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);
+        var contents=b.Child as StackPanel;if(contents!=null)SizeTileContent(id,tile,b,contents,pos);
+        if(id=="markets")PaintMarketsWidget(pos);
+        if(id=="pulse")PaintPulseWidget(pos);
+        if(id=="launcher")PaintLauncherWidget(pos);
+        if(id=="tasks")PaintTodayTasksWidget(pos);
+        if(id=="battery")PaintBatteryWidget(pos);
+        if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);
     }
     void UpdateExtras(){
         RenderMonth();RefreshBlocks();

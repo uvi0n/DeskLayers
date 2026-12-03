@@ -24,7 +24,7 @@ public partial class Desk {
         public readonly RadialGradientBrush Edge=MakeHaloBrush(new Point(.83,.78),.72,.84);
     }
     LiveHalo musicHalo;
-    bool visualAnimated,hasAmbientColor,missingHaloSourceExpired;
+    bool visualAnimated,hasAmbientColor,missingHaloSourceExpired,brightHaloAnimated,displayedBrightHalo;
     double previousLightStrength;
     HaloPalette displayedHalo,sampledHalo=new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
     BitmapSource seenCover;
@@ -109,6 +109,34 @@ public partial class Desk {
         if(smooth&&previous!=target)stop.BeginAnimation(GradientStop.ColorProperty,new ColorAnimation(previous,target,TimeSpan.FromMilliseconds(560)){
             FillBehavior=FillBehavior.Stop,EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
     }
+    // The original brightness values (0.15–1.0) retain precisely their old meaning.
+    // The opt-in mode uses the extended range, so copies, presets and old profiles keep their original wiring.
+    const double BrightHaloHalfPeriod=1.8;
+    static bool IsBrightCoverGlow(Placement pos){
+        var value=pos.StudioMusicLight;
+        return !Double.IsNaN(value)&&!Double.IsInfinity(value)&&value>=1.15;
+    }
+    static double MusicCoverGlowAmount(Placement pos){
+        var value=pos.StudioMusicLight;
+        if(Double.IsNaN(value)||Double.IsInfinity(value))return .72;
+        return Bound(IsBrightCoverGlow(pos)?value-1:value,.15,1);
+    }
+    static bool BrightCoverGlowMoves(bool bright,bool playback,bool appMotion,bool systemMotion,bool shown){
+        return bright&&playback&&appMotion&&systemMotion&&shown;
+    }
+    static DoubleAnimation MakeBrightHaloPulse(double minimum){
+        return new DoubleAnimation(Bound(minimum,.55,.80),1,TimeSpan.FromSeconds(BrightHaloHalfPeriod)){
+            AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+    }
+    static void SetBrightHaloPulse(LiveHalo halo,bool moving){
+        if(!moving){
+            // Pause (or reduced motion) keeps a steady, readable color, with no background animation clock.
+            foreach(var brush in new[]{halo.Main,halo.Edge}){brush.BeginAnimation(Brush.OpacityProperty,null);brush.Opacity=1;}
+        }else{
+            halo.Main.BeginAnimation(Brush.OpacityProperty,MakeBrightHaloPulse(.58));
+            halo.Edge.BeginAnimation(Brush.OpacityProperty,MakeBrightHaloPulse(.72));
+        }
+    }
     static void FreezeHaloBrush(RadialGradientBrush brush){
         Point center=brush.Center,origin=brush.GradientOrigin;
         Color tint=brush.GradientStops[0].Color;
@@ -125,9 +153,12 @@ public partial class Desk {
             RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
         brush.BeginAnimation(RadialGradientBrush.GradientOriginProperty,origin);
     }
-    static void SetHaloPalette(LiveHalo halo,HaloPalette palette,double amount,bool smooth){
-        SetHaloColor(halo.Main,palette.Main,(byte)(36+138*amount),smooth);
-        SetHaloColor(halo.Edge,palette.Edge,(byte)(18+62*amount),smooth);
+    static void SetHaloPalette(LiveHalo halo,HaloPalette palette,double amount,bool smooth,bool bright=false){
+        amount=Bound(amount,.15,1);
+        var main=bright?HaloMix(palette.Main,Colors.White,.13):palette.Main;
+        var edge=bright?HaloMix(palette.Edge,Colors.White,.08):palette.Edge;
+        SetHaloColor(halo.Main,main,(byte)(bright?58+160*amount:36+138*amount),smooth);
+        SetHaloColor(halo.Edge,edge,(byte)(bright?27+97*amount:18+62*amount),smooth);
     }
     void StopMissingHaloWait(){
         if(deferMissingHalo!=null)deferMissingHalo.Stop();
@@ -142,12 +173,14 @@ public partial class Desk {
     void ReleaseMusicHalo(){
         StopMissingHaloWait();
         if(musicHalo!=null){
-            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
++
         }
-        musicHalo=null;musicCombined=null;hasAmbientColor=false;visualAnimated=false;
+        if(musicHalo!=null&&brightHaloAnimated)SetBrightHaloPulse(musicHalo,false);
+        musicHalo=null;musicCombined=null;hasAmbientColor=false;visualAnimated=false;brightHaloAnimated=false;
         if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;
     }
     void RefreshMusicScenery(){
+        foreach(var copy in replicaMusic.Values)copy.SyncCoverPulse();
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
         bool shown=!WidgetsSuppressed&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
@@ -165,18 +198,22 @@ public partial class Desk {
         var palette=pos.StudioMusicArt?sampledHalo:new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
         bool animate=playing&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!IsDesignSelfTest;
         bool previousMotion=visualAnimated;
-        double amount=Bound(pos.StudioMusicLight,.15,1);
+        bool bright=IsBrightCoverGlow(pos)&&pos.StudioMusicArt;
+        bool pulse=BrightCoverGlowMoves(bright,animate,p.StudioMotion,SystemParameters.ClientAreaAnimation,shown)&&seenCover!=null;
+        double amount=MusicCoverGlowAmount(pos);
         if(musicHalo==null)musicHalo=new LiveHalo();
         if(previousMotion&&!animate){
-            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
++
         }else if(!previousMotion&&animate){
             AnimateHaloBrush(musicHalo.Main,new Point(.40,.37),5.2);
             AnimateHaloBrush(musicHalo.Edge,new Point(.69,.61),6.4);
         }
-        if(!hasAmbientColor||displayedHalo.Main!=palette.Main||displayedHalo.Edge!=palette.Edge||previousLightStrength!=amount||(!previousMotion&&animate)){
-            SetHaloPalette(musicHalo,palette,amount,animate&&hasAmbientColor);
-            displayedHalo=palette;previousLightStrength=amount;hasAmbientColor=true;
+        if(!hasAmbientColor||displayedHalo.Main!=palette.Main||displayedHalo.Edge!=palette.Edge||previousLightStrength!=amount||
+            displayedBrightHalo!=bright||(!previousMotion&&animate)){
+            SetHaloPalette(musicHalo,palette,amount,animate&&hasAmbientColor,bright);
+            displayedHalo=palette;previousLightStrength=amount;displayedBrightHalo=bright;hasAmbientColor=true;
         }
+        if(pulse!=brightHaloAnimated){SetBrightHaloPulse(musicHalo,pulse);brightHaloAnimated=pulse;}
         visualAnimated=animate;
         if(musicCombined==null)musicCombined=FullCardGlow(musicBase,musicHalo.Main,musicHalo.Edge);
         if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined;
@@ -193,6 +230,25 @@ public partial class Desk {
         var before=halo.Main.GradientStops[0].Color;FreezeHaloBrush(halo.Main);
         CheckStudio(!halo.Main.HasAnimatedProperties&&!halo.Main.GradientStops[0].HasAnimatedProperties&&halo.Main.GradientStops[0].Color==before&&prior.A>0,
             "Pause freezes rendered colors and stops motion without resetting to a fallback");
+        var plain=new Placement();var bright=new Placement{StudioMusicLight=1.72};
+        CheckStudio(!IsBrightCoverGlow(plain)&&IsBrightCoverGlow(bright)&&Math.Abs(MusicCoverGlowAmount(bright)-.72)<.00001&&
+            MusicCoverGlowAmount(new Placement{StudioMusicLight=Double.NaN})==.72&&MusicCoverGlowAmount(new Placement{StudioMusicLight=99})==1,
+            "Bright glow is opt-in and its persisted brightness stays finite and capped");
+        var restored=json.Deserialize<Placement>(json.Serialize(bright.Draft()));
+        CheckStudio(IsBrightCoverGlow(restored),"Opt-in bright cover glow round-trips through the saved widget");
+        SetHaloPalette(halo,palette,.72,false,true);
+        var brightColor=halo.Main.GradientStops[0].Color;
+        CheckStudio(brightColor.A>prior.A&&brightColor.R>brightColor.G&&brightColor.G>brightColor.B,
+            "Boosted glow is brighter without replacing the sampled cover tint");
+        var pulse=MakeBrightHaloPulse(-4);
+        CheckStudio(pulse.From==.55&&pulse.To==1&&pulse.AutoReverse&&pulse.Duration.TimeSpan>=TimeSpan.FromSeconds(1.8),
+            "No sudden on/off flash: premium pulse stays above half opacity and takes more than three seconds per cycle");
+        SetBrightHaloPulse(halo,true);CheckStudio(halo.Main.HasAnimatedProperties&&halo.Edge.HasAnimatedProperties,"Cover pulse reuses existing brushes");
+        SetBrightHaloPulse(halo,false);
+        CheckStudio(!halo.Main.HasAnimatedProperties&&halo.Main.Opacity==1&&
+            BrightCoverGlowMoves(true,true,true,true,true)&&!BrightCoverGlowMoves(true,false,true,true,true)&&
+            !BrightCoverGlowMoves(true,true,false,true,true)&&!BrightCoverGlowMoves(true,true,true,false,true)&&
+            !BrightCoverGlowMoves(true,true,true,true,false),"Pausing, hiding or reduced motion suppresses the bright pulse");
         var baseColor=Brushes.Black;
         CheckStudio(FullCardGlow(baseColor,halo.Main,halo.Edge) is DrawingBrush&&!AllowMusicGlow(new Placement{Material="Прозрачный"}),
             "Halo composes over base only on eligible backgrounds");
@@ -279,16 +335,25 @@ public partial class Desk {
         var artColor=Option(box,L("Свет в цвет обложки","Use album art colors"),draft.StudioMusicArt);
         var animation=Option(box,L("Движение света при воспроизведении","Animate glow during playback"),draft.StudioMusicGlow);
         box.Children.Add(Label(L("Яркость подсветки","Glow brightness"),13,StudioMuted));
-        var strength=new Slider{Minimum=.15,Maximum=1,Value=Bound(draft.StudioMusicLight,.15,1),TickFrequency=.05,IsSnapToTickEnabled=true};
+        var strength=new Slider{Minimum=.15,Maximum=1,Value=MusicCoverGlowAmount(draft),TickFrequency=.05,IsSnapToTickEnabled=true};
         box.Children.Add(strength);
-        Action flags=()=>{draft.StudioMusicArt=artColor.IsChecked==true;draft.StudioMusicGlow=animation.IsChecked==true;draft.StudioMusicLight=strength.Value;redraw();};
-        foreach(var c in new[]{artColor,animation}){c.Checked+=(s,e)=>flags();c.Unchecked+=(s,e)=>flags();}
+        var bright=Option(box,L("Яркая пульсация под обложку","Bright cover pulse"),IsBrightCoverGlow(draft));
+        bright.Name="MusicBrightCoverPulse";
+        bright.ToolTip=L("Плавно усиливает цвета обложки во время воспроизведения. При выключенных анимациях свет остаётся статичным.",
+            "Softly pulses the album art colors during playback. When animations are disabled the glow remains steady.");
+        bright.IsEnabled=artColor.IsChecked==true;
+        Action flags=()=>{
+            draft.StudioMusicArt=artColor.IsChecked==true;draft.StudioMusicGlow=animation.IsChecked==true;
+            bright.IsEnabled=draft.StudioMusicArt;
+            draft.StudioMusicLight=strength.Value+(bright.IsChecked==true?1:0);redraw();
+        };
+        foreach(var c in new[]{artColor,animation,bright}){c.Checked+=(s,e)=>flags();c.Unchecked+=(s,e)=>flags();}
         strength.ValueChanged+=(s,e)=>flags();
     }
     static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
         if(!AllowMusicGlow(draft))return;
         var palette=draft.StudioMusicArt?SampleHaloPalette(image):new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
-        var halo=new LiveHalo();SetHaloPalette(halo,palette,Bound(draft.StudioMusicLight,.15,1),false);
+        var halo=new LiveHalo();SetHaloPalette(halo,palette,MusicCoverGlowAmount(draft),false,IsBrightCoverGlow(draft)&&draft.StudioMusicArt);
         frame.Background=FullCardGlow(frame.Background,halo.Main,halo.Edge);
     }
 }

@@ -97,7 +97,7 @@ public partial class Desk {
         var sharedStyle=StudioButton(L("Общий стиль виджетов","Shared widget style"),ShowLibraryWidgetStyles);
         sharedStyle.Name="OpenLibraryWidgetStyle";sharedStyle.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(sharedStyle,Dock.Right);header.Children.Add(sharedStyle);
-        var myPresets=StudioButton(L("Мои пресеты","My presets"),ShowSavedWidgetStyles);
+        var myPresets=StudioButton(L("Пресеты виджетов","Widget presets"),ShowSavedWidgetStyles);
         myPresets.Name="OpenSavedWidgetStyles";myPresets.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(myPresets,Dock.Right);header.Children.Add(myPresets);
         section=StudioTitle(SectionName("Библиотека"),31);header.Children.Add(section);
@@ -884,8 +884,8 @@ public partial class Desk {
         else if(material=="Сплошной цвет"){var fill=(SolidColorBrush)WidgetBrush(draft,"background",ColorBrush("#222931"));fill=fill.Clone();fill.Opacity=Bound(draft.MaterialOpacity,0,1);frame.Background=fill;frame.BorderThickness=new Thickness(0);}
         else if(material=="Пиксель"){frame.Background=PixelPaper();frame.BorderBrush=ColorBrush("#8FAC81");frame.BorderThickness=new Thickness(2);}
         else{
-            Brush b=material=="Под обои"?WallpaperAdaptive(draft,tile):FrostedWallpaper(draft,tile);
-            frame.Background=b;frame.BorderBrush=ColorBrush("#5ABECFDC");frame.BorderThickness=new Thickness(1);
+            Brush b=material=="Под обои"?AdaptiveWallpaperFill(draft,tile):FrostedWallpaper(draft,tile);
+            frame.Background=b;frame.BorderBrush=material=="Под обои"?AdaptiveWallpaperOutline(draft):ColorBrush("#5ABECFDC");frame.BorderThickness=new Thickness(1);
         }
         frame.CornerRadius=new CornerRadius(material=="Пиксель"?1:Math.Max(0,Math.Min(32,draft.MaterialRadius)));
     }

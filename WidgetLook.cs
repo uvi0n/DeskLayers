@@ -7,7 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 public sealed class WidgetLook {
-    public string Font="";
+    public string Font="",ClockLayout="classic";
+    public Dictionary<string,string> ElementFonts=new Dictionary<string,string>();
     public int LyricLines=2;
     public bool LyricKeepAll=true;
     public double MusicControlGap=6;
@@ -23,7 +24,7 @@ public sealed class WidgetLook {
     public string CalendarTodayMarker="fill",CalendarView="month";
     public List<CalendarAgendaEntry> CalendarEvents=new List<CalendarAgendaEntry>();
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WavePalette=WavePalette??"classic",WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
+        return new WidgetLook{Font=Font??"",ClockLayout=ClockLayout??"classic",ElementFonts=new Dictionary<string,string>(ElementFonts??new Dictionary<string,string>()),MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WavePalette=WavePalette??"classic",WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,LyricOffsetMs=LyricOffsetMs,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill",CalendarView=CalendarView??"month",CalendarEvents=(CalendarEvents??new List<CalendarAgendaEntry>()).Where(x=>x!=null).Take(64).Select(x=>x.Copy()).ToList()};
     }
 }
 public partial class Desk {
@@ -46,6 +47,23 @@ public partial class Desk {
     static FontFamily WidgetFont(Placement pos,string fallback){
         string font=pos!=null&&pos.Look!=null?pos.Look.Font:null;
         return new FontFamily(String.IsNullOrWhiteSpace(font)||font==DefaultFont?fallback:font);
+    }
+    static readonly string[] clockLayoutKeys={"classic","weekday-hero","date-hero","time-hero"};
+    static int ClockLayoutIndex(Placement pos){
+        return Math.Max(0,Array.IndexOf(clockLayoutKeys,pos!=null&&pos.Look!=null?pos.Look.ClockLayout:null));
+    }
+    static string WidgetElementFontName(Placement pos,string role){
+        string custom;
+        return pos!=null&&pos.Look!=null&&pos.Look.ElementFonts!=null&&!String.IsNullOrEmpty(role)&&
+            pos.Look.ElementFonts.TryGetValue(role,out custom)&&!String.IsNullOrWhiteSpace(custom)&&custom.Length<=120?custom:null;
+    }
+    static FontFamily WidgetElementFont(Placement pos,string role,string fallback){
+        var custom=WidgetElementFontName(pos,role);
+        if(custom!=null){
+            try{return new FontFamily(custom);}catch(ArgumentException){}
+        }
+        if(role=="weekday"&&ClockLayoutIndex(pos)>0)return new FontFamily("Bahnschrift, Segoe UI");
+        return WidgetFont(pos,fallback);
     }
     static string[][] VisualParts(string id){
         id=WidgetKind(id);
@@ -87,28 +105,76 @@ public partial class Desk {
         if(draft.Look==null)draft.Look=new WidgetLook();
         var fontBody=new StackPanel();box.Children.Add(fontBody);fontSection=fontBody;
         string defaultFontLabel=L(DefaultFont,"Default");
-        string selected=String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont?defaultFontLabel:draft.Look.Font;
-        var all=new[]{defaultFontLabel}.Concat(installedWidgetFonts.Value).Concat(new[]{selected}).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        string inheritLabel=L("Общий шрифт / стиль","Widget font / style");
+        var fontRoles=id=="clock"?new[]{new[]{"time",L("Цифры часов","Time digits")},new[]{"weekday",L("День недели","Weekday")},new[]{"date",L("Дата","Date")}}:
+            id=="calendar"?new[]{new[]{"weekdays",L("Дни недели над сеткой","Weekday headers")},new[]{"month-nav",L("Месяц","Month")},new[]{"days",L("Числа","Dates")}}:new string[0][];
+        Action refreshLayoutSample=()=>{};
+        if(id=="clock"){
+            fontBody.Children.Add(StudioTitle(L("Композиция часов","Clock layout"),15));
+            var arrangement=new ComboBox{Name="ClockLayoutChoice",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{
+                L("Обычная","Classic"),L("Большой день недели","Big weekday"),
+                L("Большой день недели · дата сверху","Big weekday · date above"),
+                L("Большой день недели · время сверху","Big weekday · time above")},SelectedIndex=ClockLayoutIndex(draft)};
+            fontBody.Children.Add(arrangement);
+            arrangement.SelectionChanged+=(sender,eventArgs)=>{
+                if(arrangement.SelectedIndex>=0){draft.Look.ClockLayout=clockLayoutKeys[arrangement.SelectedIndex];refreshLayoutSample();redraw();}
+            };
+        }
+        string activeFontRole=null,selected=defaultFontLabel;
+        string[] all=null;
         fontBody.Children.Add(StudioTitle(L("Шрифт виджета","Widget font"),15));
+        ComboBox targets=null;
+        if(fontRoles.Length>0){
+            targets=new ComboBox{Name="WidgetFontTarget",ItemsSource=new[]{L("Весь виджет","Whole widget")}.Concat(fontRoles.Select(x=>x[1])).ToArray(),
+                SelectedIndex=0,Margin=new Thickness(0,4,0,3)};
+            System.Windows.Automation.AutomationProperties.SetName(targets,L("Для какого элемента выбрать шрифт","Choose the element whose font to change"));
+            fontBody.Children.Add(targets);
+        }
         var searchFont=new TextBox{Name="WidgetFontSearch",Margin=new Thickness(0,6,0,3),ToolTip=L("Начните вводить название","Type part of a font name")};
         var searchHint=Label(L("Поиск по установленным шрифтам","Search installed fonts"),12,StudioMuted);
         searchHint.Margin=new Thickness(0,4,0,0);fontBody.Children.Add(searchHint);fontBody.Children.Add(searchFont);
-        var fonts=new ComboBox{Name="WidgetFontChoice",ItemsSource=all,SelectedItem=selected,ItemTemplate=fontChoice,Margin=new Thickness(0,3,0,7),IsTextSearchEnabled=true,MaxDropDownHeight=240};
+        var fonts=new ComboBox{Name="WidgetFontChoice",ItemTemplate=fontChoice,Margin=new Thickness(0,3,0,7),IsTextSearchEnabled=true,MaxDropDownHeight=240};
         System.Windows.Automation.AutomationProperties.SetName(fonts,L("Выбрать шрифт","Choose a font"));fontBody.Children.Add(fonts);
-        var fontSample=Label(L("Аа Бб Вв · Aa Bb Cc · 12:45","Aa Bb Cc · Аа Бб Вв · 12:45"),21,StudioText);
+        var fontSample=Label("",21,StudioText);
         var sampleFrame=StudioCard(fontSample,9);sampleFrame.Margin=new Thickness(0,0,0,12);fontBody.Children.Add(sampleFrame);
         var noMatch=Label(L("Шрифт не найден.","No matching fonts."),12,StudioMuted);noMatch.Visibility=Visibility.Collapsed;fontBody.Children.Insert(fontBody.Children.Count-1,noMatch);
-        Action showSample=()=>fontSample.FontFamily=WidgetFont(draft,WidgetTheme(draft)=="Pixel Arcade"?"Consolas":"Segoe UI");showSample();
-        bool filtering=false;
-        fonts.SelectionChanged+=(sender,eventArgs)=>{
-            if(filtering||!(fonts.SelectedItem is string))return;selected=(string)fonts.SelectedItem;
-            draft.Look.Font=selected==defaultFontLabel?"":selected;showSample();redraw();
+        Action showSample=()=>{
+            string fallback=WidgetTheme(draft)=="Pixel Arcade"?"Consolas":"Segoe UI";
+            fontSample.FontFamily=activeFontRole==null?WidgetFont(draft,fallback):WidgetElementFont(draft,activeFontRole,fallback);
+            fontSample.Text=activeFontRole=="weekday"?ClockWeekdayCaption(draft,new DateTime(2026,12,4)):
+                activeFontRole=="time"?"18:48":activeFontRole=="date"?ClockDateCaption(draft,new DateTime(2026,12,4)):
+                activeFontRole=="weekdays"?L("Пн · Ср · Пт","Mon · Wed · Fri"):activeFontRole=="month-nav"?L("Декабрь 2026","December 2026"):
+                activeFontRole=="days"?"01 · 14 · 30":L("Аа Бб Вв · Aa Bb Cc · 12:45","Aa Bb Cc · Аа Бб Вв · 12:45");
         };
-        searchFont.TextChanged+=(sender,eventArgs)=>{
+        refreshLayoutSample=showSample;
+        bool filtering=false;
+        Action applyFilter=()=>{
             string q=searchFont.Text.Trim();var hits=all.Where(name=>name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0).ToArray();
             filtering=true;fonts.ItemsSource=hits;fonts.SelectedItem=selected;filtering=false;
             noMatch.Visibility=ShowIf(hits.Length==0);
         };
+        Action refreshTarget=()=>{
+            string fallback=activeFontRole==null?defaultFontLabel:inheritLabel;
+            string saved=activeFontRole==null?draft.Look.Font:WidgetElementFontName(draft,activeFontRole);
+            selected=String.IsNullOrWhiteSpace(saved)||saved==DefaultFont?fallback:saved;
+            all=new[]{fallback}.Concat(installedWidgetFonts.Value).Concat(new[]{selected}).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
+            applyFilter();showSample();
+        };
+        refreshTarget();
+        if(targets!=null)targets.SelectionChanged+=(sender,eventArgs)=>{
+            activeFontRole=targets.SelectedIndex<=0?null:fontRoles[targets.SelectedIndex-1][0];
+            refreshTarget();
+        };
+        fonts.SelectionChanged+=(sender,eventArgs)=>{
+            if(filtering||!(fonts.SelectedItem is string))return;selected=(string)fonts.SelectedItem;
+            if(activeFontRole==null)draft.Look.Font=selected==defaultFontLabel?"":selected;
+            else{
+                if(draft.Look.ElementFonts==null)draft.Look.ElementFonts=new Dictionary<string,string>();
+                if(selected==inheritLabel)draft.Look.ElementFonts.Remove(activeFontRole);else draft.Look.ElementFonts[activeFontRole]=selected;
+            }
+            showSample();redraw();
+        };
+        searchFont.TextChanged+=(sender,eventArgs)=>applyFilter();
         searchFont.KeyDown+=(sender,eventArgs)=>{
             if(eventArgs.Key!=System.Windows.Input.Key.Down && eventArgs.Key!=System.Windows.Input.Key.Enter)return;
             if(fonts.Items.Count==0)return;
@@ -287,6 +353,10 @@ public partial class Desk {
     }
     static ClockTextExtent FitClockFonts(double width,double height,double scale,Thickness padding,Thickness border,
         Typeface digits,Typeface secondary,bool showTime,bool showWeekday,bool showDate){
+        return FitClockFonts(width,height,scale,padding,border,digits,secondary,secondary,showTime,showWeekday,showDate);
+    }
+    static ClockTextExtent FitClockFonts(double width,double height,double scale,Thickness padding,Thickness border,
+        Typeface digits,Typeface weekdays,Typeface dates,bool showTime,bool showWeekday,bool showDate){
         width=Double.IsNaN(width)||Double.IsInfinity(width)||width<=0?218:width;
         height=Double.IsNaN(height)||Double.IsInfinity(height)||height<=0?105:height;
         scale=ClockScale(scale);
@@ -294,9 +364,10 @@ public partial class Desk {
         double insideHeight=Math.Max(1,height/scale-padding.Top-padding.Bottom-border.Top-border.Bottom-2);
         bool metadata=showWeekday||showDate;
         var number=ClockNumberExtent(digits);
-        var side=metadata?ClockMetaExtent(secondary):null;
-        double combinedWidth=metadata?(showWeekday?side[0].Width:0)+(showDate?side[1].Width:0):1;
-        double combinedHeight=metadata?Math.Max(showWeekday?side[0].Height:0,showDate?side[1].Height:0):0;
+        var day=showWeekday?ClockMetaExtent(weekdays)[0]:new ClockTextExtent();
+        var date=showDate?ClockMetaExtent(dates)[1]:new ClockTextExtent();
+        double combinedWidth=metadata?day.Width+date.Width:1;
+        double combinedHeight=metadata?Math.Max(day.Height,date.Height):0;
         double sideLimit=metadata?(insideWidth-(showWeekday&&showDate?9:0))/Math.Max(.1,combinedWidth):0;
         double preferred=Bound(46*Math.Min(width/218,height/(metadata?105:82)),1,250);
         Func<double,double> metaSize=digitsSize=>metadata?Math.Max(1,Math.Min(45,Math.Min(sideLimit,showTime?digitsSize*.32:preferred*.52))):1;
@@ -326,6 +397,90 @@ public partial class Desk {
         CheckStudio(visible.Width>1&&plain.Width>=visible.Width&&visible.Height>1&&
             new[]{"02:48","08:58","23:59"}.All(run=>MeasureClockText(run,digits).Width*plain.Width<interior),
             "Clock fits the widest digits inside narrow scaled frames irrespective of the time");
+        var draft=new Placement{Look=new WidgetLook{ClockLayout="date-hero"}};
+        draft.Look.ElementFonts["weekday"]="Consolas";draft.Look.ElementFonts["time"]="Georgia";
+        var root=new StackPanel();var row=new StackPanel{Orientation=Orientation.Horizontal};
+        var time=new TextBlock();var day=new TextBlock();var date=new TextBlock();
+        PaintClockCaptions(draft,new DateTime(2026,12,4),time,day,date,"18:48");
+        ApplyClockTypography(root,row,draft,time,day,date,340,150,1,new Thickness(4),new Thickness(1),"Segoe UI");
+        CheckStudio(root.Children[0]==date&&root.Children[1]==day&&root.Children[2]==time&&day.FontSize>time.FontSize&&
+            day.Text.Contains("\u2009")&&date.Text.Contains("2026")&&day.FontFamily.Source=="Consolas"&&time.FontFamily.Source=="Georgia",
+            "Hero clock renders larger localized weekday, custom fonts, and its selected layout");
+        var copy=draft.Look.Copy();draft.Look.ClockLayout="classic";draft.Look.ElementFonts.Remove("weekday");
+        PaintClockCaptions(draft,new DateTime(2026,12,4),time,day,date,"18:48");
+        ApplyClockTypography(root,row,draft,time,day,date,340,150,1,new Thickness(4),new Thickness(1),"Segoe UI");
+        CheckStudio(root.Children[0]==time&&row.Children[0]==day&&row.Children[1]==date&&!day.Text.Contains("\u2009")&&
+            copy.ClockLayout=="date-hero"&&copy.ElementFonts["weekday"]=="Consolas","Classic clock restores its composition and presets copy fonts by value");
+    }
+    static readonly Dictionary<Typeface,ClockTextExtent> clockHeroWeekdayExtents=new Dictionary<Typeface,ClockTextExtent>();
+    static readonly Dictionary<Typeface,ClockTextExtent> clockHeroDateExtents=new Dictionary<Typeface,ClockTextExtent>();
+    static string SpaceClockCaption(string caption){
+        return String.Join("\u2009",caption.Select(c=>c.ToString()));
+    }
+    static string ClockWeekdayCaption(Placement pos,DateTime now){
+        string value=now.ToString("dddd",widgetRussian);
+        return ClockLayoutIndex(pos)==0?value:SpaceClockCaption(value.ToUpper(widgetRussian));
+    }
+    static string ClockDateCaption(Placement pos,DateTime now){
+        return ClockLayoutIndex(pos)==0?now.ToString("d MMMM",widgetRussian):now.ToString("d MMM yyyy",widgetRussian).ToUpper(widgetRussian);
+    }
+    static void PaintClockCaptions(Placement pos,DateTime now,TextBlock time,TextBlock day,TextBlock date,string sampleTime=null){
+        time.Text=sampleTime??now.ToString("HH:mm");
+        day.Text=ClockWeekdayCaption(pos,now);date.Text=ClockDateCaption(pos,now);
+    }
+    static ClockTextExtent ClockHeroExtent(Typeface font,bool weekday){
+        var cache=weekday?clockHeroWeekdayExtents:clockHeroDateExtents;ClockTextExtent value;
+        if(cache.TryGetValue(font,out value))return value;
+        var samples=weekday?UiCulture.DateTimeFormat.DayNames.Select(x=>SpaceClockCaption(x.ToUpper(widgetRussian))):
+            Enumerable.Range(1,12).Select(m=>new DateTime(2088,m,28).ToString("d MMM yyyy",widgetRussian).ToUpper(widgetRussian));
+        var runs=samples.Select(x=>MeasureClockText(x,font)).ToArray();
+        value=new ClockTextExtent(runs.Max(x=>x.Width)*1.06,runs.Max(x=>x.Height)*1.08);cache[font]=value;return value;
+    }
+    static double ClockHeroSize(double width,double height,double scale,Thickness padding,Thickness border,
+        Typeface digits,Typeface day,Typeface date,bool showTime,bool showDay,bool showDate){
+        width=ValidDesktopDimension(width)?width:218;height=ValidDesktopDimension(height)?height:105;scale=ClockScale(scale);
+        var number=showTime?ClockNumberExtent(digits):new ClockTextExtent();
+        var word=showDay?ClockHeroExtent(day,true):new ClockTextExtent();
+        var caption=showDate?ClockHeroExtent(date,false):new ClockTextExtent();
+        double insideWidth=Math.Max(1,width/scale-padding.Left-padding.Right-border.Left-border.Right-2);
+        double insideHeight=Math.Max(1,height/scale-padding.Top-padding.Bottom-border.Top-border.Bottom-8);
+        double neededWidth=Math.Max(word.Width,Math.Max(number.Width*.48,caption.Width*.32));
+        double neededHeight=word.Height+number.Height*.48+caption.Height*.32;
+        return Bound(Math.Min(insideWidth/Math.Max(.1,neededWidth),insideHeight/Math.Max(.1,neededHeight)),1,250);
+    }
+    static Typeface ClockTypeface(TextBlock label){return new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch);}
+    static void ArrangeClockParts(StackPanel root,StackPanel row,TextBlock time,TextBlock weekday,TextBlock date,int layout){
+        UIElement[] target=layout==0?new UIElement[]{time,row}:layout==2?new UIElement[]{date,weekday,time,row}:
+            layout==3?new UIElement[]{time,weekday,date,row}:new UIElement[]{weekday,date,time,row};
+        UIElement[] rowTarget=layout==0?new UIElement[]{weekday,date}:new UIElement[0];
+        if(!root.Children.Cast<UIElement>().SequenceEqual(target)||!row.Children.Cast<UIElement>().SequenceEqual(rowTarget)){
+            row.Children.Clear();root.Children.Clear();
+            foreach(UIElement item in rowTarget)row.Children.Add(item);
+            foreach(UIElement item in target)root.Children.Add(item);
+        }
+    }
+    static void ApplyClockTypography(StackPanel root,StackPanel row,Placement pos,TextBlock time,TextBlock weekday,TextBlock date,
+        double width,double height,double scale,Thickness padding,Thickness border,string fallback){
+        int layout=ClockLayoutIndex(pos);
+        bool showTime=WidgetPart(pos,"time"),showDay=WidgetPart(pos,"weekday"),showDate=WidgetPart(pos,"date");
+        ArrangeClockParts(root,row,time,weekday,date,layout);
+        foreach(var label in new[]{time,weekday,date}){
+            label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.None;
+            label.HorizontalAlignment=HorizontalAlignment.Center;label.TextAlignment=TextAlignment.Center;
+        }
+        time.FontFamily=WidgetElementFont(pos,"time",fallback);weekday.FontFamily=WidgetElementFont(pos,"weekday",fallback);date.FontFamily=WidgetElementFont(pos,"date",fallback);
+        time.FontWeight=FontWeights.SemiBold;weekday.FontWeight=layout==0?FontWeights.Normal:FontWeights.Bold;date.FontWeight=FontWeights.Normal;
+        time.Visibility=ShowIf(showTime);weekday.Visibility=ShowIf(showDay);date.Visibility=ShowIf(showDate);
+        row.Visibility=ShowIf(layout==0&&(showDay||showDate));
+        time.Margin=date.Margin=new Thickness(0,1,0,1);
+        weekday.Margin=new Thickness(0,1,layout==0&&showDay&&showDate?9:0,1);
+        if(layout==0){
+            var sizes=FitClockFonts(width,height,scale,padding,border,ClockTypeface(time),ClockTypeface(weekday),ClockTypeface(date),showTime,showDay,showDate);
+            time.FontSize=sizes.Width;weekday.FontSize=date.FontSize=sizes.Height;
+        }else{
+            double hero=ClockHeroSize(width,height,scale,padding,border,ClockTypeface(time),ClockTypeface(weekday),ClockTypeface(date),showTime,showDay,showDate);
+            time.FontSize=Math.Max(1,hero*.48);weekday.FontSize=hero;date.FontSize=Math.Max(1,hero*.32);
+        }
     }
     void ClockLooks(Window w,Placement pos){ClockLooks(w,pos,clock,clockDay,date);}
     void ClockLooks(Window w,Placement pos,TextBlock clock,TextBlock clockDay,TextBlock date){
@@ -333,19 +488,15 @@ public partial class Desk {
         var accent=ThemeWidgetAccent(pos);
         clock.Foreground=WidgetBrush(pos,"time",WidgetBrush(pos,"text",ThemeWidgetInk(pos)));
         clockDay.Foreground=WidgetBrush(pos,"weekday",accent);date.Foreground=WidgetBrush(pos,"date",accent);
-        bool showTime=WidgetPart(pos,"time"),showWeekday=WidgetPart(pos,"weekday"),showDate=WidgetPart(pos,"date");
-        clock.Visibility=ShowIf(showTime);clockDay.Visibility=ShowIf(showWeekday);date.Visibility=ShowIf(showDate);
-        var secondary=(Panel)clockDay.Parent;secondary.Visibility=ShowIf(showWeekday||showDate);
-        bool separate=showWeekday&&showDate;
-        clockDay.Margin=new Thickness(0,1,separate?9:0,1);
-        var frame=(Border)w.Content;
+        var frame=(Border)w.Content;var root=clock.Parent as StackPanel;
+        if(root==null)return;var side=root.Children.OfType<StackPanel>().FirstOrDefault();if(side==null)return;
         double width=w.ActualWidth>0?w.ActualWidth:w.Width,height=w.ActualHeight>0?w.ActualHeight:w.Height;
         double scale=ClockScale(pos.Scale>0?pos.Scale:p.Scale);
         frame.Padding=ClockContentPadding(width>0?width:218,height>0?height:105,scale);
-        var sizes=FitClockFonts(width,height,scale,frame.Padding,frame.BorderThickness,
-            new Typeface(clock.FontFamily,clock.FontStyle,clock.FontWeight,clock.FontStretch),new Typeface(date.FontFamily,date.FontStyle,date.FontWeight,date.FontStretch),
-            showTime,showWeekday,showDate);
-        clock.FontSize=sizes.Width;clockDay.FontSize=date.FontSize=sizes.Height;
+        root.VerticalAlignment=ClockLayoutIndex(pos)==0?VerticalAlignment.Stretch:VerticalAlignment.Center;
+        PaintClockCaptions(pos,DateTime.Now,clock,clockDay,date);
+        ApplyClockTypography(root,side,pos,clock,clockDay,date,width,height,scale,frame.Padding,frame.BorderThickness,
+            WidgetTheme(pos)=="Pixel Arcade"?"Consolas":"Segoe UI");
     }
     void ApplyWeatherLooks(Placement pos){
         if(weather==null)return;
