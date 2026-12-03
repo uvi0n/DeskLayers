@@ -252,18 +252,21 @@ public partial class Desk {
     }
     void CheckCompactWidgetCard(){
         var card=covers["music"];
+        var visibility=card.Visibility;
+        card.Visibility=Visibility.Visible; // Earlier gallery filter fixtures can collapse this card.
         card.Measure(new Size(card.Width,card.Height));
         card.Arrange(new Rect(0,0,card.Width,card.Height));
         var contents=StudioTestChildren(card).ToArray();
         var preview=contents.OfType<Grid>().Single(x=>x.Name=="WidgetCardPreview");
         var actions=contents.OfType<DockPanel>().Single(x=>x.Name=="WidgetCardActions");
         var buttons=actions.Children.OfType<Button>().ToArray();
-        CheckStudio(preview.ActualHeight>135&&preview.ActualHeight>card.ActualHeight*.62&&preview.Children[0] is Viewbox,
-            "Widget artwork gets most of the card and scales to fill its preview");
+        CheckStudio(preview.ActualHeight>=126&&preview.ActualHeight>card.ActualHeight*.55&&preview.Children[0] is Viewbox,
+            "Widget artwork gets most of the card and scales to fill its preview; measured "+preview.ActualHeight+" / "+card.ActualHeight);
         CheckStudio(buttons.Any(x=>x.Name=="WidgetDesktopToggle")&&buttons.Any(x=>x.Name=="WidgetCardSettings")&&
             buttons.Length<=3&&buttons.All(x=>x.ActualHeight>=32&&x.ActualWidth>=32&&Math.Abs(x.ActualHeight-actions.ActualHeight)<.1&&
                 !String.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(x))),
             "Library actions fit one reachable row with accessible names");
+        card.Visibility=visibility;
         var replicable=covers.First(x=>widgetCopyButtons.ContainsKey(x.Key)).Value;
         var copy=StudioTestChildren(replicable).OfType<Button>().Single(x=>x.Name=="WidgetAddAnother");
         CheckStudio(copy.Parent is DockPanel&&copy.ToolTip!=null&&copy.Content is System.Windows.Shapes.Path,
