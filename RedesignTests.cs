@@ -557,7 +557,7 @@ public partial class Desk {
             weatherPos.Locked=true;CheckStudio(!d.SetLayoutDraft("weather",new Point(400,200)),"Locked widgets cannot move");weatherPos.Locked=false;
             d.refreshPlacementPage();measure();CheckStudio(d.RememberLayout("Фокус")==null&&d.RememberLayout("фокус")!=null,"Named preset and duplicate guard");
             capture("03-my-widgets");
-            StudioTestClick(d.studioContent,"Сбросить изменения");CheckStudio(d.layoutDraft.Count==0&&weatherPos.X==homePosition.X,"Discard keeps the layout");
+            var discardMapDraft=StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapDiscard");CheckStudio(discardMapDraft.Visibility==Visibility.Visible&&discardMapDraft.IsEnabled,"Discard is accessible for a draft");discardMapDraft.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));CheckStudio(d.layoutDraft.Count==0&&weatherPos.X==homePosition.X,"Discard keeps the layout");
             d.SetLayoutDraft("weather",new Point(250,160));d.refreshPlacementPage();StudioTestClick(d.studioContent,"Применить раскладку");
             CheckStudio(d.layoutDraft.Count==0&&weatherPos.X==250&&weatherPos.Y==160&&d.tiles["weather"].Left==250,"Apply moves only saved layout");
             weatherPos.X=300;weatherPos.Y=210;d.tiles["weather"].Left=300;d.tiles["weather"].Top=210;
