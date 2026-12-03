@@ -53,6 +53,217 @@ static class DesktopWallpaperInstall {
         public StaticMonitor(string id,int left,int top,int width,int height){Id=id;Left=left;Top=top;Width=width;Height=height;}
     }
 
+    const string CatalogStore="Slot\\CatalogWallpapers";
+    static string CatalogDirectory(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),CatalogStore);}
+    static string CatalogName(int pageId,string sha){
+        if(pageId<=0||String.IsNullOrEmpty(sha)||(sha.Length!=31&&sha.Length!=40))return null;
+        if(!sha.All(c=>c>='0'&&c<='9'||sha.Length==31&&c>='a'&&c<='z'||sha.Length==40&&Uri.IsHexDigit(c)))return null;
+        return pageId.ToString(System.Globalization.CultureInfo.InvariantCulture)+"-"+sha.ToLowerInvariant()+".png";
+    }
+    static string CatalogPath(string store,int pageId,string sha){
+        var name=CatalogName(pageId,sha);
+        return name==null?null:Path.Combine(store,name);
+    }
+    internal static string CatalogWallpaperPath(int pageId,string sha){return CatalogPath(CatalogDirectory(),pageId,sha);}
+    internal static bool CatalogWallpaperDownloaded(int pageId,string sha){
+        return DesktopWallpaperSource.SafeFile(CatalogWallpaperPath(pageId,sha),CatalogDirectory());
+    }
+    internal static Task<DesktopWallpaperInstallResult> SaveCatalogWallpaperAsync(int pageId,string sha,BitmapSource image){
+        var path=CatalogWallpaperPath(pageId,sha);
+        if(path==null||!IsUsableBitmap(image))return Completed(DesktopWallpaperInstallStatus.InvalidImage);
+        if(!image.IsFrozen){
+            image=image.CloneCurrentValue();if(!image.CanFreeze)return Completed(DesktopWallpaperInstallStatus.InvalidImage);image.Freeze();
+        }
+        BitmapSource artwork=image;
+        return InBackground(()=>{
+            var store=EnsurePrivateDirectory(CatalogDirectory());
+            if(store==null)return Result(DesktopWallpaperInstallStatus.LocalStorageError);
+            if(!DesktopWallpaperSource.SafeFile(path,store)){
+                var encoded=EncodePng(artwork);
+                if(encoded.LongLength>128L*1024*1024)return Result(DesktopWallpaperInstallStatus.LocalStorageError);
+                long total=0;int count=0;
+                foreach(var f in new DirectoryInfo(store).EnumerateFiles("*.png")){
+                    if(!DesktopWallpaperSource.SafeFile(f.FullName,store))continue;
+                    total+=f.Length;count++;
+                    if(count>=160||total>768L*1024*1024-encoded.LongLength)return Result(DesktopWallpaperInstallStatus.LocalStorageError);
+                }
+                WriteCatalogBytes(path,store,encoded,false);
+            }
+            return new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.Applied,false,path);
+        });
+    }
+    static void WriteCatalogBytes(string path,string store,byte[] bytes,bool replace){
+        if(!String.Equals(Path.GetDirectoryName(path),store,StringComparison.OrdinalIgnoreCase)||!DesktopWallpaperSource.NoReparsePoints(store))
+            throw new IOException("Unexpected wallpaper destination.");
+        try{
+            if((File.GetAttributes(path)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
+                throw new IOException("Wallpaper destination is not an ordinary file.");
+        }catch(FileNotFoundException){}
+        var temp=Path.Combine(store,Guid.NewGuid().ToString("N")+".tmp");
+        try{
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){output.Write(bytes,0,bytes.Length);}
+            if(replace&&DesktopWallpaperSource.SafeFile(path,store))File.Replace(temp,path,null);
+            else File.Move(temp,path);
+        }finally{
+            if(DesktopWallpaperSource.SafeFile(temp,store))File.Delete(temp);
+        }
+    }
+    static T WithDesktopWallpaper<T>(Func<IDesktopWallpaper,T> operation,T fallback){
+        object instance=null;
+        try{
+            instance=Activator.CreateInstance(Type.GetTypeFromCLSID(DesktopWallpaperClass,true));
+            return operation((IDesktopWallpaper)instance);
+        }catch(COMException){return fallback;}
+        catch(InvalidCastException){return fallback;}
+        finally{if(instance!=null&&Marshal.IsComObject(instance))Marshal.ReleaseComObject(instance);}
+    }
+    internal static Task<string[]> CatalogActiveWallpaperFilesAsync(){
+        var completion=new TaskCompletionSource<string[]>();
+        var worker=new Thread(delegate(){
+            string[] result=null;
+            try{result=WithDesktopWallpaper(ReadWindowsWallpapers,(string[])null);}
+            catch(Exception e){if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;}
+            completion.TrySetResult(result);
+        });
+        worker.IsBackground=true;worker.Name="Slot wallpaper state";
+        try{worker.SetApartmentState(ApartmentState.STA);worker.Start();}
+        catch(InvalidOperationException){completion.TrySetResult(null);}
+        return completion.Task;
+    }
+    static bool CatalogSameFile(string a,string b){
+        return String.Equals(DesktopWallpaperSource.LocalAbsolute(a),b,StringComparison.OrdinalIgnoreCase);
+    }
+    internal static async Task<bool> CatalogWallpaperActiveAsync(int pageId,string sha){
+        var path=CatalogWallpaperPath(pageId,sha);
+        if(path==null)return false;
+        var active=await CatalogActiveWallpaperFilesAsync();
+        return active!=null&&active.Any(x=>CatalogSameFile(x,path));
+    }
+    static string ReadCatalogMonitorWallpaper(IDesktopWallpaper desktop,string id){
+        IntPtr raw;
+        int result=desktop.GetWallpaper(id,out raw);
+        var path=ReadDesktopText(raw);
+        if(result!=0)throw new IOException("Cannot read the current display background.");
+        return path;
+    }
+    static bool CatalogMonitorAttached(IDesktopWallpaper desktop,string id){
+        DesktopRect bounds;
+        return desktop.GetMonitorRECT(id,out bounds)==0&&ValidDesktopBounds(bounds);
+    }
+    static Dictionary<string,string> ReadCatalogPrevious(string path,string store){
+        string record=path+".previous.json";
+        var empty=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        if(!DesktopWallpaperSource.SafeFile(record,store)||new FileInfo(record).Length>128*1024)return empty;
+        try{
+            var json=new JavaScriptSerializer{MaxJsonLength=128*1024,RecursionLimit=8};
+            var data=json.Deserialize<Dictionary<string,string>>(File.ReadAllText(record));
+            if(data!=null)foreach(var e in data.Take(128))if(!String.IsNullOrEmpty(e.Key)&&e.Key.Length<=1000)empty[e.Key]=e.Value;
+        }catch(ArgumentException){}catch(InvalidOperationException){}
+        return empty;
+    }
+    static string CatalogRestoreTarget(string previous,string path,string store){
+        var before=DesktopWallpaperSource.LocalAbsolute(previous);
+        if(before!=null&&!CatalogSameFile(before,path)&&DesktopWallpaperSource.IsFixedLocalPath(before)&&
+            DesktopWallpaperSource.NoReparsePoints(before)&&File.Exists(before))return before;
+        // An absent original is represented by a quiet neutral bitmap rather than disabling all monitors.
+        var neutral=Path.Combine(store,"neutral.png");
+        if(!DesktopWallpaperSource.SafeFile(neutral,store)){
+            const int count=64;
+            byte[] pixels=new byte[count*count*4];
+            for(int i=0;i<pixels.Length;i+=4){pixels[i]=33;pixels[i+1]=27;pixels[i+2]=23;pixels[i+3]=255;}
+            var image=BitmapSource.Create(count,count,96,96,PixelFormats.Bgra32,null,pixels,count*4);
+            WriteCatalogBytes(neutral,store,EncodePng(image),false);
+        }
+        return DesktopWallpaperSource.SafeFile(neutral,store)?neutral:null;
+    }
+    internal static Task<DesktopWallpaperInstallResult> ApplyCatalogWallpaperAsync(int pageId,string sha,string monitorId=null){
+        var path=CatalogWallpaperPath(pageId,sha);
+        return InBackground(()=>WithDesktopWallpaper(desktop=>{
+            var store=CatalogDirectory();
+            if(!DesktopWallpaperSource.SafeFile(path,store))return Result(DesktopWallpaperInstallStatus.InvalidImage);
+            var ids=ReadWindowsMonitorIds(desktop);
+            if(ids==null)return Result(DesktopWallpaperInstallStatus.WindowsRejected);
+            var targets=ids.Where(id=>(monitorId==null||String.Equals(id,monitorId,StringComparison.OrdinalIgnoreCase))&&CatalogMonitorAttached(desktop,id)).ToArray();
+            if(targets.Length==0)return Result(DesktopWallpaperInstallStatus.MonitorUnavailable);
+            var before=ReadCatalogPrevious(path,store);
+            foreach(var id in targets){
+                var current=ReadCatalogMonitorWallpaper(desktop,id);
+                if(!CatalogSameFile(current,path))before[id]=current;
+            }
+            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(before));
+            if(bytes.Length>128*1024)return Result(DesktopWallpaperInstallStatus.LocalStorageError);
+            WriteCatalogBytes(path+".previous.json",store,bytes,true);
+            bool succeeded=true;
+            foreach(var id in targets){
+                if(!CatalogMonitorAttached(desktop,id)||desktop.SetWallpaper(id,path)!=0)succeeded=false;
+            }
+            if(!succeeded)return Result(DesktopWallpaperInstallStatus.WindowsRejected);
+            bool engineRunning;
+            using(var running=DesktopWallpaperSource.FindRunningEngine())engineRunning=running!=null;
+            return new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.Applied,engineRunning,path,monitorId);
+        },Result(DesktopWallpaperInstallStatus.WindowsRejected)));
+    }
+    internal static Task<DesktopWallpaperInstallResult> TurnOffCatalogWallpaperAsync(int pageId,string sha){
+        var path=CatalogWallpaperPath(pageId,sha);
+        return InBackground(()=>WithDesktopWallpaper(desktop=>{
+            var store=CatalogDirectory();
+            if(!DesktopWallpaperSource.SafeFile(path,store))return Result(DesktopWallpaperInstallStatus.InvalidImage);
+            var ids=ReadWindowsMonitorIds(desktop);
+            if(ids==null||ids.Length==0)return Result(DesktopWallpaperInstallStatus.WindowsRejected);
+            var previous=ReadCatalogPrevious(path,store);
+            bool failed=false;
+            foreach(var id in ids){
+                if(!CatalogSameFile(ReadCatalogMonitorWallpaper(desktop,id),path))continue;
+                if(!CatalogMonitorAttached(desktop,id)){failed=true;continue;}
+                string remembered;previous.TryGetValue(id,out remembered);
+                var restore=CatalogRestoreTarget(remembered,path,store);
+                if(restore==null){failed=true;continue;}
+                // Do not touch a desktop changed by Windows or another app in the meantime.
+                if(CatalogSameFile(ReadCatalogMonitorWallpaper(desktop,id),path)&&desktop.SetWallpaper(id,restore)!=0)failed=true;
+            }
+            return Result(failed?DesktopWallpaperInstallStatus.WindowsRejected:DesktopWallpaperInstallStatus.Applied);
+        },Result(DesktopWallpaperInstallStatus.WindowsRejected)));
+    }
+    internal static Task<DesktopWallpaperInstallResult> DeleteCatalogWallpaperAsync(int pageId,string sha){
+        var path=CatalogWallpaperPath(pageId,sha);
+        return InBackground(()=>WithDesktopWallpaper(desktop=>{
+            var store=CatalogDirectory();
+            if(!DesktopWallpaperSource.SafeFile(path,store))return Result(DesktopWallpaperInstallStatus.InvalidImage);
+            var active=ReadWindowsWallpapers(desktop);
+            if(active==null)return Result(DesktopWallpaperInstallStatus.WindowsRejected);
+            if(active.Any(x=>CatalogSameFile(x,path)))return Result(DesktopWallpaperInstallStatus.Busy);
+            File.Delete(path);
+            if(DesktopWallpaperSource.SafeFile(path+".previous.json",store))File.Delete(path+".previous.json");
+            return Result(DesktopWallpaperInstallStatus.Applied);
+        },Result(DesktopWallpaperInstallStatus.WindowsRejected)));
+    }
+
+    internal static bool CheckCatalogWallpaperFiles(string temporaryRoot){
+        var store=EnsurePrivateDirectory(Path.Combine(temporaryRoot,"catalog-wallpaper-check-"+Guid.NewGuid().ToString("N")));
+        if(store==null)return false;
+        var path=CatalogPath(store,42,new string('x',31));
+        var unrelated=Path.Combine(temporaryRoot,"unrelated-"+Guid.NewGuid().ToString("N")+".png");
+        File.WriteAllBytes(unrelated,new byte[]{1,2});
+        try{
+            if(CatalogName(-1,new string('a',40))!=null||CatalogName(42,new string('z',40))!=null||
+                CatalogName(42,new string('a',30)+"/")!=null||CatalogName(42,new string('A',40))!="42-"+new string('a',40)+".png")return false;
+            WriteCatalogBytes(path,store,new byte[]{1,2,3},false);
+            WriteCatalogBytes(path+".previous.json",store,Encoding.UTF8.GetBytes("{\"monitor-A\":\"\"}"),true);
+            WriteCatalogBytes(path+".previous.json",store,Encoding.UTF8.GetBytes("{\"monitor-B\":\"\"}"),true);
+            var prior=ReadCatalogPrevious(path,store);
+            var fallback=CatalogRestoreTarget(null,path,store);
+            return DesktopWallpaperSource.SafeFile(path,store)&&DesktopWallpaperSource.SafeFile(fallback,store)&&
+                !CatalogSameFile(fallback,path)&&prior.Count==1&&prior.ContainsKey("monitor-b")&&
+                CatalogRestoreTarget(unrelated,path,store)==unrelated&&File.ReadAllBytes(unrelated).SequenceEqual(new byte[]{1,2});
+        }finally{
+            File.Delete(unrelated);
+            foreach(var file in new[]{path,path+".previous.json",Path.Combine(store,"neutral.png")})
+                if(DesktopWallpaperSource.SafeFile(file,store))File.Delete(file);
+            Directory.Delete(store);
+        }
+    }
+
+
     // Wallpaper Entry points: call only from explicit Apply actions (no live gallery binding).
     internal static Task<DesktopWallpaperInstallResult> ApplyBitmapAsync(BitmapSource bitmap,string monitorId=null){
         if(!IsUsableBitmap(bitmap))return Completed(DesktopWallpaperInstallStatus.InvalidImage);
@@ -558,6 +769,7 @@ public partial class Desk {
         return picker;
     }
     void CheckStaticWallpaperMonitors(string temporaryRoot){
+        CheckStudio(DesktopWallpaperInstall.CheckCatalogWallpaperFiles(temporaryRoot),"Catalog cache keeps a private PNG and restorable state, and never modifies a previous background");
         var sent=new List<string>();
         Func<string,string,int> assign=(id,path)=>{sent.Add(id??"all");return 0;};
         Func<string,bool> attached=id=>id=="monitor-A";
