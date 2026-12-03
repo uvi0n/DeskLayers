@@ -155,6 +155,13 @@ public partial class Desk {
             result.EndInit();result.Freeze();return result;
         }
     }
+    static Tuple<BitmapSource,string> DecodeSlotWallThumbnail(byte[] data,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        var thumbnail=DecodeSlotWall(data,640);
+        if(thumbnail==null)return null;
+        cancel.ThrowIfCancellationRequested();
+        return Tuple.Create(thumbnail,SlotWallColor(thumbnail));
+    }
     static string SlotWallSha(byte[] data,bool hex){
         byte[] bytes;using(var hash=SHA1.Create())bytes=hash.ComputeHash(data);
         if(hex)return BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant();
@@ -408,9 +415,11 @@ public partial class Desk {
                 token.ThrowIfCancellationRequested();
                 var data=await SlotWallDownload(SlotWallThumbnail(row.Item),SlotWallThumbCap,token);
                 token.ThrowIfCancellationRequested();
-                var image=DecodeSlotWall(data,640);
-                if(image==null)return;
-                row.Item.Color=SlotWallColor(image);row.Item.Display=image;row.Image.Source=image;row.Alt.Visibility=Visibility.Collapsed;
+                var decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
+                token.ThrowIfCancellationRequested();
+                if(decoded==null)return;
+                row.Item.Color=decoded.Item2;row.Item.Display=decoded.Item1;
+                row.Image.Source=decoded.Item1;row.Alt.Visibility=Visibility.Collapsed;
                 row.Card.Visibility=SlotWallMatches(row.Item,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
             }catch(Exception e){if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;}
             finally{if(acquired)previews.Release();}
@@ -515,6 +524,18 @@ public partial class Desk {
             SlotWallUri("https://bad@upload.wikimedia.org/wikipedia/commons/x","upload.wikimedia.org","/wikipedia/commons/")==null,"Wallpaper hosts and paths are allowlisted exactly");
         CheckStudio(SlotMuseumSelection().Length==3&&SlotMuseumSelection().All(i=>i.License=="Public domain"&&i.Width>3840&&SlotWallThumbnail(i)!=null&&SlotWallSourcePage(i)!=null&&SlotWallMatches(i,3,0,1,null)),
             "Chicago artworks have curated public-domain records and safe official IIIF links");
+        var encoder=new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{27,51,221,255},4)));
+        byte[] previewBytes;
+        using(var stream=new MemoryStream()){encoder.Save(stream);previewBytes=stream.ToArray();}
+        var preview=Task.Run(()=>DecodeSlotWallThumbnail(previewBytes,CancellationToken.None)).GetAwaiter().GetResult();
+        CheckStudio(preview!=null&&preview.Item1.IsFrozen&&preview.Item1.PixelWidth==1&&preview.Item2=="warm",
+            "Wallpaper thumbnails and their color can be decoded on a worker and displayed on the UI");
+        using(var cancelled=new CancellationTokenSource()){
+            cancelled.Cancel();bool skipped=false;
+            try{DecodeSlotWallThumbnail(previewBytes,cancelled.Token);}catch(OperationCanceledException){skipped=true;}
+            CheckStudio(skipped,"Cancelled thumbnail requests skip decoding");
+        }
         var dry=SlotWallLocal();var sample=SlotWallLocalBitmap(1,false);
         CheckStudio(dry.Length>=3&&sample.PixelWidth==520&&sample.IsFrozen&&dry.All(x=>x.Width==3840&&x.Height==2160),"Original wallpaper collection has cheap real 4K-ratio previews");
         CheckStudio(SlotWallSha(Encoding.ASCII.GetBytes("abc"),true)=="a9993e364706816aba3e25717850c26c9cd0d89d"&&
