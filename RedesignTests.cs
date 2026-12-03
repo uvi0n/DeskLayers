@@ -101,14 +101,14 @@ public partial class Desk {
             CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
             CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
-            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==13,"Initial gallery");
+            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==ids.Length&&d.covers.ContainsKey("network"),"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
             CheckStudio(LayoutWallpaper(false) is SolidColorBrush,"Neutral background without wallpaper");
             CheckStudio(StudioTestChildren(d.covers["media"]).OfType<TextBlock>().Any(x=>x.Text=="Нет медиа"),"Media empty state");
             var preset=Path.Combine(fakeNotes,"welcome-profile.json");
             CheckStudio(ReadProfile(preset).StudioWelcomePending,"Clean install opens onboarding");
             Directory.CreateDirectory(fakeNotes);CheckFirstRunDefaults(preset);
-            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();d.CheckCalendarTodayMarker();
+            CheckUpdateTransfer().GetAwaiter().GetResult();CheckLyricsTrafficCaps();d.CheckFullscreenSettings();d.CheckDesktopWidgetZOrder();d.CheckLibrarySurfaceDefaults();d.CheckCalendarTodayMarker();d.CheckDuplicateWidgets();d.CheckSlotChangeHistory();d.CheckCalendarAgenda();d.CheckNetworkHealthWidget();
             Directory.CreateDirectory(fakeNotes);File.WriteAllText(preset+".bak","{}");
             CheckStudio(!ReadProfile(preset).StudioWelcomePending,"Upgrade or recovered profile skips onboarding");
             File.WriteAllText(preset,json.Serialize(new Profile{StudioWelcomePending=true}));
@@ -504,7 +504,7 @@ public partial class Desk {
             d.CheckBufferedTrackHandoff();
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
-            d.CheckMusicWaves();
+            d.CheckMusicWaves(Path.GetDirectoryName(Path.GetFullPath(path)));
             var playerLook=d.p.Layout["music"];var originalPlayerLook=playerLook.Look.Copy();playerLook.Look.WaveOn=true;
             d.EditWidget("music");measure();var playerEditor=(Grid)d.stage.Children[1];
             var playerPreview=(ContentControl)((Viewbox)StudioTestChildren(playerEditor).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview").Child).Child;
@@ -602,7 +602,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.0.8","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.1.0","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
@@ -624,7 +624,7 @@ public partial class Desk {
             var motion=StudioTestChildren(settings).OfType<CheckBox>().Single(b=>Equals(b.Content,"Анимировать переходы"));
             motion.IsChecked=false;StudioTestClick(settings,"Сохранить");CheckStudio(!d.p.StudioMotion&&d.stage.Children.Count==2,"Settings saves without closing");
             StudioTestClick(settings,"Дополнительно");
-            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную")),"GitHub and manual download buttons");
+            CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Репозиторий Slot на GitHub"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Скачать Slot вручную"))&&StudioTestChildren(settings).OfType<Button>().Any(b=>b.Name=="DownloadSlotUpdate"&&!b.IsEnabled),"GitHub links plus safe in-app manual update control");
             measure();capture("09-updates");StudioTestOutside((Grid)settings);CheckStudio(d.stage.Children.Count==1&&d.editor==null,"Outside click dismisses settings");
             d.Settings();CheckStudio(d.stage.Children.Count==2,"Settings can reopen");
             log.Add("PASS settings tabs, animation toggle and navigation");

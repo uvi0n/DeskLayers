@@ -5,7 +5,7 @@ public partial class Desk {
     static readonly CultureInfo uiRussian=new CultureInfo("ru-RU"),uiEnglish=new CultureInfo("en-US");
     static CultureInfo UiCulture {get{return englishUi?uiEnglish:uiRussian;}}
     static string L(string russian,string english){return englishUi?english:russian;}
-    static readonly string[] englishWidgetNames={"Music","Media","Clock","Note","Weather","Calendar","Builder","Sketch note","Exchange rates","PC Pulse","Launcher","Today’s Tasks","Device Battery"};
+    static readonly string[] englishWidgetNames={"Music","Media","Clock","Note","Weather","Calendar","Builder","Sketch note","Exchange rates","PC Pulse","Launcher","Today’s Tasks","Device Battery","Ping and Packet Loss"};
     static string DefaultWidgetName(int i){return i>=0&&i<names.Length?(englishUi?englishWidgetNames[i]:names[i]):"";}
     static string PaletteName(AppPalette p){
         if(!englishUi)return p.Name;

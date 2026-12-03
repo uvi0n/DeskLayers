@@ -166,7 +166,6 @@ public partial class Desk {
         options.Targets=targets.ToArray();
     }
     void ShowMarketQuickSettings(Placement pos){
-        CancelMarketChart();
         var box=new StackPanel{Name="MarketInlineSettings"};
         box.Children.Add(StudioTitle(L("Валюты на виджете","Currencies on the widget"),14));
         var opts=MarketSettings(pos);
@@ -375,7 +374,7 @@ public partial class Desk {
         System.Windows.Automation.AutomationProperties.SetName(image,code);return image;
     }
 
-    MarketCell NewMarketCell(string code,Placement pos,bool editable,Action<string> edited,Action<string,bool> committed){
+    MarketCell NewMarketCell(string code,Placement pos,bool editable,Action<string> edited,Action<string,bool> committed,Action<string> openHistory=null){
         var badge=NewMarketBadge(code);
         var label=Label(code,9,WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos)));
         label.Name="MarketCurrencyCode";label.HorizontalAlignment=HorizontalAlignment.Center;label.Margin=new Thickness(0,0,0,0);label.FontWeight=FontWeights.SemiBold;
@@ -384,7 +383,7 @@ public partial class Desk {
         var line=new DockPanel{LastChildFill=true};
         Button history=null;
         if(editable){
-            history=StudioButton("",()=>ShowMarketHistory(pos,code));history.Name="MarketCurrencyHistory";history.Tag=code;
+            history=StudioButton("",()=>{if(openHistory!=null)openHistory(code);else ShowMarketHistory(pos,code);});history.Name="MarketCurrencyHistory";history.Tag=code;
             history.Content=symbol;history.Foreground=StudioText;history.Background=StudioPanel;history.Padding=new Thickness(2,2,2,2);
             history.Margin=new Thickness(1,0,0,0);history.MinHeight=29;history.Height=31;history.Width=33;
             history.ToolTip=L("История курса ","Rate history for ")+code;

@@ -8,11 +8,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 
 public partial class Desk {
-    CancellationTokenSource marketChartRequest;
-    void CancelMarketChart(){
-        var running=marketChartRequest;marketChartRequest=null;
-        if(running!=null)running.Cancel(); // Each request disposes after completion.
-    }
+    readonly List<Action> marketChartCancellations=new List<Action>();
+    void CancelMarketChart(){foreach(var cancel in marketChartCancellations.ToArray())cancel();}
     static string MarketHistoryValue(decimal rate,string quote){
         if(rate>0&&rate<.00000001m)return rate.ToString("0.#####E+0",UiCulture)+" "+quote;
         return (quote=="RUB"&&rate>=1?rate.ToString("#,0.00##",UiCulture):rate.ToString("#,0.##########",UiCulture))+" "+quote;
@@ -58,6 +55,12 @@ public partial class Desk {
         chart.Describe=detail=>{info.Text=detail;chart.ToolTip=detail;};
         chart.RateFontSize=8;
         bool detailed=false,closed=false,interrupted=false;
+        CancellationTokenSource marketChartRequest=null;
+        Action cancel=()=>{
+            var active=marketChartRequest;marketChartRequest=null;
+            if(active!=null)active.Cancel();
+        };
+        marketChartCancellations.Add(cancel);
         Action adapt=()=>{
             info.Visibility=ShowIf(detailed||root.ActualHeight>=105);
             source.Visibility=ShowIf(detailed||root.ActualHeight>=155);
@@ -71,7 +74,7 @@ public partial class Desk {
         load=async delegate{
             if(closed||range.SelectedIndex<0)return;
             if(fullscreenPaused){interrupted=true;status.Text=L("Загрузка на паузе.","Loading paused.");message.Visibility=Visibility.Visible;retry.Visibility=Visibility.Visible;return;}
-            CancelMarketChart();
+            cancel();
             var active=new CancellationTokenSource();marketChartRequest=active;
             try{
                 source.Text="";info.Text="";chart.Visibility=Visibility.Collapsed;retry.Visibility=Visibility.Collapsed;
@@ -110,11 +113,11 @@ public partial class Desk {
         range.SelectionChanged+=(sender,args)=>load();
         style.SelectionChanged+=(sender,args)=>{chart.StyleIndex=Math.Max(style.SelectedIndex,0);chart.RefreshDescription();};
         Action match=()=>{
-            if(fullscreenPaused&&marketChartRequest!=null){interrupted=true;CancelMarketChart();status.Text=L("Загрузка на паузе.","Loading paused.");message.Visibility=Visibility.Visible;}
+            if(fullscreenPaused&&marketChartRequest!=null){interrupted=true;cancel();status.Text=L("Загрузка на паузе.","Loading paused.");message.Visibility=Visibility.Visible;}
             else if(!fullscreenPaused&&interrupted){interrupted=false;load();}
         };
         FullscreenActivityChanged+=match;
-        root.Stop=()=>{closed=true;FullscreenActivityChanged-=match;CancelMarketChart();};
+        root.Stop=()=>{if(closed)return;closed=true;FullscreenActivityChanged-=match;marketChartCancellations.Remove(cancel);cancel();};
         load();return root;
     }
 
