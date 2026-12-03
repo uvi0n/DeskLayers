@@ -721,12 +721,12 @@ public partial class Desk {
         Action duplicate=()=>{
             var items=editable();
             if(items.Count==0||blocks.Count+items.Count>BuilderLayerLimit)return;
-            checkpoint();int index=blocks.Count;var groups=new Dictionary<string,string>();
+            checkpoint();int index=blocks.Count;var duplicateGroups=new Dictionary<string,string>();
             foreach(var original in items){
                 var copy=original.Copy();copy.X+=16;copy.Y+=16;
                 if(copy.Group.Length>0){
                     string group;
-                    if(!groups.TryGetValue(copy.Group,out group)){group=Guid.NewGuid().ToString("N");groups[copy.Group]=group;}
+                    if(!duplicateGroups.TryGetValue(copy.Group,out group)){group=Guid.NewGuid().ToString("N");duplicateGroups[copy.Group]=group;}
                     copy.Group=group;
                 }
                 NormalizeBlock(copy);blocks.Add(copy);

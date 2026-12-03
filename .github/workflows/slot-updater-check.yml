@@ -13,11 +13,28 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: slot-audio-cache
+        with:
+          path: native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll
+          key: slot-audio-ci-windows2022-v1-${{ hashFiles('native/audio/Cargo.lock','native/audio/Cargo.toml','native/audio/src/**') }}
+      - name: Compile native audio
+        if: steps.slot-audio-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          cargo rustc --release --locked --target x86_64-pc-windows-msvc --target-dir native/audio/target --manifest-path native/audio/Cargo.toml -- -C target-feature=+crt-static
+          if ($LASTEXITCODE) { throw 'Rust audio build failed' }
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.slot-audio-cache.outputs.cache-hit != 'true'
+        with:
+          path: native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll
+          key: slot-audio-ci-windows2022-v1-${{ hashFiles('native/audio/Cargo.lock','native/audio/Cargo.toml','native/audio/src/**') }}
       - name: Build Windows release
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path checks -Force | Out-Null
           $env:DESKLAYERS_BUILD_OUTPUT = Join-Path (Get-Location) 'checks/Slot.exe'
+          $env:SLOT_AUDIO_DLL = (Resolve-Path 'native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll').Path
           ./build.ps1
           $version = [Reflection.AssemblyName]::GetAssemblyName($env:DESKLAYERS_BUILD_OUTPUT).Version
           if ($version -ne [version]'1.1.0.0') { throw "Unexpected build version: $version" }
