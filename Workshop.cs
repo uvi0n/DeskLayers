@@ -142,18 +142,35 @@ public partial class Desk {
             if(SetWindowPos(hwnd,behind,0,0,0,0,WidgetNoActivateOrMove))behind=hwnd;
         }
     }
+    bool desktopForegroundCheckPending,desktopFullscreenSettle;
     void ScheduleDesktop(){
         SyncDesktop();
         desktopSettle.Stop();desktopSettle.Start();
     }
-    void QueueDesktopSync(){
-        if(quitting||IsDesignSelfTest||desktopEventPending)return;
+    void QueueDesktopSync(bool foregroundChanged=false){
+        if(quitting||IsDesignSelfTest)return;
+        if(foregroundChanged)desktopForegroundCheckPending=true;
+        if(desktopEventPending)return;
         desktopEventPending=true;
-        Dispatcher.BeginInvoke(new Action(()=>{desktopEventPending=false;if(!quitting)ScheduleDesktop();}),DispatcherPriority.Background);
+        Dispatcher.BeginInvoke(new Action(()=>{
+            desktopEventPending=false;
+            bool checkForeground=desktopForegroundCheckPending;desktopForegroundCheckPending=false;
+            if(quitting)return;
+            if(checkForeground){
+                CheckFullscreenForegroundChange();
+                // Exclusive D3D can outlive the focus event briefly while the graphics mode switches.
+                desktopFullscreenSettle=fullscreenPaused;
+            }
+            ScheduleDesktop();
+        }),DispatcherPriority.Background);
     }
     void StartDesktopWatcher(){
-        desktopSettle.Tick+=(s,e)=>{desktopSettle.Stop();SyncDesktop();};
-        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){QueueDesktopSync();};
+        desktopSettle.Tick+=(s,e)=>{
+            desktopSettle.Stop();
+            if(desktopFullscreenSettle){desktopFullscreenSettle=false;CheckFullscreenForegroundChange();}
+            SyncDesktop();
+        };
+        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){QueueDesktopSync(true);};
         // Observe focus even if Win+D support is disabled: native z-order is still enforced.
         desktopHook=SetWinEventHook(3,3,IntPtr.Zero,desktopEvent,0,0,0);
         Application.Current.Exit+=(s,e)=>{desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);};
