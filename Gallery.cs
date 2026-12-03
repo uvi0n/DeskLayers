@@ -17,7 +17,7 @@ public partial class Desk {
         int columns=width>=780?3:width>=500?2:1;
         foreach(Border card in cards.Children){
             card.Width=Math.Max(200,(width-28)/columns-12);
-            card.Height=Math.Max(176,Math.Min(290,card.Width*.67));
+            card.Height=Math.Max(222,Math.Min(315,card.Width*.81));
         }
     }
     static readonly Dictionary<string,BitmapSource> samples=new Dictionary<string,BitmapSource>();
