@@ -139,8 +139,8 @@ public partial class Desk {
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         if(draft.Time){
-            var elapsed=Label("0:57",11,ink);elapsed.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(elapsed);
-            var end=Label("2:30",11,ink);end.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(end,2);row.Children.Add(end);
+            var elapsed=Label("0:57",11,ink);elapsed.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(MarkDraftRole(elapsed,"timestamps timeline accent"));
+            var end=Label("2:30",11,ink);end.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(end,2);row.Children.Add(MarkDraftRole(end,"timestamps timeline accent"));
         }
         if(draft.TrackBar){
             var progress=new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=5,Foreground=ink,Margin=new Thickness(7,0,7,0),VerticalAlignment=VerticalAlignment.Center};

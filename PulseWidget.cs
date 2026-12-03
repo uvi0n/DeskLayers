@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -76,8 +77,12 @@ public partial class Desk {
     }
     void PaintPulseWidget(Placement pos){if(pulseRows!=null)PaintPulseRows(pos,pulseHeading,pulseRows);}
     FrameworkElement PulseWidgetPreview(Placement draft){
-        var body=new StackPanel{Width=235};var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(heading);
-        var rows=new PulseRow[4];for(int i=0;i<4;i++)rows[i]=NewPulseRow(body,i);
+        var body=new StackPanel{Width=235};var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(MarkDraftRole(heading,"heading text"));
+        var rows=new PulseRow[4];for(int i=0;i<4;i++){
+            rows[i]=NewPulseRow(body,i);
+            MarkDraftRole(rows[i].Label,"text");
+            MarkDraftRole(rows[i].Value,PulseMetrics[i]+" accent");
+        }
         PaintPulseRows(draft,heading,rows);
         return body;
     }
@@ -125,6 +130,8 @@ public partial class Desk {
         ((CheckBox)((StackPanel)box.Children[0]).Children[1]).IsChecked=false;
         var copy=json.Deserialize<PulseOptions>(json.Serialize(cfg.Copy()));
         var preview=(StackPanel)PulseWidgetPreview(p0);
+        CheckStudio(StudioTestChildren(preview).OfType<TextBlock>().Any(x=>DraftRole(x)=="cpu accent")&&
+            StudioTestChildren(preview).OfType<TextBlock>().Any(x=>DraftRole(x)=="heading text"),"Pulse preview selects individual metric and heading colors");
         CheckStudio(!copy.ShowGpu&&copy.ShowCpu&&((DockPanel)preview.Children[2]).Visibility==Visibility.Collapsed&&
             FormatPulseValue(3,null)=="—","PC pulse preserves individual metric toggles and missing-data state");
     }

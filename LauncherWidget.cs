@@ -118,11 +118,11 @@ public partial class Desk {
         var ink=WidgetBrush(pos,"launcher-label",ThemeWidgetInk(pos));
         var accent=WidgetBrush(pos,"launcher-icon",ThemeWidgetAccent(pos));
         var title=StudioTitle(L("Лаунчер","Launcher"),16);title.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));
-        title.Margin=new Thickness(0,0,0,7);body.Children.Add(title);
+        title.Margin=new Thickness(0,0,0,7);body.Children.Add(interactive?title:MarkDraftRole(title,"heading text"));
         var list=(settings.Items??new LauncherShortcut[0]).Where(entry=>entry!=null).Take(LauncherLimit).ToArray();
         if(list.Length==0){
             var empty=Label(L("Добавьте приложения, папки или сайты в настройках виджета.","Add apps, folders or websites in widget settings."),12,ink);
-            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.72;body.Children.Add(empty);return;
+            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.72;body.Children.Add(interactive?empty:MarkDraftRole(empty,"launcher-label text"));return;
         }
         var buttons=new UniformGrid{Name="LauncherShortcutGrid",Columns=settings.Columns==1?1:settings.Columns==3?3:2};
         var status=Label("",10,accent);status.TextWrapping=TextWrapping.Wrap;status.Visibility=Visibility.Collapsed;
@@ -134,6 +134,15 @@ public partial class Desk {
             var icon=LauncherIcon(kind,accent);DockPanel.SetDock(icon,Dock.Left);line.Children.Add(icon);
             var caption=Label(label,11,ink);caption.TextTrimming=TextTrimming.CharacterEllipsis;
             caption.VerticalAlignment=VerticalAlignment.Center;caption.FontWeight=FontWeights.SemiBold;line.Children.Add(caption);
+            if(!interactive){
+                MarkDraftRole(icon,"launcher-icon accent");
+                MarkDraftRole(caption,"launcher-label text");
+                var tile=new Border{Child=line,MinHeight=25,Padding=new Thickness(7,4,7,4),Margin=new Thickness(2,0,2,4),
+                    CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Background=ColorBrush("#49344150"),
+                    BorderBrush=ColorBrush("#59758AA0"),Opacity=valid?1:.52};
+                buttons.Children.Add(MarkDraftRole(tile,"launcher-label text"));
+                continue;
+            }
             var button=StudioButton("",delegate{
                 if(!interactive||!valid)return;
                 status.Text=LauncherClick(target);status.Visibility=ShowIf(status.Text.Length>0);
@@ -231,7 +240,8 @@ public partial class Desk {
         var copy=pos.Launcher.Copy();copy.Items[0].Name="Different";
         CheckStudio(pos.Launcher.Items[0].Name=="Blink","Launcher settings copy does not mutate live items");
         var preview=LauncherWidgetPreview(pos);
-        var button=StudioTestChildren(preview).OfType<Button>().Single();
-        CheckStudio(!button.IsHitTestVisible&&!button.Focusable,"Launcher preview is non-interactive");
+        var parts=StudioTestChildren(preview).OfType<FrameworkElement>().ToArray();
+        CheckStudio(!parts.OfType<Button>().Any()&&parts.Any(x=>DraftRole(x)=="launcher-icon accent")&&parts.Any(x=>DraftRole(x)=="launcher-label text"),
+            "Launcher preview cannot run shortcuts but exposes its actual icon and label to the color editor");
     }
 }

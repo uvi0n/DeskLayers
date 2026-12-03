@@ -71,21 +71,21 @@ public partial class Desk {
         .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray());
     static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
-    void AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor){
+    Action<string> AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor,out FrameworkElement fontSection){
         if(draft.Look==null)draft.Look=new WidgetLook();
-        var body=new StackPanel();box.Children.Add(body);
+        var fontBody=new StackPanel();box.Children.Add(fontBody);fontSection=fontBody;
         string defaultFontLabel=L(DefaultFont,"Default");
         string selected=String.IsNullOrEmpty(draft.Look.Font)||draft.Look.Font==DefaultFont?defaultFontLabel:draft.Look.Font;
         var all=new[]{defaultFontLabel}.Concat(installedWidgetFonts.Value).Concat(new[]{selected}).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
-        body.Children.Add(StudioTitle(L("Шрифт виджета","Widget font"),15));
+        fontBody.Children.Add(StudioTitle(L("Шрифт виджета","Widget font"),15));
         var searchFont=new TextBox{Name="WidgetFontSearch",Margin=new Thickness(0,6,0,3),ToolTip=L("Начните вводить название","Type part of a font name")};
         var searchHint=Label(L("Поиск по установленным шрифтам","Search installed fonts"),12,StudioMuted);
-        searchHint.Margin=new Thickness(0,4,0,0);body.Children.Add(searchHint);body.Children.Add(searchFont);
+        searchHint.Margin=new Thickness(0,4,0,0);fontBody.Children.Add(searchHint);fontBody.Children.Add(searchFont);
         var fonts=new ComboBox{Name="WidgetFontChoice",ItemsSource=all,SelectedItem=selected,ItemTemplate=fontChoice,Margin=new Thickness(0,3,0,7),IsTextSearchEnabled=true,MaxDropDownHeight=240};
-        System.Windows.Automation.AutomationProperties.SetName(fonts,L("Выбрать шрифт","Choose a font"));body.Children.Add(fonts);
+        System.Windows.Automation.AutomationProperties.SetName(fonts,L("Выбрать шрифт","Choose a font"));fontBody.Children.Add(fonts);
         var fontSample=Label(L("Аа Бб Вв · Aa Bb Cc · 12:45","Aa Bb Cc · Аа Бб Вв · 12:45"),21,StudioText);
-        var sampleFrame=StudioCard(fontSample,9);sampleFrame.Margin=new Thickness(0,0,0,12);body.Children.Add(sampleFrame);
-        var noMatch=Label(L("Шрифт не найден.","No matching fonts."),12,StudioMuted);noMatch.Visibility=Visibility.Collapsed;body.Children.Insert(body.Children.Count-1,noMatch);
+        var sampleFrame=StudioCard(fontSample,9);sampleFrame.Margin=new Thickness(0,0,0,12);fontBody.Children.Add(sampleFrame);
+        var noMatch=Label(L("Шрифт не найден.","No matching fonts."),12,StudioMuted);noMatch.Visibility=Visibility.Collapsed;fontBody.Children.Insert(fontBody.Children.Count-1,noMatch);
         Action showSample=()=>fontSample.FontFamily=WidgetFont(draft,WidgetTheme(draft)=="Pixel Arcade"?"Consolas":"Segoe UI");showSample();
         bool filtering=false;
         fonts.SelectionChanged+=(sender,eventArgs)=>{
@@ -104,6 +104,7 @@ public partial class Desk {
             else{fonts.Focus();fonts.IsDropDownOpen=true;}
             eventArgs.Handled=true;
         };
+        var body=new StackPanel();box.Children.Add(body);
         body.Children.Add(StudioTitle(L("Цвета элементов","Element colors"),15));
         var descriptors=VisualColors(id).Concat(new[]{new[]{"unified-ink",L("Общий цвет текста и значков","Shared text and icon color")}}).ToArray();
         var unifiedNote=Label("",12,StudioMuted);unifiedNote.TextWrapping=TextWrapping.Wrap;
@@ -179,12 +180,13 @@ public partial class Desk {
         picker.Expanded+=(sender,eventArgs)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,chip);};
         var resetRole=StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>{if(role.SelectedIndex>=0)clearColor(descriptors[role.SelectedIndex][0]);});
         resetRole.Name="ResetSelectedWidgetColor";body.Children.Add(resetRole);
+        return key=>{int i=Array.FindIndex(descriptors,x=>x[0]==key);if(i>=0)role.SelectedIndex=i;};
     }
     void AddWidgetParts(StackPanel box,string id,Placement draft,Action redraw){
         var parts=VisualParts(id);if(parts.Length==0)return;
         var title=StudioTitle(L("Что показывать","Show these elements"),15);title.Margin=new Thickness(0,8,0,4);box.Children.Add(title);
         foreach(var part in parts){
-            string code=part[0];var visible=Option(box,part[1],WidgetPart(draft,code));
+            string code=part[0];var visible=Option(box,part[1],WidgetPart(draft,code));visible.Tag=code;
             Action refresh=()=>{draft.Look.Parts[code]=visible.IsChecked==true;redraw();};
             visible.Checked+=(s,e)=>refresh();visible.Unchecked+=(s,e)=>refresh();
         }

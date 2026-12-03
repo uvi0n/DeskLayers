@@ -160,6 +160,7 @@ public partial class Desk {
     void Builder(string id){if(editor!=null)editor.Close();StudioBuilder(id);}
     void Styles(){
         using(var stream=typeof(Desk).Assembly.GetManifestResourceStream("StudioSkin")){var styles=(ResourceDictionary)System.Windows.Markup.XamlReader.Load(stream);Application.Current.Resources.MergedDictionaries.Add(styles);}
+        InstallStudioSelect(Application.Current.Resources);
     }
 }
 
