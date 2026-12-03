@@ -364,6 +364,34 @@ public partial class Desk {
         }else return 0;
         return group.Length;
     }
+    static Rect DesktopMapWidgetBounds(Rect area,Size map,Point position,Size size){
+        double scale=map.Width/area.Width;
+        return new Rect((position.X-area.Left)*scale,(position.Y-area.Top)*scale,size.Width*scale,size.Height*scale);
+    }
+    static string[] DesktopMapBackToFront(string[] active,IEnumerable<string> frontToBack,Func<string,bool> pinned){
+        var order=frontToBack.Reverse().Distinct().Select((id,index)=>new{id,index}).ToDictionary(x=>x.id,x=>x.index);
+        return active.OrderBy(pinned).ThenBy(id=>order.ContainsKey(id)?order[id]+1:0).ToArray();
+    }
+    string[] DesktopMapBackToFront(string[] active){
+        var handles=new Dictionary<IntPtr,string>();
+        if(!IsDesignSelfTest){
+            foreach(var id in active){
+                var tile=tiles[id];
+                if(!tile.IsVisible)continue;
+                var handle=new System.Windows.Interop.WindowInteropHelper(tile).Handle;
+                if(handle!=IntPtr.Zero)handles[handle]=id;
+            }
+        }
+        var frontToBack=new List<string>();
+        if(handles.Count>0){
+            var hwnd=GetTopWindow(IntPtr.Zero);
+            for(int i=0;i<512&&hwnd!=IntPtr.Zero&&frontToBack.Count<handles.Count;i++){
+                string id;if(handles.TryGetValue(hwnd,out id))frontToBack.Add(id);
+                var next=GetWindow(hwnd,2);if(next==hwnd)break;hwnd=next;
+            }
+        }
+        return DesktopMapBackToFront(active,frontToBack,id=>p.Layout[id].AlwaysOnTop);
+    }
     static Brush DesktopGridInk(Size map,Rect area,int step,double zoom){
         double unit=map.Width/area.Width;
         var ink=new DrawingGroup();double weight=1/Math.Max(.17,zoom);
@@ -407,8 +435,22 @@ public partial class Desk {
     void CheckDesktopGrid(){
         ShowStudioPlacements();
         var dock=StudioTestChildren(studioContent).OfType<Border>().Single(x=>x.Name=="DesktopMapSidebar");
+        var bounds=DesktopMapWidgetBounds(new Rect(0,0,2560,1440),new Size(720,405),new Point(1700,-53),new Size(913,298));
+        CheckStudio(bounds.Top<0&&bounds.Bottom>0&&bounds.Right>720&&bounds.Height>80,
+            "Tucked clock keeps its true geometry and the map crops only the area outside the screen");
+        CheckStudio(DesktopMapBackToFront(new[]{"music","clock","weather","pinned"},new[]{"music","weather","clock"},id=>id=="pinned")
+            .SequenceEqual(new[]{"clock","weather","music","pinned"}),"The map mirrors overlapping widget window order and puts pinned widgets on top");
         var overlay=StudioTestChildren(studioContent).OfType<Border>().Single(x=>x.Name=="DesktopMapGrid");
         var expand=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapExpand");
+        var toolsPanel=StudioTestChildren(studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopMapAdvancedTools");
+        var tools=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapToolsToggle");
+        var apply=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapApply");
+        var discard=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapDiscard");
+        CheckStudio(toolsPanel.Visibility==Visibility.Collapsed&&apply.Visibility==ShowIf(DesktopDraftCount()>0)&&discard.Visibility==apply.Visibility,
+            "Desktop map starts with a compact toolbar and only shows commit actions for a draft");
+        tools.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(toolsPanel.Visibility==Visibility.Visible&&StudioTestChildren(toolsPanel).OfType<Button>().Count(x=>x.Name.StartsWith("DesktopGridCommand_"))==7,
+            "Advanced map tools are accessible from one toggle");
         var gridToggle=StudioTestChildren(studioContent).OfType<CheckBox>().Single(x=>x.Name=="DesktopGridVisible");
         var magnet=StudioTestChildren(studioContent).OfType<CheckBox>().Single(x=>x.Name=="DesktopGridMagnet");
         bool beforeExpanded=layoutExpanded,beforeGrid=layoutShowGrid,beforeSnap=layoutSnapGrid;
@@ -416,6 +458,9 @@ public partial class Desk {
         CheckStudio(dock.Visibility==(beforeExpanded?Visibility.Visible:Visibility.Collapsed)&&
             StudioTestChildren(studioContent).OfType<Button>().Any(x=>x.Name=="DesktopGridCommand_width"),"Expanded desktop map leaves its layout actions available");
         expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        tools.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(toolsPanel.Visibility==Visibility.Collapsed&&StudioTestChildren(studioContent).OfType<Border>().Contains(dock),
+            "Closing tools keeps the existing widgets sidebar in place");
         gridToggle.IsChecked=true;magnet.IsChecked=false;
         CheckStudio(overlay.Visibility==Visibility.Visible&&overlay.Background is DrawingBrush&&!layoutSnapGrid,"Grid visibility and drag magnet are independent");
         gridToggle.IsChecked=beforeGrid;magnet.IsChecked=beforeSnap;

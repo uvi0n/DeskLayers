@@ -1,0 +1,111 @@
+name: Slot desktop map Windows checks
+on:
+  push:
+    branches:
+      - qa/slot-compact-desktop-map
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: slot-audio-cache
+        with:
+          path: native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll
+          key: slot-audio-ci-windows2022-v1-${{ hashFiles('native/audio/Cargo.lock','native/audio/Cargo.toml','native/audio/src/**') }}
+      - name: Compile native audio
+        if: steps.slot-audio-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          cargo rustc --release --locked --target x86_64-pc-windows-msvc --target-dir native/audio/target --manifest-path native/audio/Cargo.toml -- -C target-feature=+crt-static
+          if ($LASTEXITCODE) { throw 'Rust audio build failed' }
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.slot-audio-cache.outputs.cache-hit != 'true'
+        with:
+          path: native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll
+          key: slot-audio-ci-windows2022-v1-${{ hashFiles('native/audio/Cargo.lock','native/audio/Cargo.toml','native/audio/src/**') }}
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path checks -Force | Out-Null
+          $env:DESKLAYERS_BUILD_OUTPUT = Join-Path (Get-Location) 'checks/Slot.exe'
+          $env:SLOT_AUDIO_DLL = (Resolve-Path 'native/audio/target/x86_64-pc-windows-msvc/release/slot_audio.dll').Path
+          ./build.ps1
+          $version = [Reflection.AssemblyName]::GetAssemblyName($env:DESKLAYERS_BUILD_OUTPUT).Version
+          if ($version -ne [version]'1.2.2.0') { throw "Unexpected build version: $version" }
+      - name: Verify the updater leaves an old Slot intact on a bad checksum
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          $oldDir = Join-Path $env:RUNNER_TEMP 'slot-updater-fixture'
+          New-Item -ItemType Directory $oldDir -Force | Out-Null
+          $legacy = Join-Path $oldDir 'Slot.exe'
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.1/Slot.exe -o $legacy
+          if ($LASTEXITCODE) { throw 'Unable to retrieve previous release fixture' }
+          $original = 'f418b9ed5bb2186538b0a835dae6ec450f4b1a0a2cbc492a98af76c14830a855'
+          if ((Get-FileHash $legacy).Hash -ne $original) { throw 'Previous release SHA mismatch' }
+          $negative = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $legacy + '"'),'exit',('0' * 64)) -WindowStyle Hidden -PassThru
+          if (!$negative.WaitForExit(30000) -or $negative.ExitCode -ne 0) { throw 'Updater failed to exit after invalid checksum' }
+          if ((Get-FileHash $legacy).Hash -ne $original) { throw 'Incorrect payload replaced old Slot' }
+          'PASS invalid checksum preserves the previous build' | Set-Content checks/update-smoke.txt
+          $positive = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $legacy + '"'),'exit',(Get-FileHash $bin).Hash) -WindowStyle Hidden -PassThru
+          if (!$positive.WaitForExit(30000) -or $positive.ExitCode -ne 0) { throw 'Updater helper did not exit cleanly' }
+          if ((Get-FileHash $legacy).Hash -ne (Get-FileHash $bin).Hash) { throw 'Old Slot was not replaced by the verified update' }
+          if (@(Get-Process Slot -ErrorAction SilentlyContinue | Where-Object Path -EQ $legacy).Count -ne 0) { throw 'Exit installation unexpectedly reopened Slot' }
+          'PASS installed over 1.2.1 without reopening' | Add-Content checks/update-smoke.txt
+          Get-Content checks/update-smoke.txt
+      - name: Verify the silent automatic handoff
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          $auto = Join-Path $env:RUNNER_TEMP 'slot-auto-handoff'
+          New-Item -ItemType Directory $auto -Force | Out-Null
+          $previous = Join-Path $auto 'Slot.exe'
+          curl.exe -fsSL --max-time 25 https://raw.githubusercontent.com/uvi0n/Slot/v1.2.1/Slot.exe -o $previous
+          if ($LASTEXITCODE -or (Get-FileHash $previous).Hash -ne 'f418b9ed5bb2186538b0a835dae6ec450f4b1a0a2cbc492a98af76c14830a855') { throw 'Official 1.2.1 fixture mismatch' }
+          $runner = Start-Process $bin -ArgumentList @('--install','2147483647',('"' + $previous + '"'),'auto',(Get-FileHash $bin).Hash) -WindowStyle Hidden -PassThru
+          if (!$runner.WaitForExit(30000) -or $runner.ExitCode -ne 0) { throw 'Automatic installer did not exit' }
+          if ((Get-FileHash $previous).Hash -ne (Get-FileHash $bin).Hash) { throw 'Automatic mode did not swap the verified executable' }
+          $fresh = $null
+          try {
+            for ($n=0; $n -lt 12 -and $null -eq $fresh; $n++) {
+              $fresh = Get-CimInstance Win32_Process -Filter "Name='Slot.exe'" | Where-Object ExecutablePath -EQ $previous | Select-Object -First 1
+              if ($null -eq $fresh) { Start-Sleep -Seconds 1 }
+            }
+            if ($null -eq $fresh -or $fresh.CommandLine -notmatch '--background --update-background') { throw 'Automatic mode did not restart into the no-library background path' }
+            'PASS quiet automatic update replaces and restarts in background' | Add-Content checks/update-smoke.txt
+          } finally {
+            if ($null -ne $fresh) { Stop-Process -Id $fresh.ProcessId -ErrorAction SilentlyContinue }
+          }
+      - name: Run existing Russian and English self-tests
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path checks/Slot.exe).Path
+          $failures = @()
+          foreach ($language in @('ru','en')) {
+            $flag = if ($language -eq 'ru') {'--redesign-self-test'} else {'--redesign-self-test-en'}
+            $log = Join-Path (Resolve-Path checks).Path "$language.txt"
+            $process = Start-Process $bin -ArgumentList @($flag,('"' + $log + '"')) -WindowStyle Hidden -PassThru
+            if (!$process.WaitForExit(180000)) { $failures += "timeout-$language"; continue }
+            if (Test-Path $log) { Get-Content -LiteralPath $log -Encoding UTF8 }
+            if ($process.ExitCode -ne 0 -or !(Test-Path $log)) { $failures += $language }
+          }
+          if ($failures.Count) { throw "Self-tests failed: $failures" }
+      - name: Require visual wave samples
+        shell: pwsh
+        run: |
+          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png','26-cobalt-wallpaper.png','27-personal-wallpapers.png','21-wallpaper-map.png','01-library.png','02-widget.png') {
+            if (!(Test-Path (Join-Path 'checks' $file))) { throw "Visual QA sample missing: $file" }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: slot-performance-tested
+          path: checks/
+          retention-days: 7
+          if-no-files-found: error
