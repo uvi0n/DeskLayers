@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -33,7 +34,33 @@ public partial class Desk {
     }
     static string ColorHex(Color c){return String.Format("#{0:X2}{1:X2}{2:X2}",c.R,c.G,c.B);}
     static Brush SwatchInk(Color c){return c.R*.213+c.G*.715+c.B*.072>145?ColorBrush("#151D24"):Brushes.White;}
-    void StudioColorPicker(Panel panel,TextBox hex){
+    Button AddStudioColorSwatch(DockPanel row,TextBox hex,string name){
+        var palette=new StackPanel{Name=name+"Palette",Width=330,Margin=new Thickness(10,0,10,2)};
+        var popup=new Popup{Name=name+"Popup",Placement=PlacementMode.Bottom,AllowsTransparency=true,StaysOpen=false,VerticalOffset=6,
+            Child=new Border{Child=palette,Background=StudioPanel,BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10)}};
+        var swatch=StudioButton("",()=>{
+            if(popup.IsOpen){popup.IsOpen=false;return;}
+            if(palette.Children.Count==0)StudioColorPicker(palette,hex,()=>popup.IsOpen=false,()=>popup.PlacementTarget is Button anchor?anchor.Background:null);
+            popup.IsOpen=true;
+        });
+        swatch.Name=name;
+        swatch.Width=34;swatch.MinHeight=30;swatch.Margin=new Thickness(0,0,7,0);swatch.Padding=new Thickness(0);
+        swatch.Cursor=Cursors.Hand;swatch.ToolTip=L("Открыть палитру и пипетку","Open palette and eyedropper");
+        System.Windows.Automation.AutomationProperties.SetName(swatch,(System.Windows.Automation.AutomationProperties.GetName(hex)??hex.Name)+" · "+L("Открыть палитру","Open color palette"));
+        popup.PlacementTarget=swatch;
+        DockPanel.SetDock(swatch,Dock.Left);row.Children.Insert(0,swatch);
+        // Keep the popup in the logical tree without consuming any width in the color row.
+        DockPanel.SetDock(popup,Dock.Left);row.Children.Insert(1,popup);
+        Action<bool> updateState=open=>System.Windows.Automation.AutomationProperties.SetItemStatus(swatch,open?L("Открыта","Expanded"):L("Закрыта","Collapsed"));
+        updateState(false);
+        popup.Opened+=(s,e)=>{updateState(true);palette.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));};
+        popup.Closed+=(s,e)=>updateState(false);
+        KeyboardNavigation.SetTabNavigation(palette,KeyboardNavigationMode.Cycle);
+        palette.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){e.Handled=true;popup.IsOpen=false;swatch.Focus();}};
+        swatch.Unloaded+=(s,e)=>popup.IsOpen=false;
+        return swatch;
+    }
+    void StudioColorPicker(Panel panel,TextBox hex,Action close=null,Func<Brush> fallback=null){
         var host=new StackPanel{Margin=new Thickness(0,8,0,9)};panel.Children.Add(host);
         var layout=new DockPanel();host.Children.Add(layout);
         var disk=new Canvas{Width=164,Height=164,Margin=new Thickness(0,0,15,0),Cursor=Cursors.Cross,Background=Brushes.Transparent};
@@ -54,7 +81,7 @@ public partial class Desk {
         sample.HorizontalContentAlignment=HorizontalAlignment.Stretch;sample.Content=details;sample.MinHeight=70;sample.ToolTip=L("Нажмите, чтобы увеличить образец","Click to enlarge the swatch");
         System.Windows.Automation.AutomationProperties.SetName(sample,L("Увеличить образец цвета","Enlarge color swatch"));display.Children.Add(sample);
         var recents=new WrapPanel{Margin=new Thickness(0,4,0,0)};
-        Action show=()=>{string text=NormalizeColorInput(hex.Text)??"#9CE7C1";Color c=ColorBrush(text).Color;
+        Action show=()=>{string text=NormalizeColorInput(hex.Text);Color c=text!=null?ColorBrush(text).Color:((fallback?.Invoke() as SolidColorBrush)?.Color??ColorBrush("#9CE7C1").Color);
             sample.Background=new SolidColorBrush(c);hexText.Foreground=rgb.Foreground=SwatchInk(c);hexText.Text=ColorHex(c);rgb.Text=String.Format("R {0}   G {1}   B {2}",c.R,c.G,c.B);};
         Action paintRecent=null;
         Action<string> pick=value=>{hex.Text=value;if(RememberAccent(value))paintRecent();};
@@ -73,10 +100,11 @@ public partial class Desk {
         disk.MouseLeftButtonUp+=(s,e)=>{if(!disk.IsMouseCaptured)return;disk.ReleaseMouseCapture();if(valid)pick(hex.Text);e.Handled=true;};
         hex.TextChanged+=(s,e)=>show();show();
         var tools=new WrapPanel{Margin=new Thickness(0,7,0,0)};display.Children.Add(tools);
-        tools.Children.Add(StudioButton(L("Пипетка","Eyedropper"),()=>OpenStudioEyedropper(pick)));
+        tools.Children.Add(StudioButton(L("Пипетка","Eyedropper"),()=>{if(close!=null)close();OpenStudioEyedropper(pick);}));
         tools.Children.Add(StudioButton(L("По умолчанию","Reset to default"),()=>hex.Text=""));
         host.Children.Add(StudioTitle(L("Недавние цвета","Recent colors"),14));host.Children.Add(recents);paintRecent();
-        Action refreshed=()=>paintRecent();hex.LostFocus+=(s,e)=>refreshed();
+        hex.LostFocus+=(s,e)=>paintRecent();
+        panel.IsVisibleChanged+=(s,e)=>{if(panel.IsVisible){show();paintRecent();}};
     }
     static Color? ReadStudioPixel(){
         try{

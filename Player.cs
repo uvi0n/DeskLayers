@@ -83,15 +83,16 @@ public partial class Desk {
             });chip.Tag=mode;modeRow.Children.Add(chip);
         }
         materials.SelectionChanged+=(s,e)=>{if(!settingInheritedMaterial)draft.FollowsLibrarySurface=false;recolor();};recolor();
-        var paintPanel=new StackPanel();
-        var primaryColor=new TextBox{Text=WidgetColor(draft,"background")??"",ToolTip=L("#RRGGBB; пусто — графитовый","#RRGGBB; blank uses graphite"),Margin=new Thickness(0,0,0,7)};
+        var paintPanel=new DockPanel{Margin=new Thickness(0,2,0,9)};
+        var primaryColor=new TextBox{Name="WidgetBackgroundColorHex",Text=WidgetColor(draft,"background")??"",ToolTip=L("HEX или RGB. Выбор цвета включает сплошной фон.","HEX or RGB. Picking a color switches to a solid background.")};
         paintPanel.Children.Add(primaryColor);
-        var colorPicker=new Expander{Header=L("Палитра фона и пипетка","Background palette and eyedropper"),Content=paintPanel,Foreground=StudioMuted,Margin=new Thickness(0,2,0,9),
-            ToolTip=L("Выбор цвета переключает фон на «Сплошной цвет».","Picking a color switches the background to Solid color.")};
-        box.Children.Add(colorPicker);
-        var palate=new StackPanel();paintPanel.Children.Add(palate);colorPicker.Expanded+=(s,e)=>{if(palate.Children.Count==0)StudioColorPicker(palate,primaryColor);};
-        primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");if(redraw!=null)redraw();return;}
-            value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;draft.FollowsLibrarySurface=false;recolor();
+        box.Children.Add(StudioTitle(L("Цвет фона","Background color"),13));
+        box.Children.Add(paintPanel);
+        var backgroundSwatch=AddStudioColorSwatch(paintPanel,primaryColor,"WidgetBackgroundColorSwatch");
+        Action refreshBackgroundSwatch=()=>backgroundSwatch.Background=ColorBrush(WidgetColor(draft,"background")??"#222931");
+        refreshBackgroundSwatch();
+        primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");refreshBackgroundSwatch();if(redraw!=null)redraw();return;}
+            value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;refreshBackgroundSwatch();draft.FollowsLibrarySurface=false;recolor();
             if(!Equals(materials.SelectedItem,"Сплошной цвет"))materials.SelectedItem="Сплошной цвет";else if(redraw!=null)redraw();
         };
         var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);

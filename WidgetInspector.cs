@@ -77,11 +77,14 @@ public partial class Desk {
         var top=new RowDefinition();var bottom=new RowDefinition();
         main.RowDefinitions.Add(top);main.RowDefinitions.Add(bottom);shell.Children.Add(main);
 
-        var tabs=new WrapPanel{Name="WidgetInspectorTabs",Orientation=Orientation.Vertical};
+        var tabs=new WrapPanel{Name="WidgetInspectorTabs"};
+        var musicTabs=new WrapPanel{Name="WidgetInspectorMusicSections",Visibility=Visibility.Collapsed,Margin=new Thickness(0,3,0,0)};
+        var navigationGroups=new StackPanel();
+        navigationGroups.Children.Add(tabs);navigationGroups.Children.Add(musicTabs);
         var nav=new DockPanel();
         var navHeading=StudioTitle(L("Разделы","Sections"),14);navHeading.Margin=new Thickness(4,0,0,7);
         DockPanel.SetDock(navHeading,Dock.Top);nav.Children.Add(navHeading);
-        nav.Children.Add(new ScrollViewer{Content=tabs,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        nav.Children.Add(new ScrollViewer{Content=navigationGroups,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var leftPane=StudioCard(nav,11);leftPane.Name="WidgetInspectorNavigation";main.Children.Add(leftPane);
 
         var canvas=new DockPanel();
@@ -140,6 +143,17 @@ public partial class Desk {
             {"launcher-icon","widget-elements"},{"tasks-text","widget-elements"},{"tasks-completed","widget-elements"},{"tasks-progress","widget-elements"}
         };
         string activeTab=null, activeElement=null;bool pickingColor=false;
+        var tabChoices=new List<Button>();
+        Button musicToggle=null;
+        Action<bool> showMusicSections=visible=>{
+            musicTabs.Visibility=ShowIf(visible);
+            if(musicToggle==null)return;
+            var caption=L("Настройки плеера","Player settings");
+            musicToggle.Content=caption+(visible?"  ▴":"  ▾");
+            musicToggle.Background=activeTab!=null&&activeTab.StartsWith("music-",StringComparison.Ordinal)?StudioSelected:StudioPanel;
+            System.Windows.Automation.AutomationProperties.SetName(musicToggle,caption);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(musicToggle,visible?L("Раскрыто","Expanded"):L("Свёрнуто","Collapsed"));
+        };
         Action<string,string> select=(key,element)=>{
             StackPanel panel;if(!panels.TryGetValue(key,out panel))return;
             activeTab=key;activeElement=element;
@@ -163,7 +177,8 @@ public partial class Desk {
                     go.HorizontalAlignment=HorizontalAlignment.Left;context.Children.Add(go);
                 }
             }
-            foreach(Button choice in tabs.Children){
+            showMusicSections(key.StartsWith("music-",StringComparison.Ordinal));
+            foreach(var choice in tabChoices){
                 bool selected=Equals(choice.Tag,activeTab);
                 choice.Background=selected?StudioSelected:StudioPanel;choice.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(choice,selected?L("Открыто","Selected"):"");
@@ -197,7 +212,15 @@ public partial class Desk {
             if(!panels.TryGetValue(key,out panel)||panel.Children.Count==0)continue;
             var choice=StudioButton(labels[key],()=>select(key,null));
             choice.Tag=key;choice.Padding=new Thickness(10,5,10,5);choice.HorizontalContentAlignment=HorizontalAlignment.Left;choice.Margin=new Thickness(0,0,5,5);
-            tabs.Children.Add(choice);
+            if(key.StartsWith("music-",StringComparison.Ordinal))musicTabs.Children.Add(choice);
+            else tabs.Children.Add(choice);
+            tabChoices.Add(choice);
+        }
+        if(musicTabs.Children.Count>0){
+            musicToggle=StudioButton("",()=>showMusicSections(musicTabs.Visibility!=Visibility.Visible));
+            musicToggle.Name="WidgetInspectorMusicToggle";musicToggle.Padding=new Thickness(10,5,10,5);
+            musicToggle.Margin=new Thickness(0,0,5,5);
+            tabs.Children.Add(musicToggle);
         }
         select("appearance",null);
 
@@ -210,9 +233,8 @@ public partial class Desk {
             top.Height=narrow?GridLength.Auto:new GridLength(1,GridUnitType.Star);bottom.Height=new GridLength(narrow?1:0,narrow?GridUnitType.Star:GridUnitType.Pixel);
             Grid.SetColumn(leftPane,narrow?1:0);Grid.SetColumnSpan(leftPane,narrow&&!stacked?2:1);Grid.SetRow(leftPane,0);
             leftPane.Margin=narrow?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
-            tabs.Orientation=Orientation.Horizontal;
-            tabs.ItemWidth=narrow?Double.NaN:151;
-            if(narrow)tabs.Width=Double.NaN;else tabs.Width=151;
+            tabs.ItemWidth=musicTabs.ItemWidth=narrow?Double.NaN:151;
+            tabs.Width=musicTabs.Width=narrow?Double.NaN:151;
             navHeading.Visibility=ShowIf(!narrow);
             Grid.SetColumn(centerPane,1);Grid.SetRow(centerPane,narrow?1:0);centerPane.Margin=stacked?new Thickness(0,0,0,8):new Thickness(0,0,10,0);
             Grid.SetColumn(rightPane,stacked?1:2);Grid.SetRow(rightPane,narrow?1:0);

@@ -97,10 +97,9 @@ public partial class Desk {
         // Normalize the editable draft only; closing without saving leaves the old profile untouched.
         SetTransportGlyphColor(draft,selected);
         var row=new DockPanel{Margin=new Thickness(0,5,0,4)};box.Children.Add(row);
-        var swatch=new Border{Width=34,Margin=new Thickness(0,0,7,0),CornerRadius=new CornerRadius(7),BorderBrush=StudioEdge,BorderThickness=new Thickness(1)};
-        DockPanel.SetDock(swatch,Dock.Left);row.Children.Add(swatch);
         var hex=new TextBox{Name="TransportColorHex",ToolTip=L("#RRGGBB или RGB; пусто - цвет по умолчанию","#RRGGBB or RGB; leave blank to use the default color"),Text=selected??""};
         AutomationProperties.SetName(hex,L("Общий цвет трёх значков (HEX или RGB)","Shared icon color (HEX or RGB)"));row.Children.Add(hex);
+        var swatch=AddStudioColorSwatch(row,hex,"TransportColorSwatch");
         var feedback=Label("",12,StudioMuted);box.Children.Add(feedback);
         Action updateSwatch=()=>{
             string value=hex.Text.Trim();bool valid=NormalizeColorInput(value)!=null;
@@ -113,9 +112,6 @@ public partial class Desk {
             if(value.Length==0||color!=null){SetTransportGlyphColor(draft,color);redraw();}
             updateSwatch();
         };
-        var paletteHost=new StackPanel();
-        var palette=new Expander{Name="TransportColorPalette",Header=L("Палитра и пипетка","Palette and eyedropper"),Content=paletteHost,Foreground=StudioMuted,Margin=new Thickness(0,5,0,6)};
-        palette.Expanded+=(sender,args)=>{if(paletteHost.Children.Count==0)StudioColorPicker(paletteHost,hex);};box.Children.Add(palette);
         var reset=StudioButton(L("Сбросить цвет значков","Reset icon color"),()=>hex.Clear());reset.Name="ResetTransportColor";box.Children.Add(reset);
         updateSwatch();
     }
