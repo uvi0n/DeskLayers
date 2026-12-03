@@ -104,7 +104,10 @@ public partial class Desk {
                 LineStackingStrategy=LineStackingStrategy.BlockLineHeight,TextWrapping=TextWrapping.Wrap};
             highlight.IsHitTestVisible=false;
             var masks=new GeometryGroup{FillRule=FillRule.Nonzero};masks.Children.Add(clip);masks.Children.Add(completedClip);highlight.Clip=masks;
-            row=new Grid{Name="CurrentLyricRow",HorizontalAlignment=HorizontalAlignment.Left,RenderTransform=rise};
+            row=new Grid{Name="CurrentLyricRow",HorizontalAlignment=HorizontalAlignment.Left};
+            // Incoming text and paint share motion, but the outgoing overlay is anchored
+            // to the stationary row. Moving the row would also move the retiring text.
+            current.RenderTransform=highlight.RenderTransform=rise;
             departing=new LyricHighlight{Name="DepartingLyricLine",TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.None,
                 VerticalAlignment=VerticalAlignment.Top,FontWeight=FontWeights.SemiBold,IsHitTestVisible=false,
                 LineStackingStrategy=LineStackingStrategy.BlockLineHeight,Visibility=Visibility.Collapsed,Margin=current.Margin};
@@ -242,7 +245,15 @@ public partial class Desk {
         }
         static DoubleAnimation CueMotion(double from,double to,TimeSpan time){
             return new DoubleAnimation(from,to,time){
-                EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
+                EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.HoldEnd};
+        }
+        static void BeginCueMotion(TranslateTransform offset,double from,double to,TimeSpan time){
+            // Establish the exact first frame even before the dispatcher clocks begin.
+            offset.Y=from;
+            offset.BeginAnimation(TranslateTransform.YProperty,CueMotion(from,to,time));
+        }
+        static void ResetCueMotion(TranslateTransform offset){
+            offset.BeginAnimation(TranslateTransform.YProperty,null);offset.Y=0;
         }
         void AnimateAdvance(string oldText,double oldSize,double width,double[] oldTops,double untilNextMs){
             double milliseconds=Math.Min(fadeMs,untilNextMs*.8);
@@ -254,26 +265,27 @@ public partial class Desk {
             departing.Width=Double.IsInfinity(outgoingWidth)?Double.NaN:Math.Max(1,outgoingWidth);
             departing.Text=oldText;departing.FontSize=oldSize;departing.LineHeight=oldSize*1.35;
             departing.Visibility=Visibility.Visible;
-            departingRise.BeginAnimation(TranslateTransform.YProperty,CueMotion(oldTops[0],oldTops[0]-oldTops[1],time));
-            rise.BeginAnimation(TranslateTransform.YProperty,CueMotion(oldTops[1],0,time));
+            double travel=Math.Max(1,oldTops[1]-oldTops[0]);
+            BeginCueMotion(departingRise,oldTops[0],oldTops[0]-travel,time);
+            BeginCueMotion(rise,oldTops[1],0,time);
             double lastOffset=oldTops[1];
             for(int i=1;i<newTops.Length;i++){
                 double from=i+1<oldTops.Length?oldTops[i+1]-newTops[i]:Math.Max(lastOffset,Math.Min(12,current.LineHeight*.65));
                 lastOffset=from;
-                followingRise[i-1].BeginAnimation(TranslateTransform.YProperty,CueMotion(from,0,time));
+                BeginCueMotion(followingRise[i-1],from,0,time);
                 if(i+1>=oldTops.Length)following[i-1].BeginAnimation(UIElement.OpacityProperty,
                     new DoubleAnimation(0,1,time){FillBehavior=FillBehavior.Stop});
             }
-            var fade=new DoubleAnimation(.95,0,time){FillBehavior=FillBehavior.Stop};
-            fade.Completed+=(sender,args)=>{if(request==transitionEpoch)departing.Visibility=Visibility.Collapsed;};
+            var fade=new DoubleAnimation(1,0,time){FillBehavior=FillBehavior.HoldEnd};
+            fade.Completed+=(sender,args)=>{if(request==transitionEpoch)StopTransition();};
             departing.BeginAnimation(UIElement.OpacityProperty,fade);
         }
         void StopTransition(){
             transitionEpoch++;
             row.BeginAnimation(UIElement.OpacityProperty,null);
-            rise.BeginAnimation(TranslateTransform.YProperty,null);departingRise.BeginAnimation(TranslateTransform.YProperty,null);
+            ResetCueMotion(rise);ResetCueMotion(departingRise);
             for(int i=0;i<following.Length;i++){
-                followingRise[i].BeginAnimation(TranslateTransform.YProperty,null);
+                ResetCueMotion(followingRise[i]);
                 following[i].BeginAnimation(UIElement.OpacityProperty,null);
             }
             departing.BeginAnimation(UIElement.OpacityProperty,null);departing.Visibility=Visibility.Collapsed;
@@ -746,24 +758,36 @@ public partial class Desk {
         CheckStudio(lyricTeaser.Visibility==Visibility.Visible,"Seeking to the beginning restores the cue preview");
         var untimedEnd=ReadTimedLyrics("[00:02]Ending fixture");
         CheckStudio(LastLyricStop(untimedEnd,0,4)==4&&LastLyricStop(untimedEnd,0,90)<12,"Last line without explicit end does not stay through the whole instrumental outro");
-        var motionDraft=draft.Draft();motionDraft.Look.LyricFadeMs=800;var motion=new LyricView();motion.SetLook(motionDraft,Brushes.White,Brushes.Gray);motion.SetLines(longLine,new[]{"New line"},false);
+        var motionDraft=draft.Draft();motionDraft.Look.LyricFadeMs=800;var motion=new LyricView();
+        motion.SetDivider(false);motion.SetLook(motionDraft,Brushes.White,Brushes.Gray);motion.SetLines(longLine,new[]{"New line"},false);
         motion.Measure(new Size(135,500));motion.Arrange(new Rect(0,0,135,500));motion.UpdateLayout();
         var animatedRow=motion.Children.OfType<Grid>().Single();
         var previousSecond=motion.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().First();
+        var activePaint=animatedRow.Children.OfType<TextBlock>().ToArray();
+        var lastPosition=activePaint[0].TransformToAncestor(motion).Transform(new Point(0,0));
+        var upcomingPosition=previousSecond.TransformToAncestor(motion).Transform(new Point(0,0));
         var firstHeight=animatedRow.DesiredSize.Height;
         CheckStudio(previousSecond.FontSize==animatedRow.Children.OfType<TextBlock>().First().FontSize&&firstHeight>previousSecond.DesiredSize.Height*2,
             "Upcoming and sung text use the same baseline metrics, including after a wrapped line");
         motion.SetLines("New line",new[]{"Further line"},true,true,900);
         var outgoing=animatedRow.Children.OfType<Canvas>().Single().Children.OfType<TextBlock>().Single();
-        CheckStudio(outgoing.Visibility==Visibility.Visible&&outgoing.Text==longLine&&
-            ((TranslateTransform)animatedRow.RenderTransform).HasAnimatedProperties,
-            "Wrapped outgoing lyrics animate independently");
+        var incomingMotion=(TranslateTransform)activePaint[0].RenderTransform;
+        var outgoingMotion=(TranslateTransform)outgoing.RenderTransform;
+        CheckStudio(outgoing.Visibility==Visibility.Visible&&outgoing.Text==longLine&&incomingMotion.HasAnimatedProperties&&
+            outgoingMotion.HasAnimatedProperties&&ReferenceEquals(incomingMotion,activePaint[1].RenderTransform)&&
+            animatedRow.RenderTransform.Value.IsIdentity&&outgoing.HasAnimatedProperties,
+            "Wrapped outgoing lyrics fade and rise without inheriting incoming motion");
+        // Compare first-frame offsets as primed on the transforms, independent of WPF clock scheduling.
+        CheckStudio(Math.Abs((double)outgoingMotion.GetAnimationBaseValue(TranslateTransform.YProperty))<.1&&
+            Math.Abs((double)incomingMotion.GetAnimationBaseValue(TranslateTransform.YProperty)-(upcomingPosition.Y-lastPosition.Y))<.1,
+            "With the divider hidden, the first frame keeps the old first and second lines on their previous baselines");
         // Force a new measure in this detached visual; no dispatcher layout tick is running.
         animatedRow.InvalidateMeasure();motion.InvalidateMeasure();motion.Measure(new Size(135,500));
         CheckStudio(animatedRow.DesiredSize.Height<firstHeight/2,
             "Wrapped outgoing layer cannot participate in the new row size: "+firstHeight+" -> "+animatedRow.DesiredSize.Height);
         motion.SetLines("Jumped on seek",new string[0],false);
-        CheckStudio(outgoing.Visibility==Visibility.Collapsed,"Seeking resets the previous slide");
+        CheckStudio(outgoing.Visibility==Visibility.Collapsed&&incomingMotion.Y==0&&outgoingMotion.Y==0,
+            "Seeking clears the previous slide, fade and primed offsets");
         trackLyrics=priorLines;currentReadableLyrics=priorReadable;InvalidateLyrics();RenderStudioLyrics(0);
         var alternate=new LyricsRecord{trackName="ДИНАСТИЯ",artistName="VILLIAN,madk1d",albumName="Красивое Зло",duration=164,syncedLyrics="[00:02]Other synthetic version"};
         var variants=RecordingChoices(new[]{duet,alternate},"Династия","VILLIAN & madk1d","Красивое Зло");
@@ -1216,7 +1240,7 @@ public partial class Desk {
         var automatic=Option(panel,L("Искать текст автоматически в LRCLIB","Find lyrics automatically in LRCLIB"),draft.StudioAutoLyrics);
         automatic.Checked+=(s,e)=>{draft.StudioAutoLyrics=true;on.IsChecked=true;};
         automatic.Unchecked+=(s,e)=>draft.StudioAutoLyrics=false;
-        AddAlternateLyricsOptions(panel,edit);
+        AddAlternateLyricsOptions(panel,edit,saved);
         var state=Label("",12,StudioMuted);state.Name="LyricAutomaticStatus";state.TextWrapping=TextWrapping.Wrap;panel.Children.Add(state);
         var variants=new ComboBox{Name="LyricRecordingVariants",Margin=new Thickness(0,5,0,3),Visibility=Visibility.Collapsed};panel.Children.Add(variants);
         LyricsRecord[] shown=null;

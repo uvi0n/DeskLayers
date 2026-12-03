@@ -66,6 +66,12 @@ public partial class Desk {
         themeMessage.TextWrapping=TextWrapping.Wrap;box.Children.Add(themeMessage);
         box.Children.Add(Label(L("Фон","Background"),14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
+        var opacity=new Slider{Name="WidgetMaterialOpacity",Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};
+        Action<string> selectSurface=mode=>{
+            // A transparent starter can store zero opacity. Clicking a visible material must reveal it.
+            if(!Equals(materials.SelectedItem,mode)&&mode!="Прозрачный"&&opacity.Value<=.001)opacity.Value=.8;
+            materials.SelectedItem=mode;
+        };
         bool settingInheritedMaterial=false;
         Action recolor=()=>{
             foreach(Button chip in modeRow.Children)chip.Background=(draft.FollowsLibrarySurface?Equals(chip.Tag,"library"):Equals(chip.Tag,materials.SelectedItem))?StudioSelected:StudioPanel;
@@ -77,7 +83,7 @@ public partial class Desk {
         if(HasLibrarySurfaceStyle(p)&&!IsNote(id)){
             var follow=StudioButton(L("Как в библиотеке","Use shared style"),()=>{
                 settingInheritedMaterial=true;draft.FollowsLibrarySurface=true;
-                try{materials.SelectedItem=DefaultSurfaceFor(p,id)??"Тема";}
+                try{selectSurface(DefaultSurfaceFor(p,id)??"Тема");}
                 finally{settingInheritedMaterial=false;}
                 recolor();if(redraw!=null)redraw();
             });
@@ -85,8 +91,8 @@ public partial class Desk {
         }
         foreach(string value in MaterialValues){
             string mode=value;var chip=StudioButton(MaterialCaption(value),()=>{
-                draft.FollowsLibrarySurface=false;materials.SelectedItem=mode;recolor();if(redraw!=null)redraw();
-            });chip.Tag=mode;modeRow.Children.Add(chip);
+                draft.FollowsLibrarySurface=false;selectSurface(mode);recolor();if(redraw!=null)redraw();
+            });chip.Tag=mode;if(mode=="Стекло")chip.Name="WidgetMaterialGlass";modeRow.Children.Add(chip);
         }
         materials.SelectionChanged+=(s,e)=>{if(!settingInheritedMaterial)draft.FollowsLibrarySurface=false;recolor();};recolor();
         var paintPanel=new DockPanel{Margin=new Thickness(0,2,0,9)};
@@ -99,10 +105,10 @@ public partial class Desk {
         refreshBackgroundSwatch();
         primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");refreshBackgroundSwatch();if(redraw!=null)redraw();return;}
             value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;refreshBackgroundSwatch();draft.FollowsLibrarySurface=false;recolor();
-            if(!Equals(materials.SelectedItem,"Сплошной цвет"))materials.SelectedItem="Сплошной цвет";else if(redraw!=null)redraw();
+            if(!Equals(materials.SelectedItem,"Сплошной цвет"))selectSurface("Сплошной цвет");else if(redraw!=null)redraw();
         };
         var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);
-        var opacity=new Slider{Minimum=0,Maximum=1,Value=pos.MaterialOpacity,TickFrequency=.05,IsSnapToTickEnabled=true};box.Children.Add(opacity);
+        box.Children.Add(opacity);
         box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
         CheckBox fitMini=null;
@@ -119,6 +125,7 @@ public partial class Desk {
             "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
         sizing.Children.Add(pinHint);if(presetMode)locked.Visibility=pinAbove.Visibility=pinHint.Visibility=Visibility.Collapsed;
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
+        if(kind=="weather")AddWeatherGlyphOptions(elements,draft,()=>{if(redraw!=null)redraw();});
         var calendarOptions=kind=="calendar"?elements:new StackPanel();
         if(kind=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),presetMode?pos.CopyCalendarGrid??p.MonthGrid:WidgetCalendarGrid(id,pos));var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),presetMode?pos.CopyCalendarMonday??p.Monday:WidgetCalendarMonday(id,pos));var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),presetMode?pos.CopyCalendarWeekends??p.Weekends:WidgetCalendarWeekends(id,pos));
@@ -214,7 +221,7 @@ public partial class Desk {
                 draft.CopyCalendarGrid=grid.IsChecked==true;draft.CopyCalendarMonday=monday.IsChecked==true;draft.CopyCalendarWeekends=weekends.IsChecked==true;
             }
             return draft;
-        },preset,personal);
+        },preset,personal,refreshPreset);
         if(!presetMode&&kind=="markets"){
             redrawMarketInspector=redraw;
             w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};

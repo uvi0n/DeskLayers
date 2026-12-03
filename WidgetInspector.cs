@@ -34,7 +34,7 @@ public partial class Desk {
     }
 
     void StudioInspector(Window token,string id,ContentControl preview,Action<string> highlight,Action<string> chooseColor,
-            FrameworkElement fontSection,IDictionary<string,CheckBox> flags,Func<Placement> readDraft,SavedWidgetStyle preset=null,bool personalPreset=false){
+            FrameworkElement fontSection,IDictionary<string,CheckBox> flags,Func<Placement> readDraft,SavedWidgetStyle preset=null,bool personalPreset=false,Action refreshPreset=null){
         var appearance=(StackPanel)token.Content;token.Content=null;
         var save=appearance.Children.OfType<Button>().Last();appearance.Children.Remove(save);
         save.Content=preset!=null&&personalPreset?L("Сохранить пресет","Save preset"):preset==null&&p.Layout[id].Visible?L("Сохранить","Save"):L("Добавить на рабочий стол","Add to desktop");
@@ -130,6 +130,15 @@ public partial class Desk {
         presetEditor.Children.Add(presetActions);
         presetName.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){savePreset();e.Handled=true;}};
         saveStyle.Click+=(s,e)=>{presetName.Text=preset==null?DisplayName(id):preset.Name;presetEditor.Visibility=Visibility.Visible;presetName.Focus();presetName.SelectAll();};
+        var saveHere=StudioButton(L("Сохранить в галерее","Save in gallery"),()=>{
+            bool saved=SaveStarterOverride(preset,readDraft());
+            status.Text=saved?L("Стиль сохранён в галерее.","Style saved in the gallery."):
+                L("Не удалось сохранить стиль.","Could not save the style.");
+            status.Foreground=saved?StudioMint:StudioError;status.Visibility=Visibility.Visible;
+            if(saved&&refreshPreset!=null)refreshPreset();
+        });
+        saveHere.Name="SaveStarterInGallery";saveHere.Visibility=ShowIf(preset!=null&&!personalPreset);
+        saveFooter.Children.Add(saveHere);
         saveFooter.Children.Add(saveStyle);saveFooter.Children.Add(presetEditor);saveFooter.Children.Add(save);
         DockPanel.SetDock(saveFooter,Dock.Bottom);props.Children.Add(saveFooter);
         props.Children.Add(scroll);
