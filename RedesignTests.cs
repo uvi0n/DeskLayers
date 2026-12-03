@@ -645,6 +645,12 @@ public partial class Desk {
             d.CheckPulseWidget();d.CheckLauncherWidget();d.CheckTodayTasksWidget();d.CheckBatteryWidget();
             log.Add("PASS system metrics, PC Pulse percentage gauges and missing states, launcher target safety, checklist and battery widget");
             var pulseCard=StudioCard(d.PulseWidgetPreview(new Placement(),new double?[]{64,42,38,61}),14);
+            var pulseExtended=new Placement{Pulse=new PulseOptions{ShowCpuTemperature=true,ShowBoardTemperature=true,ShowVram=true,ShowSystemDisk=true,ShowUptime=true}};
+            var sensorCard=StudioCard(d.PulseWidgetPreview(pulseExtended,new double?[]{64,42,38,61,55,42,37,240,78}),14);
+            var sensorSize=new Size(310,288);sensorCard.Measure(sensorSize);sensorCard.Arrange(new Rect(sensorSize));sensorCard.UpdateLayout();
+            var sensorBitmap=new RenderTargetBitmap(310,288,96,96,PixelFormats.Pbgra32);sensorBitmap.Render(sensorCard);
+            var sensorPng=new PngBitmapEncoder();sensorPng.Frames.Add(BitmapFrame.Create(sensorBitmap));
+            using(var output=File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"29-pc-pulse-sensors.png")))sensorPng.Save(output);
             var pulseSize=new Size(310,174);pulseCard.Measure(pulseSize);pulseCard.Arrange(new Rect(pulseSize));pulseCard.UpdateLayout();
             var finalPulseRow=StudioTestChildren(pulseCard).OfType<DockPanel>().Single(x=>x.Name=="PulseMetric3");
             CheckStudio(finalPulseRow.TranslatePoint(new Point(0,finalPulseRow.ActualHeight),pulseCard).Y<=pulseSize.Height-14,

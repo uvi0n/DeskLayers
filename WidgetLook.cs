@@ -63,7 +63,10 @@ public partial class Desk {
         var items=new List<string[]>{new[]{"text",L("Основной текст","Main text")},new[]{"accent",L("Доп. текст и акцент","Secondary text and accent")},new[]{"border",L("Рамка","Border")}};
         if(id=="clock")items.AddRange(new[]{new[]{"time",L("Цифры часов","Clock digits")},new[]{"weekday",L("День недели","Day of the week")},new[]{"date",L("Дата","Date")}});
         if(id=="weather")items.AddRange(new[]{new[]{"weather-icon",L("Значок погоды","Weather icon")},new[]{"city",L("Город","City")},new[]{"temperature",L("Температура","Temperature")},new[]{"updated",L("Время обновления","Last updated")},new[]{"zone",L("Часовой пояс","Time zone")}});
-        if(id=="pulse")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"cpu",L("Процессор","CPU")},new[]{"gpu",L("Видеокарта","GPU")},new[]{"ram",L("Память","Memory")},new[]{"gpu-temp",L("Температура видеокарты","GPU temperature")}});
+        if(id=="pulse"){
+            items.Add(new[]{"heading",L("Заголовок","Heading")});
+            for(int i=0;i<PulseMetricCount;i++)items.Add(new[]{PulseMetrics[i],PulseMetricLabel(i)});
+        }
         if(id=="launcher")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"launcher-label",L("Подпись ярлыка","Shortcut label")},new[]{"launcher-icon",L("Значок ярлыка","Shortcut icon")}});
         if(id=="tasks")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"tasks-text",L("Активные задачи","Active tasks")},new[]{"tasks-completed",L("Завершённые задачи","Completed tasks")},new[]{"tasks-progress",L("Прогресс","Progress")}});
         if(id=="markets")items.AddRange(new[]{new[]{"heading",L("Заголовок","Heading")},new[]{"market-code",L("Коды валют","Currency codes")},new[]{"market-value",L("Суммы","Amounts")},new[]{"market-status",L("Время обновления и статус","Update time and status")}});

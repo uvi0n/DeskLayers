@@ -2,7 +2,7 @@ name: Slot desktop map Windows checks
 on:
   push:
     branches:
-      - qa/slot-pulse-controls
+      - qa/slot-pulse-sensors
 permissions:
   contents: read
 jobs:
@@ -99,7 +99,7 @@ jobs:
       - name: Require visual wave samples
         shell: pwsh
         run: |
-          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png','26-cobalt-wallpaper.png','27-personal-wallpapers.png','21-wallpaper-map.png','28-pc-pulse.png','01-library.png','02-widget.png') {
+          foreach ($file in 'slot-wave-frames.png','23-online-wallpapers.png','24-live-wallpapers.png','25-new-mixer.png','26-cobalt-wallpaper.png','27-personal-wallpapers.png','21-wallpaper-map.png','28-pc-pulse.png','29-pc-pulse-sensors.png','01-library.png','02-widget.png') {
             if (!(Test-Path (Join-Path 'checks' $file))) { throw "Visual QA sample missing: $file" }
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
