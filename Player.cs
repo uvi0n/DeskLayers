@@ -40,11 +40,14 @@ public partial class Desk {
             default:return id;
         }
     }
-    void EditWidget(string id){
+    void EditWidget(string id){EditWidget(id,null,null);}
+    void EditWidget(string id,SavedWidgetStyle preset,Action refreshPreset){
         string kind=WidgetKind(id);
         if(editor!=null)editor.Close();
-        var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=kind=="music"?CurrentLyricsTrack():""};
-        if(kind=="music"){
+        bool presetMode=preset!=null,personal=presetMode&&WidgetStylePresets().Contains(preset);
+        var pos=presetMode?WidgetPresetAppearance(preset.Appearance):p.Layout[id];var draft=pos.Draft();
+        var lyricEdit=new LyricsEditor{Key=kind=="music"&&!presetMode?CurrentLyricsTrack():""};
+        if(kind=="music"&&!presetMode){
             lyricEdit.Folder=p.StudioLyricsFolder??"";lyricEdit.Karalyr=p.StudioKaralyr;lyricEdit.LiriQo=p.StudioLiriQo;
             if(!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         }
@@ -104,7 +107,7 @@ public partial class Desk {
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
         CheckBox fitMini=null;
         if(kind=="music"){
-            var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());AddMusicAppearanceCopy(layoutPanel,id,draft);box.Children.Add(layoutPanel);
+            var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());if(!presetMode)AddMusicAppearanceCopy(layoutPanel,id,draft);box.Children.Add(layoutPanel);
             var coverPanel=new StackPanel{Tag="music-cover"};AddMusicCoverOptions(coverPanel,draft,()=>redraw());box.Children.Add(coverPanel);
         }
         var sizing=new StackPanel{Tag="widget-size"};box.Children.Add(sizing);
@@ -114,24 +117,24 @@ public partial class Desk {
         var pinAbove=Option(sizing,L("Поверх всех окон","Always on top"),pos.AlwaysOnTop);pinAbove.Name="WidgetAlwaysOnTop";
         var pinHint=GuideText(L("Обычные виджеты остаются под приложениями. Полноэкранная пауза действует и для закреплённых.",
             "Regular widgets stay behind apps. Full-screen pause also applies to pinned widgets."),11,StudioMuted);
-        sizing.Children.Add(pinHint);
+        sizing.Children.Add(pinHint);if(presetMode)locked.Visibility=pinAbove.Visibility=pinHint.Visibility=Visibility.Collapsed;
         var elements=new StackPanel{Name="WidgetInspectorElements",Tag="widget-elements"};
         var calendarOptions=kind=="calendar"?elements:new StackPanel();
         if(kind=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
-        var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),WidgetCalendarGrid(id,pos));var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),WidgetCalendarMonday(id,pos));var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),WidgetCalendarWeekends(id,pos));
+        var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),presetMode?pos.CopyCalendarGrid??p.MonthGrid:WidgetCalendarGrid(id,pos));var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),presetMode?pos.CopyCalendarMonday??p.Monday:WidgetCalendarMonday(id,pos));var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),presetMode?pos.CopyCalendarWeekends??p.Weekends:WidgetCalendarWeekends(id,pos));
         if(kind=="calendar"){
             AddCalendarTodayMarkerOptions(elements,draft,()=>{if(redraw!=null)redraw();},()=>{
                 var choose=preview.Tag as Action<string>;if(choose!=null)choose("calendar-today-marker");
             });
-            AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});AddCalendarAgendaOptions(elements,draft,()=>{if(redraw!=null)redraw();});
+            if(!presetMode){AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});AddCalendarAgendaOptions(elements,draft,()=>{if(redraw!=null)redraw();});}
         }
-        if(kind=="markets")AddMarketOptions(elements,draft,()=>redraw());
+        if(!presetMode&&kind=="markets")AddMarketOptions(elements,draft,()=>redraw());
         if(kind=="pulse")AddPulseOptions(elements,draft,()=>redraw());
-        if(kind=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
-        if(kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
-        if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());AddSlot12Options(id,elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());
-        if(IsMedia(id))MediaOptions(elements,draft,()=>redraw());
-        if(IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
+        if(!presetMode&&kind=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
+        if(!presetMode&&kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
+        if(!presetMode){if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());AddSlot12Options(id,elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());}
+        if(!presetMode&&IsMedia(id))MediaOptions(elements,draft,()=>redraw());
+        if(!presetMode&&IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
         foreach(var option in elements.Children.OfType<CheckBox>().Where(x=>x.Tag is string))visibility[(string)option.Tag]=option;
         if(elements.Children.Count>0)box.Children.Add(elements);
@@ -150,7 +153,7 @@ public partial class Desk {
             var lyricsPanel=new StackPanel{Tag="music-lyrics"};
             var wavePanel=new StackPanel{Tag="music-wave"};AddMusicVisualizerOptions(wavePanel,draft,()=>redraw());box.Children.Add(wavePanel);
             visibility["waves"]=wavePanel.Children.OfType<CheckBox>().First(x=>x.Name=="MusicWaveEnabled");
-            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,pos,draft,lyricEdit,()=>redraw());box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
+            StudioMusicOptions(effectPanel,draft,()=>redraw());AttachLyricsOptions(lyricsPanel,pos,draft,lyricEdit,()=>redraw(),presetMode);box.Children.Add(lyricsPanel);box.Children.Add(effectPanel);
             var detail=new StackPanel{Tag="music-controls"};
             AddTransportOptions(detail,draft,()=>redraw());
             AddLyricRange(detail,"MusicControlGap",L("Зазор между кнопками и шкалой","Gap between buttons and progress"),
@@ -171,6 +174,15 @@ public partial class Desk {
         scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
         box.Children.Add(ActionButton(pos.Visible?L("Сохранить","Save"):L("На рабочий стол","Add to desktop"),delegate {
             if(kind=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
+            if(presetMode){
+                redraw();
+                if(kind=="calendar"){draft.CopyCalendarGrid=grid.IsChecked==true;draft.CopyCalendarMonday=monday.IsChecked==true;draft.CopyCalendarWeekends=weekends.IsChecked==true;}
+                if(ApplyWidgetPresetEdit(preset,draft,personal)){
+                    if(refreshPreset!=null)refreshPreset();
+                    if(!personal)w.Close();else {var changed=w.Tag as Action;if(changed!=null)changed();}
+                }
+                return;
+            }
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
             if(kind=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
@@ -202,8 +214,8 @@ public partial class Desk {
                 draft.CopyCalendarGrid=grid.IsChecked==true;draft.CopyCalendarMonday=monday.IsChecked==true;draft.CopyCalendarWeekends=weekends.IsChecked==true;
             }
             return draft;
-        });
-        if(kind=="markets"){
+        },preset,personal);
+        if(!presetMode&&kind=="markets"){
             redrawMarketInspector=redraw;
             w.Closed+=(sender,args)=>{if(ReferenceEquals(redrawMarketInspector,redraw))redrawMarketInspector=null;};
             RequestMarketRefresh();
