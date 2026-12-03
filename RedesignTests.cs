@@ -716,10 +716,15 @@ public partial class Desk {
             var quality=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="WallpaperCatalogQuality");
             var catalogSearch=StudioTestChildren(catalogRoot).OfType<TextBox>().Single(x=>x.Name=="WallpaperCatalogSearch");
             var wallNav=StudioTestChildren(d.studioContent).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperWorkspaceNav");
-            CheckStudio(wallNav.Children.Count==4&&catalogSearch.ActualWidth>300&&
+            CheckStudio(wallNav.Children.Count==5&&catalogSearch.ActualWidth>300&&
                 ((StackPanel)((WrapPanel)quality.Parent).Parent).Visibility==Visibility.Collapsed&&
                 StudioTestChildren(catalogRoot).OfType<WrapPanel>().Single(x=>x.Name=="WallpaperResultCards").Children.Count==0,
                 "Wallpaper navigation starts with a clean search instead of sample collections");
+            var searchAspect=StudioTestChildren(catalogRoot).OfType<ComboBox>().Single(x=>x.Name=="WallpaperCatalogAspect");
+            var moreWallpapers=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperMoreAtEnd");
+            var searchFlow=(StackPanel)moreWallpapers.Parent;
+            CheckStudio(searchAspect.SelectedIndex==1&&searchFlow.Name=="WallpaperResultsFlow"&&searchFlow.Children[1]==moreWallpapers&&
+                moreWallpapers.Visibility==Visibility.Collapsed,"Search defaults to 16:9 and pagination is below the result cards");
             var externalMenu=StudioTestChildren(catalogRoot).OfType<Button>().Single(x=>x.Name=="WallpaperWebSources");
             CheckStudio(!externalMenu.IsEnabled&&externalMenu.ContextMenu.Items.Count==4,"Website searches do not open without a real query");
             catalogSearch.Text="ночь в Токио";measure();
@@ -741,6 +746,9 @@ public partial class Desk {
             StudioTestClick(d.studioContent,"Избранное");measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<TextBlock>().Any(x=>x.Name=="WallpaperHeroTitle"&&x.Text=="Избранные обои"),
                 "Favorites are reachable from the clean catalog navigation");
+            StudioTestClick(d.studioContent,"Скачанные");measure();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<TextBlock>().Any(x=>x.Name=="WallpaperHeroTitle"&&x.Text=="Скачанные обои"),
+                "Downloaded wallpapers have a persistent library entry");
             d.OpenWallpaper12Tab(2);measure();
             CheckStudio(StudioTestChildren(d.studioContent).OfType<FrameworkElement>().Any(x=>x.Name=="Slot12LiveWallpaper"),"1.2 live wallpaper section opens without starting engines");
             capture("24-live-wallpapers");

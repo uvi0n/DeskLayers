@@ -254,8 +254,8 @@ public partial class Desk {
     }
     FrameworkElement Wallpaper12Navigation(int active){
         var bar=new WrapPanel{Name="WallpaperWorkspaceNav",Margin=new Thickness(0,0,0,13)};
-        var tabs=new[]{1,5,3,0};
-        var titles=new[]{L("Поиск обоев","Wallpaper search"),L("Избранное","Favorites"),L("Мои обои","My wallpapers"),L("Коллекция Slot","Slot collection")};
+        var tabs=new[]{1,5,6,3,0};
+        var titles=new[]{L("Поиск обоев","Wallpaper search"),L("Избранное","Favorites"),L("Скачанные","Downloads"),L("Мои обои","My wallpapers"),L("Коллекция Slot","Slot collection")};
         for(int i=0;i<tabs.Length;i++){
             int index=tabs[i];
             var button=StudioButton(titles[i],()=>OpenWallpaper12Tab(index),index==active);
@@ -266,7 +266,7 @@ public partial class Desk {
     }
     void OpenWallpaper12Tab(int index){
         if(editor!=null)editor.Close();refreshPlacementPage=null;
-        if(index<0||index>5)index=1;
+        if(index<0||index>6)index=1;
         var page=new DockPanel{Name="Wallpaper12Workspace",Margin=new Thickness(24,5,14,12)};
         var nav=Wallpaper12Navigation(index);DockPanel.SetDock(nav,Dock.Top);page.Children.Add(nav);
         if(index==0){
@@ -275,7 +275,7 @@ public partial class Desk {
             var state=GuideText(L("Здесь появятся обои, отобранные для Slot.","Wallpapers selected for Slot will appear here."),14,StudioMuted);
             state.Name="SlotEmptyWallpaperCollection";state.Margin=new Thickness(0,10,0,0);box.Children.Add(state);
             page.Children.Add(box);
-        }else page.Children.Add(index==1||index==5?BuildSlot12WallpaperCatalog(index==5):index==2?BuildSlot12LiveWallpaper():index==3?BuildSlotPersonalWallpapers():BuildSlotWallpaperRoutines());
+        }else page.Children.Add(index==1||index==5||index==6?BuildSlot12WallpaperCatalog(index==5,index==6):index==2?BuildSlot12LiveWallpaper():index==3?BuildSlotPersonalWallpapers():BuildSlotWallpaperRoutines());
         SetStudioSection("Обои",page);
     }
     void ShowWallpaperLibrary(){OpenWallpaper12Tab(1);}
