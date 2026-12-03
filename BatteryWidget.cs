@@ -280,8 +280,16 @@ public partial class Desk {
         AddBatteryOption(box,L("Названия устройств","Device names"),opts.ShowNames,v=>opts.ShowNames=v,redraw);
         AddBatteryOption(box,L("Подпись источника","Source caption"),opts.ShowSource,v=>opts.ShowSource=v,redraw);
         AddBatteryOption(box,L("Читать заряд через установленный BatteryHub","Use installed BatteryHub for battery readings"),opts.UseCompanion,v=>opts.UseCompanion=v,redraw);
-        var hint=Label(L("Slot в фоне запрашивает заряд у установленной программы, если она поддерживает экспорт. Иначе используются данные Windows. Ничего скачивать не нужно.","Slot queries the installed companion in the background if it supports export. Otherwise it uses Windows readings. No downloads required."),11,StudioMuted);
+        var hint=Label(L("BatteryHub необязателен: без него Slot использует данные Windows. Если BatteryHub установлен и поддерживает экспорт, Slot может читать заряд из него.",
+            "BatteryHub is optional: Slot can use Windows readings or read batteries from an installed BatteryHub with export support."),11,StudioMuted);
         hint.TextWrapping=TextWrapping.Wrap;box.Children.Add(hint);
+        const string github="https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest";
+        const string upstream="https://git.krisgfx.com/krisgfx/Wireless-Device-Battery-Monitor/releases";
+        var access=new WrapPanel{Margin=new Thickness(0,7,0,0)};
+        var download=StudioButton(L("BatteryHub на GitHub","BatteryHub on GitHub"),()=>OpenDeskLink(github));
+        download.Name="BatteryHubOfficialGitHub";download.Tag=github;download.ToolTip=L("Открыть страницу выпусков и установщиков","Open the release and installer page");access.Children.Add(download);
+        var releases=StudioButton(L("Свежие выпуски автора","Maintainer’s newer releases"),()=>OpenDeskLink(upstream));
+        releases.Name="BatteryHubMaintainerReleases";releases.Tag=upstream;access.Children.Add(releases);box.Children.Add(access);
     }
     static void AddBatteryOption(StackPanel box,string label,bool value,Action<bool> apply,Action redraw){
         var check=new CheckBox{Content=label,IsChecked=value,Foreground=StudioText,Margin=new Thickness(0,5,0,0)};
@@ -320,6 +328,10 @@ public partial class Desk {
         var draft=new Placement();draft.Battery.Filter="headset";draft.Battery.ShowNames=true;
         var model=json.Deserialize<BatteryOptions>(json.Serialize(draft.Battery.Copy()));
         var preview=BatteryWidgetPreview(draft);
+        var optionsUI=new StackPanel();AddBatteryOptions(optionsUI,draft,()=>{});
+        CheckStudio(StudioTestChildren(optionsUI).OfType<Button>().Any(x=>x.Name=="BatteryHubOfficialGitHub"&&Equals(x.Tag,"https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest"))&&
+            StudioTestChildren(optionsUI).OfType<Button>().Any(x=>x.Name=="BatteryHubMaintainerReleases")&&!model.UseCompanion,
+            "Official BatteryHub links do not opt the user into companion access");
         var parts=StudioTestChildren(preview).OfType<TextBlock>().ToArray();
         CheckStudio(parts.Any(x=>x.Text=="22%"&&DraftRole(x)=="text")&&parts.Any(x=>x.Text==BatteryGlyph("headset")&&DraftRole(x)=="accent"),"Battery preview percentage and icon select the actual text and accent colors");
         CheckStudio(!model.UseCompanion&&model.ShowNames&&model.Filter=="headset"&&StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="22%")&&!StudioTestChildren(preview).OfType<TextBlock>().Any(x=>x.Text=="85%"),"Battery filter applies to preview and companion access stays opt-in");
