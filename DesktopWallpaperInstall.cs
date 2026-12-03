@@ -21,9 +21,10 @@ enum DesktopWallpaperInstallStatus {
 sealed class DesktopWallpaperInstallResult {
     public readonly DesktopWallpaperInstallStatus Status;
     public readonly bool WallpaperEngineRunning;
+    public readonly string InstalledFile,MonitorId;
     public bool Success {get{return Status==DesktopWallpaperInstallStatus.Applied;}}
-    public DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus status,bool engineRunning=false){
-        Status=status;WallpaperEngineRunning=engineRunning;
+    public DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus status,bool engineRunning=false,string installedFile=null,string monitorId=null){
+        Status=status;WallpaperEngineRunning=engineRunning;InstalledFile=installedFile;MonitorId=monitorId;
     }
 }
 
@@ -71,7 +72,7 @@ static class DesktopWallpaperInstall {
         return InBackground(()=>ApplyWindowsImage(RenderStaticArt(artwork,3840,2160),monitorId));
     }
 
-    internal static Task<DesktopWallpaperInstallResult> ApplyLocalImageAsync(string explicitlySelectedPath,string monitorId=null){
+    internal static Task<DesktopWallpaperInstallResult> ApplyLocalImageAsync(string explicitlySelectedPath,string monitorId=null,Func<bool> mayApply=null){
         var file=DesktopWallpaperSource.LocalAbsolute(explicitlySelectedPath);
         if(file==null)return Completed(DesktopWallpaperInstallStatus.InvalidImage);
         return InBackground(()=>{
@@ -83,7 +84,7 @@ static class DesktopWallpaperInstall {
             catch(ArgumentException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
             catch(FileFormatException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
             catch(InvalidOperationException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
-            return ApplyWindowsImage(artwork,monitorId);
+            return ApplyWindowsImage(artwork,monitorId,mayApply);
         });
     }
 
@@ -276,7 +277,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
             var active=activeWindowsWallpapers();
             // Enumeration is intentionally fail-closed: other displays may still use cache files.
             if(active!=null)TrimManagedWallpapers(Path.GetDirectoryName(file),file,96L*1024*1024,8,active);
-            return Result(DesktopWallpaperInstallStatus.Applied,engineRunning);
+            return new DesktopWallpaperInstallResult(DesktopWallpaperInstallStatus.Applied,engineRunning,file);
         }catch(COMException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
         catch(InvalidCastException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
     }
@@ -424,7 +425,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
         if(monitorId!=null&&(String.IsNullOrWhiteSpace(monitorId)||!attached(monitorId)))return DesktopWallpaperInstallStatus.MonitorUnavailable;
         return setter(monitorId,file)==0?DesktopWallpaperInstallStatus.Applied:DesktopWallpaperInstallStatus.WindowsRejected;
     }
-    static DesktopWallpaperInstallResult ApplyWindowsImage(BitmapSource art,string monitorId){
+    static DesktopWallpaperInstallResult ApplyWindowsImage(BitmapSource art,string monitorId,Func<bool> mayApply=null){
         if(!IsUsableBitmap(art))return Result(DesktopWallpaperInstallStatus.InvalidImage);
         object instance=null;
         try{
@@ -433,8 +434,9 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
             Func<string,bool> attached=id=>{DesktopRect rect;return desktop.GetMonitorRECT(id,out rect)==0&&ValidDesktopBounds(rect);};
             // Recheck immediately before calling SetWallpaper in case the display was detached during image encoding.
             if(monitorId!=null&&(String.IsNullOrWhiteSpace(monitorId)||!attached(monitorId)))return Result(DesktopWallpaperInstallStatus.MonitorUnavailable);
-            return ApplyManagedImage(art,DefaultStore(),file=>SetStaticWallpaperTarget(monitorId,file,attached,desktop.SetWallpaper),
-                ()=>ReadWindowsWallpapers(desktop));
+            var result=ApplyManagedImage(art,DefaultStore(),file=>mayApply!=null&&!mayApply()?DesktopWallpaperInstallStatus.Busy:
+                SetStaticWallpaperTarget(monitorId,file,attached,desktop.SetWallpaper),()=>ReadWindowsWallpapers(desktop));
+            return result.Success?new DesktopWallpaperInstallResult(result.Status,result.WallpaperEngineRunning,result.InstalledFile,monitorId):result;
         }catch(COMException){return Result(DesktopWallpaperInstallStatus.WindowsRejected);}
         catch(InvalidCastException){return Result(DesktopWallpaperInstallStatus.WindowsRejected);}
         finally{if(instance!=null&&Marshal.IsComObject(instance))Marshal.ReleaseComObject(instance);}

@@ -253,6 +253,7 @@ public partial class Desk {
             changing=true;sync();report(L("Устанавливаю обои…","Applying wallpaper…"),false);
             try{
                 var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(SlotPersonalPath(folder,entry.Key),SelectedStaticWallpaperMonitor(targetMonitor));
+                RememberSlotWallpaperResult(result,SlotPersonalPath(folder,entry.Key),entry.Title);
                 report(WallpaperInstallMessage(result,false),!result.Success);
             }catch(Exception error){if(!SlotPersonalFailure(error))throw;report(L("Не удалось установить обои.","Couldn't apply wallpaper."),true);}
             finally{changing=false;if(!closed)sync();}

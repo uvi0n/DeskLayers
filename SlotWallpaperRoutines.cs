@@ -21,6 +21,9 @@ public partial class Desk {
         public string Path{get;set;}
         public string Name{get;set;}
         public DateTime Applied{get;set;}
+        public string Monitor{get;set;}
+        public string Source{get;set;}
+        public Dictionary<string,StudioCoordinate> Layout{get;set;}
     }
     const int SlotWallpaperRecentCount=8;
     const int SlotWallpaperCandidateLimit=160;
@@ -143,7 +146,8 @@ public partial class Desk {
             }
             foreach(var item in next.Take(4)){
                 if(WallRoutineBlocked()||epoch!=slotWallpaperRoutineEpoch||!settings.Enabled)return;
-                var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(item);
+                var gate=BackgroundWorkToken;
+                var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(item,null,()=>!gate.IsCancellationRequested);
                 if(result.Success){
                     settings.LastPeriod=period;settings.LastPath=item;slotWallpaperRoutineStatus=null;
                     RememberSlotWallpaperResult(result,item,null);
@@ -156,18 +160,35 @@ public partial class Desk {
         }catch(Exception e){if(!WallRoutineFailure(e))throw;slotWallpaperNextTry=DateTime.UtcNow.AddMinutes(5);}
         finally{slotWallpaperRoutineBusy=false;RaiseSlotWallpaperRoutinesChanged();}
     }
-    static void PushSlotWallpaperRecent(SlotWallpaperRoutineState settings,string path,string label,DateTime applied){
-        settings.Recent.RemoveAll(x=>String.Equals(x.Path,path,StringComparison.OrdinalIgnoreCase));
+    static void PushSlotWallpaperRecent(SlotWallpaperRoutineState settings,string path,string label,DateTime applied,
+        string monitor=null,string source=null,Dictionary<string,StudioCoordinate> layout=null){
+        settings.Recent.RemoveAll(x=>String.Equals(x.Path,path,StringComparison.OrdinalIgnoreCase)&&String.Equals(x.Monitor,monitor,StringComparison.Ordinal));
         string name=SlotPersonalTitle(String.IsNullOrWhiteSpace(label)?Path.GetFileNameWithoutExtension(path):label);
-        settings.Recent.Insert(0,new SlotWallpaperRecent{Path=path,Name=name,Applied=applied});
+        settings.Recent.Insert(0,new SlotWallpaperRecent{Path=path,Name=name,Applied=applied,Monitor=monitor,Source=source,Layout=layout});
         if(settings.Recent.Count>SlotWallpaperRecentCount)settings.Recent.RemoveRange(SlotWallpaperRecentCount,settings.Recent.Count-SlotWallpaperRecentCount);
     }
     void RememberSlotWallpaperResult(DesktopWallpaperInstallResult result,string path,string label){
         if(result==null||!result.Success||IsDesignPreview||IsDesignSelfTest)return;
-        path=WallRoutineFile(path);
-        if(path==null)return;
-        PushSlotWallpaperRecent(GetWallRoutine(),path,label,DateTime.Now);
+        var source=WallRoutineFile(path);
+        var installed=WallRoutineFile(result.InstalledFile)??source;
+        if(installed==null)return; // Engine projects remain engine-owned, not local image history.
+        var layout=p.Layout.Where(item=>item.Value!=null&&item.Value.Visible&&tiles.ContainsKey(item.Key)).Take(48)
+            .ToDictionary(item=>item.Key,item=>new StudioCoordinate{X=item.Value.X,Y=item.Value.Y,Width=item.Value.Width,Height=item.Value.Height});
+        if(String.IsNullOrWhiteSpace(label)&&source!=null)label=Path.GetFileNameWithoutExtension(source);
+        PushSlotWallpaperRecent(GetWallRoutine(),installed,label,DateTime.Now,result.MonitorId,source,layout);
         SaveSlotWallpaperRoutine();RaiseSlotWallpaperRoutinesChanged();
+    }
+    void RestoreRecentWallpaperLayout(Dictionary<string,StudioCoordinate> layout){
+        if(layout==null||DesktopDraftCount()!=0)return;
+        foreach(var entry in layout.Take(48)){
+            var at=entry.Value;
+            if(at==null||Double.IsNaN(at.X)||Double.IsInfinity(at.X)||Double.IsNaN(at.Y)||Double.IsInfinity(at.Y)||!tiles.ContainsKey(entry.Key))continue;
+            var point=new Point(at.X,at.Y);
+            if(LiveDisplayWidgetPosition(LayoutTileSize(entry.Key),point)!=point||!StageWidgetOnMap(entry.Key))continue;
+            if(ValidDesktopDimension(at.Width)&&ValidDesktopDimension(at.Height))SetDesktopSizeDraft(entry.Key,new Size(at.Width,at.Height));
+            SetLayoutDraft(entry.Key,point);
+        }
+        CommitLayoutDraft();
     }
     FrameworkElement BuildSlotWallpaperRoutines(){
         var settings=GetWallRoutine();
@@ -222,14 +243,23 @@ public partial class Desk {
             if(settings.Recent.Count==0)recents.Children.Add(Label(L("Здесь появятся успешно установленные локальные обои.","Successfully applied local wallpapers will appear here."),13,StudioMuted));
             foreach(var recent in settings.Recent.ToArray()){
                 var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
-                var restore=StudioButton(L("Восстановить","Restore"),async ()=>{
-                    if(IsDesignSelfTest||IsDesignPreview)return;
-                    var safe=WallRoutineFile(recent.Path);
-                    if(safe==null){slotWallpaperRoutineStatus=L("Исходный файл больше недоступен.","The original file is no longer available.");RaiseSlotWallpaperRoutinesChanged();return;}
-                    if(ForegroundBlocksSlot()){slotWallpaperRoutineStatus=L("Закрой полноэкранный режим перед восстановлением.","Exit fullscreen before restoring.");RaiseSlotWallpaperRoutinesChanged();return;}
-                    var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(safe);
-                    slotWallpaperRoutineStatus=result.Success?L("Обои восстановлены.","Wallpaper restored."):L("Не удалось восстановить обои.","Could not restore the wallpaper.");
-                    if(result.Success)RememberSlotWallpaperResult(result,safe,recent.Name);else RaiseSlotWallpaperRoutinesChanged();
+                bool withLayout=recent.Layout!=null&&recent.Layout.Count>0;
+                var restore=StudioButton(withLayout?L("Вернуть обои и раскладку","Restore wallpaper and layout"):L("Вернуть обои","Restore wallpaper"),async ()=>{
+                    if(IsDesignSelfTest||IsDesignPreview||slotWallpaperRoutineBusy)return;
+                    var safe=WallRoutineFile(recent.Path)??WallRoutineFile(recent.Source);
+                    if(safe==null){slotWallpaperRoutineStatus=L("Копия и исходный файл больше недоступны.","The cached copy and original are no longer available.");RaiseSlotWallpaperRoutinesChanged();return;}
+                    if(withLayout&&DesktopDraftCount()!=0){slotWallpaperRoutineStatus=L("Сохрани или сбрось изменения на схеме перед восстановлением.","Apply or discard your draft before restoring a layout.");RaiseSlotWallpaperRoutinesChanged();return;}
+                    if(WallRoutineBlocked()){slotWallpaperRoutineStatus=L("Закрой полноэкранный режим перед восстановлением.","Exit fullscreen before restoring.");RaiseSlotWallpaperRoutinesChanged();return;}
+                    slotWallpaperRoutineBusy=true;
+                    try{
+                        var gate=BackgroundWorkToken;
+                        var result=await DesktopWallpaperInstall.ApplyLocalImageAsync(safe,recent.Monitor,()=>!gate.IsCancellationRequested);
+                        bool layoutRestored=result.Success&&withLayout&&!WallRoutineBlocked()&&DesktopDraftCount()==0;
+                        if(layoutRestored)RestoreRecentWallpaperLayout(recent.Layout);
+                        slotWallpaperRoutineStatus=layoutRestored?L("Обои и раскладка восстановлены.","Wallpaper and layout restored."):
+                            WallpaperInstallMessage(result,false);
+                        if(result.Success)RememberSlotWallpaperResult(result,recent.Source,recent.Name);
+                    }finally{slotWallpaperRoutineBusy=false;RaiseSlotWallpaperRoutinesChanged();}
                 });
                 DockPanel.SetDock(restore,Dock.Right);row.Children.Add(restore);
                 row.Children.Add(Label(recent.Name+"  ·  "+recent.Applied.ToLocalTime().ToString("g",UiCulture),13,StudioText));
@@ -252,11 +282,17 @@ public partial class Desk {
         for(int i=0;i<12;i++)PushSlotWallpaperRecent(settings,Path.Combine(directory,i+".png"),null,day.AddMinutes(i));
         PushSlotWallpaperRecent(settings,Path.Combine(directory,"10.png"),"Reused",day);
         CheckStudio(settings.Recent.Count==8&&settings.Recent[0].Name=="Reused"&&settings.Recent.Count(x=>x.Name=="Reused")==1,"Recent history is bounded and unique");
+        var layout=new Dictionary<string,StudioCoordinate>{{"clock",new StudioCoordinate{X=120,Y=80,Width=200,Height=100}}};
+        PushSlotWallpaperRecent(settings,Path.Combine(directory,"10.png"),"Monitor B",day,"fixture-B","original.png",layout);
+        CheckStudio(settings.Recent.Count==8&&settings.Recent.Count(v=>v.Path==settings.Recent[0].Path)==2&&settings.Recent[0].Layout["clock"].X==120,
+            "Wallpaper history distinguishes monitors and carries the matching widget layout");
         settings.Enabled=true;settings.UsePersonal=true;settings.LastPeriod=day.AddHours(8).Ticks;
         CheckStudio(WriteSlotWallpaperRoutine(directory,settings),"Routine configuration saved");
         var cloned=ReadSlotWallpaperRoutine(directory);
         CheckStudio(cloned.Enabled&&cloned.UsePersonal&&cloned.LastPeriod==settings.LastPeriod&&cloned.Recent.Count==8,
             "Schedule and recent history survive restart");
+        CheckStudio(cloned.Recent[0].Monitor=="fixture-B"&&cloned.Recent[0].Source=="original.png"&&cloned.Recent[0].Layout["clock"].Y==80,
+            "Wallpaper restore keeps the monitor and widget positions after reopening Slot");
         CheckStudio(WallRoutineFile(@"\\server\share\x.png")==null&&WallRoutineFolder(@"\\server\share")==null,"Only local wallpaper sources allowed");
     }
 }
