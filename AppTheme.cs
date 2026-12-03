@@ -60,15 +60,57 @@ public partial class Desk {
         var v=Palette(id);return new LinearGradientBrush(ColorBrush(v.WidgetTop).Color,ColorBrush(v.WidgetBottom).Color,25);
     }
     string WidgetTheme(Placement pos){return String.IsNullOrEmpty(pos.Theme)?p.Theme:pos.Theme;}
+    static double WidgetColorLuma(Color color){
+        Func<byte,double> linear=ch=>{double x=ch/255.0;return x<=.04045?x/12.92:Math.Pow((x+.055)/1.055,2.4);};
+        return .2126*linear(color.R)+.7152*linear(color.G)+.0722*linear(color.B);
+    }
+    static double WidgetColorContrast(Color a,Color b){
+        double x=WidgetColorLuma(a),y=WidgetColorLuma(b);return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
+    }
+    static Color ReadableWidgetTone(Color ink,Color background){
+        if(WidgetColorContrast(ink,background)>=4.5)return ink;
+        var safe=WidgetColorContrast(Colors.White,background)>WidgetColorContrast(Colors.Black,background)?Colors.White:Colors.Black;
+        for(int i=1;i<=16;i++){
+            var mixed=WallpaperMix(ink,safe,i/16.0);
+            if(WidgetColorContrast(mixed,background)>=4.5)return mixed;
+        }
+        return safe;
+    }
+    static bool WidgetThemeBackgroundActive(Placement pos){
+        return String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема";
+    }
+    static Brush OverriddenWidgetTone(Placement pos,SolidColorBrush chosen){
+        string solid=WidgetColor(pos,"background");
+        if(pos.Material=="Прозрачный"||pos.MaterialOpacity<=.01&&pos.Material!="Пиксель")return chosen;
+        if(pos.Material=="Сплошной цвет")return new SolidColorBrush(ReadableWidgetTone(chosen.Color,ColorBrush(solid??"#222931").Color));
+        if(pos.Material=="Стекло"||pos.Material=="Под обои"||pos.Material=="Пиксель")
+            return new SolidColorBrush(ReadableWidgetTone(chosen.Color,ColorBrush("#253345").Color));
+        return chosen;
+    }
     Brush ThemeWidgetInk(Placement pos){
-        if(pos.Material=="Под обои"||pos.Material=="Стекло"||(pos.Material=="Сплошной цвет"&&pos.FollowsLibrarySurface))return Brushes.White;
         string theme=WidgetTheme(pos);
-        if(IsSticky(theme))return ColorBrush("#322F33");
-        return ColorBrush(theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
+        var chosen=ColorBrush(IsSticky(theme)?"#322F33":theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
+        return WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen);
     }
     Brush ThemeWidgetAccent(Placement pos){
-        string id=WidgetTheme(pos);var def=ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
-        if(pos.Material=="Под обои"||pos.Material=="Стекло"||(pos.Material=="Сплошной цвет"&&pos.FollowsLibrarySurface))def=ColorBrush("#D7E9FF");
-        return WidgetBrush(pos,"accent",String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):def);
+        string id=WidgetTheme(pos);
+        var chosen=String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):
+            ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
+        return WidgetBrush(pos,"accent",WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen));
+    }
+    void CheckIndependentThemeAndMaterial(){
+        var dark=new Placement{Theme="Midnight",Material="Стекло"};
+        var light=new Placement{Theme="Paper",Material="Стекло"};
+        var first=((SolidColorBrush)ThemeWidgetAccent(dark)).Color;
+        var second=((SolidColorBrush)ThemeWidgetAccent(light)).Color;
+        var typical=ColorBrush("#253345").Color;
+        CheckStudio(!WidgetThemeBackgroundActive(dark)&&first!=second&&
+            WidgetColorContrast(first,typical)>=4.5&&WidgetColorContrast(second,typical)>=4.5,
+            "Glass preserves independent theme accents with readable default contrast");
+        light.Material="Сплошной цвет";light.Look.Colors["background"]="#F5F5F5";
+        light.Look.Colors["accent"]="#663399";
+        CheckStudio(((SolidColorBrush)ThemeWidgetAccent(light)).Color==ColorBrush("#663399").Color&&
+            WidgetColorContrast(((SolidColorBrush)ThemeWidgetInk(light)).Color,ColorBrush("#F5F5F5").Color)>=4.5,
+            "Custom accent wins and default text stays readable on an explicit solid background");
     }
 }

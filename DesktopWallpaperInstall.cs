@@ -15,7 +15,7 @@ using System.Windows.Media.Imaging;
 
 enum DesktopWallpaperInstallStatus {
     Applied, InvalidImage, InvalidProject, WallpaperEngineNotRunning, WallpaperEngineUnverified,
-    WallpaperEngineRejected, WindowsRejected, LocalStorageError, Busy
+    WallpaperEngineRejected, WindowsRejected, LocalStorageError, Busy, MonitorUnavailable
 }
 
 sealed class DesktopWallpaperInstallResult {
@@ -33,14 +33,27 @@ static class DesktopWallpaperInstall {
     static readonly Guid DesktopWallpaperClass=new Guid("C2CF3110-460E-4FC1-B9D0-8A1C0C9CC4BD");
     const string StaticStore="Slot\\Wallpapers";
 
+    // The following prefix is in SDK shobjidl_core.h vtable order.
+    // https://learn.microsoft.com/windows/win32/api/shobjidl_core/nn-shobjidl_core-idesktopwallpaper
     [ComImport,Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IDesktopWallpaper {
         [PreserveSig] int SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId,
             [MarshalAs(UnmanagedType.LPWStr)] string wallpaper);
+        [PreserveSig] int GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId,out IntPtr wallpaper);
+        [PreserveSig] int GetMonitorDevicePathAt(uint monitorIndex,out IntPtr monitorId);
+        [PreserveSig] int GetMonitorDevicePathCount(out uint count);
+        [PreserveSig] int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId,out DesktopRect bounds);
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct DesktopRect {public int Left,Top,Right,Bottom;}
+    internal sealed class StaticMonitor {
+        public readonly string Id;
+        public readonly int Left,Top,Width,Height;
+        public StaticMonitor(string id,int left,int top,int width,int height){Id=id;Left=left;Top=top;Width=width;Height=height;}
     }
 
     // Wallpaper Entry points: call only from explicit Apply actions (no live gallery binding).
-    internal static Task<DesktopWallpaperInstallResult> ApplyBitmapAsync(BitmapSource bitmap){
+    internal static Task<DesktopWallpaperInstallResult> ApplyBitmapAsync(BitmapSource bitmap,string monitorId=null){
         if(!IsUsableBitmap(bitmap))return Completed(DesktopWallpaperInstallStatus.InvalidImage);
         if(!bitmap.IsFrozen){
             bitmap=bitmap.CloneCurrentValue();
@@ -48,17 +61,17 @@ static class DesktopWallpaperInstall {
             bitmap.Freeze();
         }
         BitmapSource artwork=bitmap;
-        return InBackground(()=>ApplyImage(artwork,DefaultStore(),SetWindowsWallpaper));
+        return InBackground(()=>ApplyWindowsImage(artwork,monitorId));
     }
 
-    internal static Task<DesktopWallpaperInstallResult> ApplyStaticArtworkAsync(Brush artwork){
+    internal static Task<DesktopWallpaperInstallResult> ApplyStaticArtworkAsync(Brush artwork,string monitorId=null){
         // The gallery supplies a frozen brush. Render the 4K bitmap on the STA
         // wallpaper worker, not while the desktop or catalog is handling input.
         if(artwork==null||!artwork.IsFrozen)return Completed(DesktopWallpaperInstallStatus.InvalidImage);
-        return InBackground(()=>ApplyImage(RenderStaticArt(artwork,3840,2160),DefaultStore(),SetWindowsWallpaper));
+        return InBackground(()=>ApplyWindowsImage(RenderStaticArt(artwork,3840,2160),monitorId));
     }
 
-    internal static Task<DesktopWallpaperInstallResult> ApplyLocalImageAsync(string explicitlySelectedPath){
+    internal static Task<DesktopWallpaperInstallResult> ApplyLocalImageAsync(string explicitlySelectedPath,string monitorId=null){
         var file=DesktopWallpaperSource.LocalAbsolute(explicitlySelectedPath);
         if(file==null)return Completed(DesktopWallpaperInstallStatus.InvalidImage);
         return InBackground(()=>{
@@ -70,7 +83,7 @@ static class DesktopWallpaperInstall {
             catch(ArgumentException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
             catch(FileFormatException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
             catch(InvalidOperationException){return Result(DesktopWallpaperInstallStatus.InvalidImage);}
-            return ApplyImage(artwork,DefaultStore(),SetWindowsWallpaper);
+            return ApplyWindowsImage(artwork,monitorId);
         });
     }
 
@@ -244,6 +257,11 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
     }
     // Same renderer/persistence path as production, explicit injected OS writer for safe regression tests.
     internal static DesktopWallpaperInstallResult ApplyImage(BitmapSource art,string store,Func<string,int> setWallpaper){
+        return ApplyManagedImage(art,store,file=>setWallpaper(file)==0?DesktopWallpaperInstallStatus.Applied:DesktopWallpaperInstallStatus.WindowsRejected,
+            ()=>new string[0]);
+    }
+    static DesktopWallpaperInstallResult ApplyManagedImage(BitmapSource art,string store,Func<string,DesktopWallpaperInstallStatus> setWallpaper,
+        Func<string[]> activeWindowsWallpapers){
         if(!IsUsableBitmap(art))return Result(DesktopWallpaperInstallStatus.InvalidImage);
         string file;
         try{file=SaveManagedImage(art,store);}
@@ -253,8 +271,11 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
         bool engineRunning;
         using(var active=DesktopWallpaperSource.FindRunningEngine())engineRunning=active!=null;
         try{
-            if(setWallpaper(file)!=0)return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);
-            TrimManagedWallpapers(Path.GetDirectoryName(file),file,96L*1024*1024,8);
+            var status=setWallpaper(file);
+            if(status!=DesktopWallpaperInstallStatus.Applied)return Result(status,engineRunning);
+            var active=activeWindowsWallpapers();
+            // Enumeration is intentionally fail-closed: other displays may still use cache files.
+            if(active!=null)TrimManagedWallpapers(Path.GetDirectoryName(file),file,96L*1024*1024,8,active);
             return Result(DesktopWallpaperInstallStatus.Applied,engineRunning);
         }catch(COMException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
         catch(InvalidCastException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
@@ -267,16 +288,22 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
         return true;
     }
     // Only the disposable applied-image cache, never downloads outside it, the
-    // personal layout store, or a Wallpaper Engine project. Run after Windows
-    // confirms the replacement for every monitor and always keep that new file.
-    internal static void TrimManagedWallpapers(string folder,string active,long maxBytes,int maxFiles){
+    // personal layout store, or a Wallpaper Engine project. Preserve images used
+    // by any monitor, including disconnected monitors with a remembered image.
+    internal static void TrimManagedWallpapers(string folder,string active,long maxBytes,int maxFiles,IEnumerable<string> retained=null){
         if(String.IsNullOrEmpty(folder)||String.IsNullOrEmpty(active)||
             !DesktopWallpaperSource.NoReparsePoints(folder)||!DesktopWallpaperSource.SafeFile(active,folder))return;
         try{
-            var keep=new FileInfo(active);
-            long remaining=Math.Max(0,maxBytes-keep.Length);int slots=Math.Max(0,maxFiles-1);
+            var keep=new HashSet<string>(StringComparer.OrdinalIgnoreCase){active};
+            if(retained!=null)foreach(var raw in retained){
+                var path=DesktopWallpaperSource.LocalAbsolute(raw);
+                if(path!=null&&String.Equals(Path.GetDirectoryName(path),folder,StringComparison.OrdinalIgnoreCase)&&DesktopWallpaperSource.SafeFile(path,folder))
+                    keep.Add(path);
+            }
+            long remaining=maxBytes;int slots=maxFiles-keep.Count;
+            foreach(var path in keep)remaining-=new FileInfo(path).Length;
             foreach(var entry in new DirectoryInfo(folder).EnumerateFiles("*.png",SearchOption.TopDirectoryOnly)
-                .Where(x=>IsManagedWallpaperName(x.Name)&&!String.Equals(x.FullName,active,StringComparison.OrdinalIgnoreCase))
+                .Where(x=>IsManagedWallpaperName(x.Name)&&!keep.Contains(x.FullName))
                 .OrderByDescending(x=>x.LastWriteTimeUtc)){
                 try{
                     if(!DesktopWallpaperSource.SafeFile(entry.FullName,folder))continue;
@@ -329,12 +356,88 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
         return DesktopWallpaperSource.NoReparsePoints(file)?file:null;
     }
 
-    // IDesktopWallpaper null monitor sets all monitors. Do not pause or replace Wallpaper Engine's independent overlay.
+    // The COM interface returns CoTaskMem-allocated LPWSTR values.
+    static string ReadDesktopText(IntPtr value){
+        try{return value==IntPtr.Zero?"":Marshal.PtrToStringUni(value);}
+        finally{if(value!=IntPtr.Zero)Marshal.FreeCoTaskMem(value);}
+    }
+    static bool ValidDesktopBounds(DesktopRect bounds){return bounds.Right>bounds.Left&&bounds.Bottom>bounds.Top;}
+    static string[] ReadWindowsMonitorIds(IDesktopWallpaper desktop){
+        uint count;
+        if(desktop.GetMonitorDevicePathCount(out count)!=0||count>128)return null;
+        var ids=new List<string>();
+        for(uint i=0;i<count;i++){
+            IntPtr raw;
+            int result=desktop.GetMonitorDevicePathAt(i,out raw);
+            var id=ReadDesktopText(raw);
+            if(result!=0||String.IsNullOrEmpty(id))return null;
+            ids.Add(id);
+        }
+        return ids.ToArray();
+    }
+    static string[] ReadWindowsWallpapers(IDesktopWallpaper desktop){
+        try{
+            var ids=ReadWindowsMonitorIds(desktop);
+            if(ids==null||ids.Length==0)return null;
+            var files=new List<string>();
+            foreach(var id in ids){
+                IntPtr raw;
+                int result=desktop.GetWallpaper(id,out raw);
+                var path=ReadDesktopText(raw);
+                if(result!=0)return null;
+                if(!String.IsNullOrEmpty(path))files.Add(path);
+            }
+            return files.ToArray();
+        }catch(COMException){return null;}catch(InvalidCastException){return null;}
+    }
+    internal static Task<StaticMonitor[]> ListStaticMonitorsAsync(){
+        var completion=new TaskCompletionSource<StaticMonitor[]>();
+        var worker=new Thread(delegate(){
+            object instance=null;
+            try{
+                instance=Activator.CreateInstance(Type.GetTypeFromCLSID(DesktopWallpaperClass,true));
+                var desktop=(IDesktopWallpaper)instance;
+                var monitors=new List<StaticMonitor>();
+                var ids=ReadWindowsMonitorIds(desktop);
+                if(ids!=null)foreach(var id in ids){
+                    DesktopRect r;
+                    // S_FALSE means a remembered monitor is not attached. Do not offer it.
+                    if(desktop.GetMonitorRECT(id,out r)==0&&ValidDesktopBounds(r))
+                        monitors.Add(new StaticMonitor(id,r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top));
+                }
+                completion.TrySetResult(monitors.OrderBy(x=>x.Left).ThenBy(x=>x.Top).ToArray());
+            }catch(COMException){completion.TrySetResult(new StaticMonitor[0]);}
+            catch(InvalidCastException){completion.TrySetResult(new StaticMonitor[0]);}
+            finally{if(instance!=null&&Marshal.IsComObject(instance))Marshal.ReleaseComObject(instance);}
+        });
+        worker.IsBackground=true;worker.Name="Slot desktop monitors";
+        try{worker.SetApartmentState(ApartmentState.STA);worker.Start();}
+        catch(InvalidOperationException){completion.TrySetResult(new StaticMonitor[0]);}
+        return completion.Task;
+    }
+    // A user-selected monitor must still be attached at apply time; only an
+    // explicitly all-screen operation may call SetWallpaper with a null ID.
+    // https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-getmonitorrect
     // https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-idesktopwallpaper-setwallpaper
-    static int SetWindowsWallpaper(string file){
-        object instance=Activator.CreateInstance(Type.GetTypeFromCLSID(DesktopWallpaperClass,true));
-        try{return ((IDesktopWallpaper)instance).SetWallpaper(null,file);}
-        finally{if(Marshal.IsComObject(instance))Marshal.ReleaseComObject(instance);}
+    internal static DesktopWallpaperInstallStatus SetStaticWallpaperTarget(string monitorId,string file,Func<string,bool> attached,
+        Func<string,string,int> setter){
+        if(monitorId!=null&&(String.IsNullOrWhiteSpace(monitorId)||!attached(monitorId)))return DesktopWallpaperInstallStatus.MonitorUnavailable;
+        return setter(monitorId,file)==0?DesktopWallpaperInstallStatus.Applied:DesktopWallpaperInstallStatus.WindowsRejected;
+    }
+    static DesktopWallpaperInstallResult ApplyWindowsImage(BitmapSource art,string monitorId){
+        if(!IsUsableBitmap(art))return Result(DesktopWallpaperInstallStatus.InvalidImage);
+        object instance=null;
+        try{
+            instance=Activator.CreateInstance(Type.GetTypeFromCLSID(DesktopWallpaperClass,true));
+            var desktop=(IDesktopWallpaper)instance;
+            Func<string,bool> attached=id=>{DesktopRect rect;return desktop.GetMonitorRECT(id,out rect)==0&&ValidDesktopBounds(rect);};
+            // Recheck immediately before calling SetWallpaper in case the display was detached during image encoding.
+            if(monitorId!=null&&(String.IsNullOrWhiteSpace(monitorId)||!attached(monitorId)))return Result(DesktopWallpaperInstallStatus.MonitorUnavailable);
+            return ApplyManagedImage(art,DefaultStore(),file=>SetStaticWallpaperTarget(monitorId,file,attached,desktop.SetWallpaper),
+                ()=>ReadWindowsWallpapers(desktop));
+        }catch(COMException){return Result(DesktopWallpaperInstallStatus.WindowsRejected);}
+        catch(InvalidCastException){return Result(DesktopWallpaperInstallStatus.WindowsRejected);}
+        finally{if(instance!=null&&Marshal.IsComObject(instance))Marshal.ReleaseComObject(instance);}
     }
 
     internal sealed class EngineProject {
@@ -403,5 +506,74 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
                 return Result(DesktopWallpaperInstallStatus.Applied,true);
         }
         return Result(DesktopWallpaperInstallStatus.WallpaperEngineUnverified,true);
+    }
+}
+
+public partial class Desk {
+    sealed class StaticWallpaperChoice {
+        public readonly string Id;
+        public string Caption{get;private set;}
+        public StaticWallpaperChoice(string id,string caption){Id=id;Caption=caption;}
+    }
+    static string SelectedStaticWallpaperMonitor(System.Windows.Controls.ComboBox picker){
+        var selected=picker==null?null:picker.SelectedItem as StaticWallpaperChoice;
+        // An uninitialized or invalid picker must not silently affect all monitors.
+        return selected==null?"":selected.Id;
+    }
+    static StaticWallpaperChoice[] StaticWallpaperChoices(DesktopWallpaperInstall.StaticMonitor[] monitors,string selected){
+        var result=new List<StaticWallpaperChoice>{new StaticWallpaperChoice(null,L("Все экраны","All displays"))};
+        for(int i=0;i<monitors.Length;i++){
+            var monitor=monitors[i];
+            string id=(i+1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+            var caption=L("Экран ","Display ")+id+" · "+monitor.Width+" × "+monitor.Height+
+                " ("+monitor.Left+", "+monitor.Top+")";
+            result.Add(new StaticWallpaperChoice(monitor.Id,caption));
+        }
+        if(!String.IsNullOrEmpty(selected)&&!result.Any(x=>String.Equals(x.Id,selected,StringComparison.OrdinalIgnoreCase)))
+            result.Add(new StaticWallpaperChoice(selected,L("Выбранный экран отключён","Selected display is disconnected")));
+        return result.ToArray();
+    }
+    System.Windows.Controls.ComboBox StaticWallpaperMonitorPicker(string name="SlotStaticWallpaperMonitor"){
+        var picker=new System.Windows.Controls.ComboBox{Name=name,MinWidth=158,DisplayMemberPath="Caption",Margin=new Thickness(2,2,6,2)};
+        picker.ItemsSource=StaticWallpaperChoices(new DesktopWallpaperInstall.StaticMonitor[0],null);
+        picker.SelectedIndex=0;
+        System.Windows.Automation.AutomationProperties.SetName(picker,L("Экран для статичных обоев","Display for static wallpapers"));
+        picker.ToolTip=L("Для статичных обоев. Открой список, чтобы обновить экраны.","For static wallpapers. Open the list to refresh displays.");
+        bool fetching=false;
+        Action populate=async ()=>{
+            if(fetching||IsDesignPreview||IsDesignSelfTest)return;
+            fetching=true;
+            try{
+                var monitors=await DesktopWallpaperInstall.ListStaticMonitorsAsync();
+                var selected=SelectedStaticWallpaperMonitor(picker);
+                var choices=StaticWallpaperChoices(monitors,selected);
+                picker.ItemsSource=choices;
+                picker.SelectedItem=choices.FirstOrDefault(x=>String.Equals(x.Id,selected,StringComparison.OrdinalIgnoreCase))??choices[0];
+            }finally{fetching=false;}
+        };
+        picker.Loaded+=(s,e)=>populate();
+        picker.DropDownOpened+=(s,e)=>populate();
+        return picker;
+    }
+    void CheckStaticWallpaperMonitors(string temporaryRoot){
+        var sent=new List<string>();
+        Func<string,string,int> assign=(id,path)=>{sent.Add(id??"all");return 0;};
+        Func<string,bool> attached=id=>id=="monitor-A";
+        CheckStudio(DesktopWallpaperInstall.SetStaticWallpaperTarget("monitor-B","fixture.png",attached,assign)==DesktopWallpaperInstallStatus.MonitorUnavailable&&
+            DesktopWallpaperInstall.SetStaticWallpaperTarget("","fixture.png",attached,assign)==DesktopWallpaperInstallStatus.MonitorUnavailable&&sent.Count==0&&
+            DesktopWallpaperInstall.SetStaticWallpaperTarget("monitor-A","fixture.png",attached,assign)==DesktopWallpaperInstallStatus.Applied&&
+            DesktopWallpaperInstall.SetStaticWallpaperTarget(null,"fixture.png",attached,assign)==DesktopWallpaperInstallStatus.Applied&&sent.SequenceEqual(new[]{"monitor-A","all"}),
+            "Selected detached displays cannot fall back to all monitors; explicit all and exact device IDs work");
+        var choices=StaticWallpaperChoices(new[]{new DesktopWallpaperInstall.StaticMonitor("monitor-A",-1920,0,1920,1080)},"monitor-B");
+        CheckStudio(choices.Length==3&&choices[0].Id==null&&choices[1].Id=="monitor-A"&&choices[2].Id=="monitor-B"&&choices[1].Caption.Contains("-1920"),
+            "The chooser keeps exact identity for a detached display and shows signed screen coordinates");
+        string cache=Path.Combine(temporaryRoot,"monitor-wallpaper-check-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cache);
+        string current=Path.Combine(cache,new string('a',64)+".png"),other=Path.Combine(cache,new string('b',64)+".png");
+        string old=Path.Combine(cache,new string('c',64)+".png"),outside=Path.Combine(cache,"not-managed.png");
+        foreach(var file in new[]{current,other,old,outside})File.WriteAllBytes(file,new byte[60]);
+        DesktopWallpaperInstall.TrimManagedWallpapers(cache,current,60,1,new[]{other});
+        CheckStudio(File.Exists(current)&&File.Exists(other)&&File.Exists(outside)&&!File.Exists(old),
+            "Applied-image cleanup keeps other monitors' managed wallpapers even over budget");
     }
 }

@@ -52,14 +52,22 @@ public partial class Desk {
         var w=new Window {Title=DisplayName(id)};editor=w;
         w.Closed+=(sender,args)=>{if(ReferenceEquals(editor,w))editor=null;};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
-        box.Children.Add(StudioTitle(L("Тема и фон","Theme and background"),15));
+        box.Children.Add(StudioTitle(L("Тема виджета","Widget theme"),15));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
         ThemeCards(box,theme);
+        var themeMessage=GuideText("",11,StudioMuted);themeMessage.Name="WidgetThemeMaterialHint";
+        themeMessage.TextWrapping=TextWrapping.Wrap;box.Children.Add(themeMessage);
         box.Children.Add(Label(L("Фон","Background"),14,StudioMuted));box.Children.Add(materials);materials.Visibility=Visibility.Collapsed;
         var modeRow=new WrapPanel{Margin=new Thickness(0,3,0,8)};box.Children.Add(modeRow);
         bool settingInheritedMaterial=false;
-        Action recolor=()=>{foreach(Button chip in modeRow.Children)chip.Background=(draft.FollowsLibrarySurface?Equals(chip.Tag,"library"):Equals(chip.Tag,materials.SelectedItem))?StudioSelected:StudioPanel;};
+        Action recolor=()=>{
+            foreach(Button chip in modeRow.Children)chip.Background=(draft.FollowsLibrarySurface?Equals(chip.Tag,"library"):Equals(chip.Tag,materials.SelectedItem))?StudioSelected:StudioPanel;
+            themeMessage.Text=Equals(materials.SelectedItem,"Тема")?
+                L("Тема задаёт фон, текст и акценты. Ручные цвета имеют приоритет.","The theme sets background, text and accents. Custom colors take priority."):
+                L("Тема меняет текст и акценты. Выбранный ниже фон сохраняется. Ручные цвета имеют приоритет.",
+                    "The theme changes text and accents. The background selected below stays put. Custom colors take priority.");
+        };
         if(HasLibrarySurfaceStyle(p)&&!IsNote(id)){
             var follow=StudioButton(L("Как в библиотеке","Use shared style"),()=>{
                 settingInheritedMaterial=true;draft.FollowsLibrarySurface=true;
@@ -78,7 +86,8 @@ public partial class Desk {
         var paintPanel=new StackPanel();
         var primaryColor=new TextBox{Text=WidgetColor(draft,"background")??"",ToolTip=L("#RRGGBB; пусто — графитовый","#RRGGBB; blank uses graphite"),Margin=new Thickness(0,0,0,7)};
         paintPanel.Children.Add(primaryColor);
-        var colorPicker=new Expander{Header=L("Палитра фона и пипетка","Background palette and eyedropper"),Content=paintPanel,Foreground=StudioMuted,Margin=new Thickness(0,2,0,9)};
+        var colorPicker=new Expander{Header=L("Палитра фона и пипетка","Background palette and eyedropper"),Content=paintPanel,Foreground=StudioMuted,Margin=new Thickness(0,2,0,9),
+            ToolTip=L("Выбор цвета переключает фон на «Сплошной цвет».","Picking a color switches the background to Solid color.")};
         box.Children.Add(colorPicker);
         var palate=new StackPanel();paintPanel.Children.Add(palate);colorPicker.Expanded+=(s,e)=>{if(palate.Children.Count==0)StudioColorPicker(palate,primaryColor);};
         primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");if(redraw!=null)redraw();return;}

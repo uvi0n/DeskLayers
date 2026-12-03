@@ -7,17 +7,28 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 public partial class Desk {
     Border musicLight;
     Brush musicBase, musicCombined;
-    bool visualAnimated;
+    static readonly Color DefaultHaloColor=Color.FromRgb(64,124,111);
+    static readonly Color DefaultHaloEdge=Color.FromRgb(54,85,125);
+    struct HaloPalette {
+        public readonly Color Main,Edge;
+        public HaloPalette(Color main,Color edge){Main=main;Edge=edge;}
+    }
+    sealed class LiveHalo {
+        public readonly RadialGradientBrush Main=MakeHaloBrush(new Point(.20,.24),.83,.98);
+        public readonly RadialGradientBrush Edge=MakeHaloBrush(new Point(.83,.78),.72,.84);
+    }
+    LiveHalo musicHalo;
+    bool visualAnimated,hasAmbientColor,missingHaloSourceExpired;
     double previousLightStrength;
-    Color musicAmbientColor;
-    bool hasAmbientColor;
+    HaloPalette displayedHalo,sampledHalo=new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
     BitmapSource seenCover;
-    Color albumTone=Color.FromRgb(64,124,111);
+    DispatcherTimer deferMissingHalo;
     static Color VisualTone(BitmapSource image,Rect crop,Color fallback){
         if(image==null)return fallback;
         try{
@@ -53,44 +64,138 @@ public partial class Desk {
     void BuildMusicScenery(Border shell,StackPanel content,Window tile){
         musicLight=shell;
         tile.IsVisibleChanged+=(s,e)=>RefreshMusicScenery();
+        if(!IsDesignSelfTest){
+            System.ComponentModel.PropertyChangedEventHandler motionChanged=(s,e)=>{
+                if(e.PropertyName=="ClientAreaAnimation"||String.IsNullOrEmpty(e.PropertyName))Dispatcher.BeginInvoke(new Action(RefreshMusicScenery));
+            };
+            SystemParameters.StaticPropertyChanged+=motionChanged;
+            tile.Closed+=(s,e)=>SystemParameters.StaticPropertyChanged-=motionChanged;
+        }
     }
     void ResetMusicBase(Brush background){
-        musicBase=background;hasAmbientColor=false;
+        musicBase=background;musicCombined=null;
     }
-    static Brush FullCardGlow(Brush background,Brush glow){
+    static Brush FullCardGlow(Brush background,params Brush[] glows){
         var group=new DrawingGroup();using(var dc=group.Open()){
-            var rect=new Rect(0,0,1,1);dc.DrawRectangle(background??StudioNeutral,null,rect);dc.DrawRectangle(glow,null,rect);
+            var rect=new Rect(0,0,1,1);dc.DrawRectangle(background??StudioNeutral,null,rect);
+            foreach(var glow in glows)dc.DrawRectangle(glow,null,rect);
         }
         return new DrawingBrush(group){Stretch=Stretch.Fill};
     }
     static bool AllowMusicGlow(Placement pos){return !FullyClearBackground(pos)&&pos.Material!="Сплошной цвет"&&(pos.StudioMusicArt||pos.StudioMusicGlow);}
+    static Color HaloMix(Color a,Color b,double weight){
+        return Color.FromRgb((byte)(a.R+(b.R-a.R)*weight),(byte)(a.G+(b.G-a.G)*weight),(byte)(a.B+(b.B-a.B)*weight));
+    }
+    static Color LiftHaloTone(Color sample,Color fallback){
+        double light=.2126*sample.R+.7152*sample.G+.0722*sample.B;
+        return light<55?HaloMix(sample,fallback,.44):light>202?HaloMix(sample,fallback,.26):sample;
+    }
+    static HaloPalette SampleHaloPalette(BitmapSource image){
+        if(image==null)return new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
+        var overall=LiftHaloTone(VisualTone(image,new Rect(0,0,1,1),DefaultHaloColor),DefaultHaloColor);
+        var accent=LiftHaloTone(VisualTone(image,new Rect(.48,.35,.52,.65),overall),overall);
+        return new HaloPalette(overall,HaloMix(accent,DefaultHaloEdge,.20));
+    }
+    static RadialGradientBrush MakeHaloBrush(Point at,double radiusX,double radiusY){
+        var brush=new RadialGradientBrush{Center=at,GradientOrigin=at,RadiusX=radiusX,RadiusY=radiusY};
+        brush.GradientStops.Add(new GradientStop(Colors.Transparent,0));brush.GradientStops.Add(new GradientStop(Colors.Transparent,1));
+        return brush;
+    }
+    static void SetHaloColor(RadialGradientBrush brush,Color tint,byte alpha,bool smooth){
+        var stop=brush.GradientStops[0];var previous=stop.Color;
+        var target=Color.FromArgb(alpha,tint.R,tint.G,tint.B);
+        stop.BeginAnimation(GradientStop.ColorProperty,null);stop.Color=target;
+        brush.GradientStops[1].Color=Color.FromArgb(0,tint.R,tint.G,tint.B);
+        if(smooth&&previous!=target)stop.BeginAnimation(GradientStop.ColorProperty,new ColorAnimation(previous,target,TimeSpan.FromMilliseconds(560)){
+            FillBehavior=FillBehavior.Stop,EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
+    }
+    static void FreezeHaloBrush(RadialGradientBrush brush){
+        Point center=brush.Center,origin=brush.GradientOrigin;
+        Color tint=brush.GradientStops[0].Color;
+        brush.BeginAnimation(RadialGradientBrush.CenterProperty,null);
+        brush.BeginAnimation(RadialGradientBrush.GradientOriginProperty,null);
+        brush.Center=center;brush.GradientOrigin=origin;
+        var stop=brush.GradientStops[0];stop.BeginAnimation(GradientStop.ColorProperty,null);stop.Color=tint;
+    }
+    static void AnimateHaloBrush(RadialGradientBrush brush,Point destination,double seconds){
+        var drift=new PointAnimation(brush.Center,destination,TimeSpan.FromSeconds(seconds)){AutoReverse=true,
+            RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+        brush.BeginAnimation(RadialGradientBrush.CenterProperty,drift);
+        var origin=new PointAnimation(brush.GradientOrigin,destination,TimeSpan.FromSeconds(seconds)){AutoReverse=true,
+            RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+        brush.BeginAnimation(RadialGradientBrush.GradientOriginProperty,origin);
+    }
+    static void SetHaloPalette(LiveHalo halo,HaloPalette palette,double amount,bool smooth){
+        SetHaloColor(halo.Main,palette.Main,(byte)(36+138*amount),smooth);
+        SetHaloColor(halo.Edge,palette.Edge,(byte)(18+62*amount),smooth);
+    }
+    void StopMissingHaloWait(){
+        if(deferMissingHalo!=null)deferMissingHalo.Stop();
+    }
+    void WaitForIncomingHalo(){
+        if(deferMissingHalo==null){
+            deferMissingHalo=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(880)};
+            deferMissingHalo.Tick+=delegate {deferMissingHalo.Stop();missingHaloSourceExpired=true;RefreshMusicScenery();};
+        }
+        if(!deferMissingHalo.IsEnabled)deferMissingHalo.Start();
+    }
+    void ReleaseMusicHalo(){
+        StopMissingHaloWait();
+        if(musicHalo!=null){
+            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
+        }
+        musicHalo=null;musicCombined=null;hasAmbientColor=false;visualAnimated=false;
+        if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;
+    }
     void RefreshMusicScenery(){
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
         bool shown=!WidgetsSuppressed&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
-        if(!shown||!AllowMusicGlow(pos)){
-            musicCombined=null;hasAmbientColor=false;visualAnimated=false;
-            if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;
-            return;
-        }
+        if(!shown||!AllowMusicGlow(pos)){ReleaseMusicHalo();return;}
+        if(art!=null||!pos.StudioMusicArt){StopMissingHaloWait();missingHaloSourceExpired=false;}
         if(pos.StudioMusicArt&&!Object.ReferenceEquals(art,seenCover)){
-            seenCover=art;albumTone=VisualTone(art,new Rect(0,0,1,1),Color.FromRgb(64,124,111));
-        }
-        bool shouldAnimate=playing&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation;
-        var tint=pos.StudioMusicArt?albumTone:Color.FromRgb(64,124,111);
-        double amount=Bound(pos.StudioMusicLight,.15,1);
-        if(!hasAmbientColor||musicAmbientColor!=tint||shouldAnimate!=visualAnimated||previousLightStrength!=amount){
-            previousLightStrength=amount;
-            hasAmbientColor=true;musicAmbientColor=tint;visualAnimated=shouldAnimate;
-            var glow=new RadialGradientBrush(Color.FromArgb(141,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.22,.22),GradientOrigin=new Point(.18,.20),RadiusX=.90,RadiusY=1.18,Opacity=.18+.55*amount};
-            if(shouldAnimate){
-                var drift=new PointAnimation(new Point(.18,.25),new Point(.75,.63),TimeSpan.FromSeconds(4.5)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
-                glow.BeginAnimation(RadialGradientBrush.CenterProperty,drift);
-                glow.BeginAnimation(Brush.OpacityProperty,new DoubleAnimation(.13+.26*amount,.28+.62*amount,TimeSpan.FromSeconds(3.2)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});
+            // Windows can deliver the new labels before delivering the decoded cover.
+            // Keep the last track color through that handoff, not a flash of fallback teal.
+            if(art==null&&seenCover!=null&&presentedMedia!=null&&!missingHaloSourceExpired)WaitForIncomingHalo();
+            else{
+                StopMissingHaloWait();seenCover=art;
+                sampledHalo=SampleHaloPalette(art);
             }
-            musicCombined=FullCardGlow(musicBase,glow);
         }
-        if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined??StudioNeutral;
+        var palette=pos.StudioMusicArt?sampledHalo:new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
+        bool animate=playing&&pos.StudioMusicGlow&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!IsDesignSelfTest;
+        bool previousMotion=visualAnimated;
+        double amount=Bound(pos.StudioMusicLight,.15,1);
+        if(musicHalo==null)musicHalo=new LiveHalo();
+        if(previousMotion&&!animate){
+            FreezeHaloBrush(musicHalo.Main);FreezeHaloBrush(musicHalo.Edge);
+        }else if(!previousMotion&&animate){
+            AnimateHaloBrush(musicHalo.Main,new Point(.40,.37),5.2);
+            AnimateHaloBrush(musicHalo.Edge,new Point(.69,.61),6.4);
+        }
+        if(!hasAmbientColor||displayedHalo.Main!=palette.Main||displayedHalo.Edge!=palette.Edge||previousLightStrength!=amount||(!previousMotion&&animate)){
+            SetHaloPalette(musicHalo,palette,amount,animate&&hasAmbientColor);
+            displayedHalo=palette;previousLightStrength=amount;hasAmbientColor=true;
+        }
+        visualAnimated=animate;
+        if(musicCombined==null)musicCombined=FullCardGlow(musicBase,musicHalo.Main,musicHalo.Edge);
+        if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined;
+    }
+    void CheckAmbientHalo(){
+        var pixels=BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{32,64,196,255},4);
+        var palette=SampleHaloPalette(pixels);
+        CheckStudio(palette.Main.R>palette.Main.G&&palette.Main.G>palette.Main.B&&palette.Main!=palette.Edge,"Artwork supplies a coordinated two-light palette");
+        var halo=new LiveHalo();SetHaloPalette(halo,palette,.72,false);Color prior=halo.Main.GradientStops[0].Color;
+        AnimateHaloBrush(halo.Main,new Point(.4,.37),5);
+        var other=new HaloPalette(Colors.RoyalBlue,Colors.SlateBlue);
+        SetHaloPalette(halo,other,.72,true);
+        CheckStudio(halo.Main.HasAnimatedProperties&&halo.Main.GradientStops[0].HasAnimatedProperties,"Live palette transition animates the existing brush and clock");
+        var before=halo.Main.GradientStops[0].Color;FreezeHaloBrush(halo.Main);
+        CheckStudio(!halo.Main.HasAnimatedProperties&&!halo.Main.GradientStops[0].HasAnimatedProperties&&halo.Main.GradientStops[0].Color==before&&prior.A>0,
+            "Pause freezes rendered colors and stops motion without resetting to a fallback");
+        var baseColor=Brushes.Black;
+        CheckStudio(FullCardGlow(baseColor,halo.Main,halo.Edge) is DrawingBrush&&!AllowMusicGlow(new Placement{Material="Прозрачный"}),
+            "Halo composes over base only on eligible backgrounds");
     }
     Image roundnessCover;
     static double MusicCoverRoundPercent(Placement pos){
@@ -182,8 +287,8 @@ public partial class Desk {
     }
     static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
         if(!AllowMusicGlow(draft))return;
-        var tint=draft.StudioMusicArt?VisualTone(image,new Rect(0,0,1,1),Color.FromRgb(71,143,130)):Color.FromRgb(71,143,130);
-        var glow=new RadialGradientBrush(Color.FromArgb(155,tint.R,tint.G,tint.B),Colors.Transparent){Center=new Point(.18,.15),RadiusX=1,RadiusY=1.25,Opacity=.30+.70*Bound(draft.StudioMusicLight,.15,1)};
-        frame.Background=FullCardGlow(frame.Background,glow);
+        var palette=draft.StudioMusicArt?SampleHaloPalette(image):new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
+        var halo=new LiveHalo();SetHaloPalette(halo,palette,Bound(draft.StudioMusicLight,.15,1),false);
+        frame.Background=FullCardGlow(frame.Background,halo.Main,halo.Edge);
     }
 }

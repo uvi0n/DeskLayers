@@ -28,6 +28,9 @@ public partial class Desk {
     CancellationTokenSource activeBackgroundWork=new CancellationTokenSource();
     bool fullscreenPaused,updateBlockedByFullscreen;
     int clearFullscreenSamples;
+    uint lastGameProbePid;
+    IntPtr lastGameProbeWindow;
+    bool lastGameProbeResult;
     event Action FullscreenActivityChanged;
     bool WidgetsSuppressed { get {return studioFocus||fullscreenPaused;} }
     CancellationToken BackgroundWorkToken { get {return activeBackgroundWork.Token;} }
@@ -37,6 +40,16 @@ public partial class Desk {
         const int slop=4;
         return window.Left<=area.Left+slop&&window.Top<=area.Top+slop&&
             window.Right>=area.Right-slop&&window.Bottom>=area.Bottom-slop;
+    }
+    static bool IsDotaProcessName(string name){
+        return String.Equals(name,"dota2",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"dota2.exe",StringComparison.OrdinalIgnoreCase);
+    }
+    bool ForegroundIsKnownGame(IntPtr window,uint pid){
+        if(lastGameProbeWindow==window&&lastGameProbePid==pid)return lastGameProbeResult;
+        lastGameProbeWindow=window;lastGameProbePid=pid;lastGameProbeResult=false;
+        try{using(var process=Process.GetProcessById((int)pid))lastGameProbeResult=IsDotaProcessName(process.ProcessName);}
+        catch(Exception){}
+        return lastGameProbeResult;
     }
     bool ForegroundBlocksSlot(){
         try{
@@ -50,6 +63,7 @@ public partial class Desk {
                 case "Progman":case "WorkerW":case "Shell_TrayWnd":case "Shell_SecondaryTrayWnd":case "#32768":case "TaskListThumbnailWnd":return false;
             }
             int cloaked;if(GameDwmFlag(hwnd,14,out cloaked,4)==0&&cloaked!=0)return false;
+            if(ForegroundIsKnownGame(hwnd,pid))return true; // Dota may use a smaller captioned window.
             if(notified&&state==3)return true; // Exclusive Direct3D, even if its window rectangle is unusual.
             var display=MonitorFromWindow(hwnd,2);
             var info=new GameMonitor{Size=Marshal.SizeOf(typeof(GameMonitor))};
@@ -121,6 +135,8 @@ public partial class Desk {
         var normal=monitor;normal.Bottom-=44;
         CheckStudio(CoversMonitor(game,monitor,false)&&!CoversMonitor(normal,monitor,false)&&!CoversMonitor(game,monitor,true),
             "Native bounds distinguish fullscreen, a visible taskbar and an ordinary maximized window on a negative monitor");
+        CheckStudio(IsDotaProcessName("dota2")&&IsDotaProcessName("DOTA2.EXE")&&!IsDotaProcessName("Dota2Overlay")&&!IsDotaProcessName("steam"),
+            "Windowed Dota enters the configurable game pause without matching Steam or overlay processes");
         var old=p.Layout["music"].Visible;
         CheckStudio(new Profile().PauseOnFullscreen&&!json.Deserialize<Profile>("{\"PauseOnFullscreen\":false}").PauseOnFullscreen,
             "Fullscreen pausing defaults on but respects explicit opt-out");
