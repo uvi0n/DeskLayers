@@ -45,7 +45,7 @@ public partial class Desk {
         if(editor!=null)editor.Close();
         var pos=p.Layout[id];var draft=pos.Draft();var lyricEdit=new LyricsEditor{Key=kind=="music"?CurrentLyricsTrack():""};
         if(kind=="music"){
-            lyricEdit.Folder=p.StudioLyricsFolder??"";lyricEdit.Karalyr=p.StudioKaralyr;
+            lyricEdit.Folder=p.StudioLyricsFolder??"";lyricEdit.Karalyr=p.StudioKaralyr;lyricEdit.LiriQo=p.StudioLiriQo;
             if(!String.IsNullOrEmpty(lyricEdit.Key)){string file;if(p.StudioLyricsFiles.TryGetValue(lyricEdit.Key,out file))lyricEdit.Path=file;}
         }
         var preview=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center}; Action redraw=null;
@@ -174,8 +174,8 @@ public partial class Desk {
             pos.Art=draft.Art;pos.Title=draft.Title;pos.Artist=draft.Artist;pos.Player=draft.Player;pos.Time=draft.Time;pos.Controls=draft.Controls;pos.Volume=draft.Volume;pos.TrackBar=draft.TrackBar;
             if(kind=="music"){
                 pos.StudioMusicArt=draft.StudioMusicArt;pos.StudioMusicGlow=draft.StudioMusicGlow;pos.StudioMusicLight=draft.StudioMusicLight;pos.StudioLyrics=draft.StudioLyrics;pos.StudioAutoLyrics=draft.StudioAutoLyrics;
-                if(p.StudioKaralyr!=lyricEdit.Karalyr)lyricsRetry.Remove(CurrentOnlineLyricsKey());
-                p.StudioLyricsFolder=lyricEdit.Folder??"";p.StudioKaralyr=lyricEdit.Karalyr;
+                if(p.StudioKaralyr!=lyricEdit.Karalyr||p.StudioLiriQo!=lyricEdit.LiriQo)lyricsRetry.Remove(CurrentOnlineLyricsKey());
+                p.StudioLyricsFolder=lyricEdit.Folder??"";p.StudioKaralyr=lyricEdit.Karalyr;p.StudioLiriQo=lyricEdit.LiriQo;
                 if(!String.IsNullOrEmpty(lyricEdit.Key)){
                     if(IsLocalLyricsFile(lyricEdit.Path))p.StudioLyricsFiles[lyricEdit.Key]=lyricEdit.Path;else p.StudioLyricsFiles.Remove(lyricEdit.Key);
                 }

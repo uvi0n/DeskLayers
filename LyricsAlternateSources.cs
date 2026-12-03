@@ -60,6 +60,107 @@ public partial class Desk {
         }
     }
 
+    const string LiriQoEndpoint="https://api.liriqo-alfarrizi.my.id/v1/lyrics";
+    static readonly HttpClient liriQoHttp=new HttpClient(new HttpClientHandler{
+        AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
+    }){Timeout=TimeSpan.FromSeconds(9)};
+    DateTime liriQoRetryAt;
+    sealed class LiriQoResponse{
+        public LiriQoMetadata metadata{get;set;}public double matchScore{get;set;}
+        public LiriQoTrack primary{get;set;}public LiriQoTrack[] tracks{get;set;}
+    }
+    sealed class LiriQoMetadata{
+        public string title{get;set;}public string artist{get;set;}public string album{get;set;}public double duration{get;set;}
+    }
+    sealed class LiriQoTrack{
+        public string provider{get;set;}public LiriQoLine[] timed{get;set;}
+    }
+    sealed class LiriQoLine{
+        public long? start{get;set;}public long? end{get;set;}public string text{get;set;}
+        public bool isCue{get;set;}public bool isInstrumental{get;set;}
+    }
+    static string LiriQoUrl(string title,string artist,string album,int seconds){
+        return LiriQoEndpoint+"?title="+Uri.EscapeDataString(title)+"&artist="+Uri.EscapeDataString(artist)+
+            (String.IsNullOrWhiteSpace(album)?"":"&album="+Uri.EscapeDataString(album))+"&duration="+seconds.ToString(CultureInfo.InvariantCulture)+"&fast=1";
+    }
+    static string LiriQoStamp(long milliseconds){
+        long hundredths=milliseconds/10;
+        return String.Format(CultureInfo.InvariantCulture,"[{0:00}:{1:00}.{2:00}]",hundredths/6000,hundredths/100%60,hundredths%100);
+    }
+    static LyricsRecord MatchLiriQo(LiriQoResponse response,string title,string artist,string album,int seconds){
+        var m=response==null?null:response.metadata;
+        if(m==null||seconds<=0||seconds>3600||Double.IsNaN(response.matchScore)||response.matchScore<.96||response.matchScore>1||
+            Double.IsNaN(m.duration)||Math.Abs(m.duration-seconds)>2||
+            !String.IsNullOrWhiteSpace(album)&&!String.IsNullOrWhiteSpace(m.album)&&CleanTrackString(album)!=CleanTrackString(m.album))
+            return null;
+        var record=new LyricsRecord{trackName=m.title,artistName=m.artist,albumName=m.album,duration=m.duration};
+        if(!LyricsMetadataMatches(record,title,artist,seconds))return null;
+        foreach(var track in new[]{response.primary}.Concat(response.tracks??new LiriQoTrack[0]).Take(16)){
+            // Keep the published community sources; do not rely on private streaming adapters.
+            if(track==null||(track.provider!="unison_community"&&track.provider!="lrclib")||
+                track.timed==null||track.timed.Length==0||track.timed.Length>1000)continue;
+            var lrc=new StringBuilder();long previous=-1,ending=-1,max=(seconds+2L)*1000;
+            foreach(var line in track.timed){
+                if(line==null||line.isCue||line.isInstrumental||String.IsNullOrWhiteSpace(line.text))continue;
+                if(!line.start.HasValue||line.start.Value<previous||line.start.Value<0||line.start.Value>max||line.text.Length>2048){
+                    lrc.Clear();break;
+                }
+                var lyric=line.text.Replace('\r',' ').Replace('\n',' ').Trim();
+                if(lyric.Length==0)continue;
+                previous=line.start.Value;
+                ending=line.end.HasValue&&line.end.Value>previous&&line.end.Value<=max?line.end.Value:-1;
+                lrc.Append(LiriQoStamp(previous)).AppendLine(lyric);
+                if(lrc.Length>120000){lrc.Clear();break;}
+            }
+            if(lrc.Length==0)continue;
+            if(ending>previous)lrc.AppendLine(LiriQoStamp(ending));
+            record.syncedLyrics=lrc.ToString();
+            record.Source=track.provider=="unison_community"?"Unison · LiriQo":"LRCLIB · LiriQo";
+            if(ReadTimedLyrics(record.syncedLyrics).Any(line=>!String.IsNullOrWhiteSpace(line.Text)))return record;
+        }
+        return null;
+    }
+    async Task<LyricsRecord> FindLiriQoLyrics(string title,string artist,string album,int seconds,Func<bool> valid,CancellationToken cancel){
+        if(!p.StudioLiriQo||IsDesignSelfTest||IsDesignPreview||!valid()||DateTime.UtcNow<liriQoRetryAt||
+            seconds<=0||seconds>3600||String.IsNullOrWhiteSpace(title)||title.Length>240||
+            String.IsNullOrWhiteSpace(artist)||artist.Length>240||album!=null&&album.Length>240)return null;
+        using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel,BackgroundWorkToken))
+        using(var req=new HttpRequestMessage(HttpMethod.Get,LiriQoUrl(title,artist,album,seconds))){
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            req.Headers.UserAgent.ParseAdd(BrandName+"/"+InstalledVersion+" (+https://github.com/uvi0n/Slot)");
+            try{
+                using(var reply=await liriQoHttp.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,timeout.Token)){
+                    var status=(int)reply.StatusCode;
+                    if(status==403||status==429||status>=500){
+                        var after=reply.Headers.RetryAfter;var now=DateTime.UtcNow;
+                        var until=after==null?now.AddMinutes(2):after.Date.HasValue?after.Date.Value.UtcDateTime:
+                            after.Delta.HasValue?now.Add(after.Delta.Value):now.AddMinutes(2);
+                        liriQoRetryAt=until>now?until:now.AddMinutes(2);
+                    }
+                    var content=reply.Content.Headers.ContentType;
+                    if(!reply.IsSuccessStatusCode||content==null||!String.Equals(content.MediaType,"application/json",StringComparison.OrdinalIgnoreCase)||
+                        reply.Content.Headers.ContentLength>LyricsBodyLimit||!valid())return null;
+                    string raw;
+                    using(var body=await reply.Content.ReadAsStreamAsync())
+                    using(timeout.Token.Register(()=>body.Dispose()))
+                        raw=await ReadLyricsPayload(body,LyricsBodyLimit,timeout.Token);
+                    if(String.IsNullOrEmpty(raw)||!p.StudioLiriQo||!valid())return null;
+                    return MatchLiriQo(json.Deserialize<LiriQoResponse>(raw),title,artist,album,seconds);
+                }
+            }catch(HttpRequestException){liriQoRetryAt=DateTime.UtcNow.AddSeconds(45);return null;}
+             catch(IOException){return null;}
+             catch(ObjectDisposedException){return null;}
+             catch(OperationCanceledException){if(!cancel.IsCancellationRequested&&!BackgroundWorkToken.IsCancellationRequested)liriQoRetryAt=DateTime.UtcNow.AddSeconds(45);return null;}
+             catch(InvalidOperationException){return null;}
+             catch(ArgumentException){return null;}
+        }
+    }
+    async Task<LyricsRecord> FindOnlineLyricBackup(string title,string artist,string album,int seconds,Func<bool> valid,CancellationToken cancel){
+        var alternate=await FindLiriQoLyrics(title,artist,album,seconds,valid,cancel);
+        if(alternate!=null||!valid()||cancel.IsCancellationRequested)return alternate;
+        return await FindKaralyrLyrics(title,artist,album,seconds,valid,cancel);
+    }
+
     static readonly string[] LyricsFolderExtensions={".lrc",".srt",".vtt",".txt"};
     const int LyricsFolderByteLimit=256000;
     static string SafeLyricsFolder(string input){
@@ -109,6 +210,12 @@ public partial class Desk {
         return empty;
     }
     void AddAlternateLyricsOptions(StackPanel panel,LyricsEditor edit){
+        var useLiriQo=Option(panel,L("Запасной онлайн-поиск: LiriQo","Online fallback: LiriQo"),edit.LiriQo);
+        useLiriQo.Name="LyricsLiriQoFallback";
+        useLiriQo.Checked+=(s,e)=>edit.LiriQo=true;useLiriQo.Unchecked+=(s,e)=>edit.LiriQo=false;
+        var liriQoNote=Label(L("Если LRCLIB недоступен или нет строк с таймкодами, Slot может отправить название, исполнителя, альбом и длительность в LiriQo. Сервис ведёт журнал запросов. Изменение вступает в силу после сохранения.",
+            "If LRCLIB is unavailable or has no timed lyrics, Slot can send the title, artist, album and duration to LiriQo. The service keeps request logs. Save to apply."),11,StudioMuted);
+        liriQoNote.TextWrapping=TextWrapping.Wrap;panel.Children.Add(liriQoNote);
         var useKaralyr=Option(panel,L("Karalyr как запасной источник","Karalyr as a fallback"),edit.Karalyr);
         useKaralyr.Name="LyricsKaralyrFallback";
         useKaralyr.Checked+=(s,e)=>edit.Karalyr=true;useKaralyr.Unchecked+=(s,e)=>edit.Karalyr=false;
@@ -134,7 +241,26 @@ public partial class Desk {
         remove.Name="LyricsLibraryDisconnectFolder";picks.Children.Add(remove);
         panel.Children.Add(picks);refresh();
     }
-    static void CheckAlternateLyricsSources(){
+    void CheckAlternateLyricsSources(){
+        const string sample="{\"metadata\":{\"title\":\"Точный трек\",\"artist\":\"Band, Guest\",\"album\":\"Album\",\"duration\":150},\"matchScore\":1,\"primary\":{\"provider\":\"unison_community\",\"timed\":[{\"start\":7000,\"end\":8200,\"text\":\"Первая тестовая строка\"},{\"start\":8500,\"end\":11000,\"text\":\"Вторая тестовая строка\"}]}}";
+        var sampleResult=json.Deserialize<LiriQoResponse>(sample);
+        var accepted=MatchLiriQo(sampleResult,"Точный трек","Guest, Band","Album",150);
+        var lyricLines=accepted==null?new TimedLine[0]:ReadTimedLyrics(accepted.syncedLyrics);
+        CheckStudio(accepted!=null&&accepted.Source=="Unison · LiriQo"&&lyricLines.Length==3&&
+            lyricLines[0].Seconds==7&&lyricLines[1].Seconds==8.5&&lyricLines[2].Seconds==11&&lyricLines[2].Text=="",
+            "LiriQo maps milliseconds and preserves the last cue end");
+        sampleResult.matchScore=.9;
+        CheckStudio(MatchLiriQo(sampleResult,"Точный трек","Guest, Band","Album",150)==null,"A fuzzy LiriQo result never replaces a recording");
+        sampleResult.matchScore=1;
+        CheckStudio(MatchLiriQo(sampleResult,"Точный трек","Guest, Band","Other",150)==null&&
+            MatchLiriQo(sampleResult,"Точный трек","Guest, Band","Album",158)==null&&
+            MatchLiriQo(sampleResult,"Точный трек (Live)","Guest, Band","Album",150)==null,
+            "LiriQo rejects album, duration and recording mismatches");
+        sampleResult.primary.provider="private_streaming_fixture";
+        CheckStudio(MatchLiriQo(sampleResult,"Точный трек","Guest, Band","Album",150)==null,
+            "LiriQo does not use unknown or private streaming providers");
+        CheckStudio(LiriQoUrl("A & B","Band","",150).StartsWith(LiriQoEndpoint+"?title=A%20%26%20B&",StringComparison.Ordinal)
+            &&!new Profile().StudioLiriQo,"LiriQo endpoint is fixed and is opt-in");
         var track=new LyricsRecord{trackName="Test & Track",artistName="Band, Guest",albumName="Album",duration=198.18,
             syncedLyrics="[00:02.30]<00:02.30>Practice <00:02.60>line"};
         CheckStudio(KaralyrLyricsUrl(track.trackName,"Band, Guest",track.albumName,198).StartsWith(KaralyrBase,StringComparison.Ordinal)&&
