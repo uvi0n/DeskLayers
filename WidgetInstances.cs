@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 public partial class Desk {
     static readonly HashSet<string> replicableWidgets=new HashSet<string>(
