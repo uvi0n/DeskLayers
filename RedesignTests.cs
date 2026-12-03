@@ -628,7 +628,12 @@ public partial class Desk {
             log.Add("PASS builder, undo/redo, layout serialization");
             d.CheckBuilderBlockLibrary();
             d.CheckPulseWidget();d.CheckLauncherWidget();d.CheckTodayTasksWidget();d.CheckBatteryWidget();
-            log.Add("PASS system metrics, launcher target safety, checklist and battery widget");
+            log.Add("PASS system metrics, PC Pulse percentage gauges and missing states, launcher target safety, checklist and battery widget");
+            var pulseCard=StudioCard(d.PulseWidgetPreview(new Placement(),new double?[]{64,42,38,61}),14);
+            var pulseSize=new Size(310,158);pulseCard.Measure(pulseSize);pulseCard.Arrange(new Rect(pulseSize));pulseCard.UpdateLayout();
+            var pulseBitmap=new RenderTargetBitmap(310,158,96,96,PixelFormats.Pbgra32);pulseBitmap.Render(pulseCard);
+            var pulsePng=new PngBitmapEncoder();pulsePng.Frames.Add(BitmapFrame.Create(pulseBitmap));
+            using(var output=File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"28-pc-pulse.png")))pulsePng.Save(output);
             MarketBook.SelfTest();MarketHistory.SelfTest();
             d.CheckMarketWidget();
             var marketFrame=(Border)d.tiles["markets"].Content;
