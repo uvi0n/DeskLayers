@@ -49,6 +49,8 @@ public partial class Desk {
             bool extra=IsWidgetCopy(id)||p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
             if(active)placed++;
             bool kind=filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
+            // Retire gallery templates without deleting existing widget instances or their settings.
+            if(RetiredLibraryWidget(id)&&filter!=DesktopFilter)kind=false;
             bool visible=kind&&DisplayName(id).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
             e.Value.Visibility=ShowIf(visible);if(visible)matched++;
         }
