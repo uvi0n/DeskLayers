@@ -253,9 +253,39 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b2c}
         bool engineRunning;
         using(var active=DesktopWallpaperSource.FindRunningEngine())engineRunning=active!=null;
         try{
-            return Result(setWallpaper(file)==0?DesktopWallpaperInstallStatus.Applied:DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);
+            if(setWallpaper(file)!=0)return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);
+            TrimManagedWallpapers(Path.GetDirectoryName(file),file,96L*1024*1024,8);
+            return Result(DesktopWallpaperInstallStatus.Applied,engineRunning);
         }catch(COMException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
         catch(InvalidCastException){return Result(DesktopWallpaperInstallStatus.WindowsRejected,engineRunning);}
+    }
+    static bool IsManagedWallpaperName(string name){
+        if(!name.EndsWith(".png",StringComparison.OrdinalIgnoreCase))return false;
+        int length=name.Length-4;
+        if(length!=32&&length!=64)return false;
+        for(int i=0;i<length;i++)if(!Uri.IsHexDigit(name[i]))return false;
+        return true;
+    }
+    // Only the disposable applied-image cache, never downloads outside it, the
+    // personal layout store, or a Wallpaper Engine project. Run after Windows
+    // confirms the replacement for every monitor and always keep that new file.
+    internal static void TrimManagedWallpapers(string folder,string active,long maxBytes,int maxFiles){
+        if(String.IsNullOrEmpty(folder)||String.IsNullOrEmpty(active)||
+            !DesktopWallpaperSource.NoReparsePoints(folder)||!DesktopWallpaperSource.SafeFile(active,folder))return;
+        try{
+            var keep=new FileInfo(active);
+            long remaining=Math.Max(0,maxBytes-keep.Length);int slots=Math.Max(0,maxFiles-1);
+            foreach(var entry in new DirectoryInfo(folder).EnumerateFiles("*.png",SearchOption.TopDirectoryOnly)
+                .Where(x=>IsManagedWallpaperName(x.Name)&&!String.Equals(x.FullName,active,StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x=>x.LastWriteTimeUtc)){
+                try{
+                    if(!DesktopWallpaperSource.SafeFile(entry.FullName,folder))continue;
+                    long size=entry.Length;
+                    if(slots>0&&size<=remaining){remaining-=size;slots--;continue;}
+                    entry.Delete();
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     static string EnsurePrivateDirectory(string store){
         string safeStore=DesktopWallpaperSource.LocalAbsolute(store);
