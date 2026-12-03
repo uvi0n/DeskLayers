@@ -297,7 +297,58 @@ public partial class Desk {
         if(explicitColor!=null)return ColorBrush(explicitColor);
         return isWeekend&&highlightWeekends?CalendarWeekendThemeInk(look):WidgetBrush(look,"text",ThemeWidgetInk(look));
     }
+    static string CalendarTodayMarkerMode(WidgetLook look){
+        var value=look==null?null:look.CalendarTodayMarker;
+        return value=="outline"||value=="none"?value:"fill";
+    }
+    Brush CalendarTodayMarkerBrush(Placement pos){
+        var chosen=WidgetColor(pos,"calendar-today-marker");
+        return chosen==null?ThemeWidgetAccent(pos):ColorBrush(chosen);
+    }
+    void PaintCalendarTodayMarker(Border cell,Placement pos){
+        var mode=CalendarTodayMarkerMode(pos.Look);
+        if(mode=="none")return;
+        var marker=CalendarTodayMarkerBrush(pos);
+        if(mode=="outline"){
+            cell.BorderBrush=marker;cell.BorderThickness=new Thickness(1);
+        }else{
+            var color=((SolidColorBrush)marker).Color;
+            cell.Background=new SolidColorBrush(Color.FromArgb(52,color.R,color.G,color.B));
+        }
+    }
+    void AddCalendarTodayMarkerOptions(StackPanel host,Placement draft,Action redraw,Action editColor){
+        var box=new StackPanel{Margin=new Thickness(0,8,0,3)};
+        box.Children.Add(StudioTitle(L("Отметка сегодняшнего дня","Today's marker"),14));host.Children.Add(box);
+        var values=new[]{"fill","outline","none"};
+        var labels=new[]{L("Мягкая заливка","Soft fill"),L("Скруглённая обводка","Rounded outline"),L("Без отметки","No marker")};
+        var chooser=new ComboBox{Name="CalendarTodayMarkerStyle",ItemsSource=labels,SelectedIndex=Array.IndexOf(values,CalendarTodayMarkerMode(draft.Look)),Margin=new Thickness(0,4,0,5)};
+        System.Windows.Automation.AutomationProperties.SetName(chooser,L("Стиль отметки сегодняшнего дня","Today's marker style"));
+        chooser.SelectionChanged+=(sender,args)=>{if(chooser.SelectedIndex>=0){draft.Look.CalendarTodayMarker=values[chooser.SelectedIndex];redraw();}};
+        box.Children.Add(chooser);
+        var color=StudioButton(L("Цвет отметки","Marker color"),editColor);color.Name="CalendarTodayEditMarkerColor";
+        color.HorizontalAlignment=HorizontalAlignment.Left;box.Children.Add(color);
+    }
+    void CheckCalendarTodayMarker(){
+        var pos=new Placement();
+        var raw=new Border{CornerRadius=new CornerRadius(5)};
+        PaintCalendarTodayMarker(raw,pos);
+        CheckStudio(raw.Background is SolidColorBrush&&((SolidColorBrush)raw.Background).Color.A==52&&raw.BorderThickness.Left==0,"Legacy calendar keeps soft fill");
+        var source=pos.Draft();var host=new StackPanel();int updates=0,opens=0;
+        AddCalendarTodayMarkerOptions(host,source,()=>updates++,()=>opens++);
+        StudioTestChildren(host).OfType<ComboBox>().Single(x=>x.Name=="CalendarTodayMarkerStyle").SelectedIndex=1;
+        StudioTestChildren(host).OfType<Button>().Single(x=>x.Name=="CalendarTodayEditMarkerColor").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        source.Look.Colors["calendar-today-marker"]="#D73844";source.Look.Colors["calendar-today"]="#E6EEFF";
+        var restored=json.Deserialize<Placement>(json.Serialize(source.Draft()));
+        var ring=new Border{CornerRadius=new CornerRadius(5)};PaintCalendarTodayMarker(ring,restored);
+        CheckStudio(updates==1&&opens==1&&ring.Background==null&&ring.BorderThickness.Left==1&&
+            ((SolidColorBrush)ring.BorderBrush).Color==ColorBrush("#D73844").Color&&ring.CornerRadius.TopLeft==5&&
+            WidgetColor(restored,"calendar-today")=="#E6EEFF"&&CalendarTodayMarkerMode(pos.Look)=="fill",
+            "The rounded outline and color persist separately from digit colors and the live original");
+        restored.Look.CalendarTodayMarker="none";var empty=new Border();PaintCalendarTodayMarker(empty,restored);
+        CheckStudio(empty.Background==null&&empty.BorderBrush==null,"The calendar marker can be hidden");
+    }
     Brush CalendarRoleSwatch(Placement look,string key){
+        if(key=="calendar-today-marker")return CalendarTodayMarkerBrush(look);
         if(key=="weekdays")return WidgetBrush(look,key,ThemeWidgetAccent(look));
         bool weekend=key=="calendar-weekend"||(key=="calendar-today"&&IsCalendarWeekend(DateTime.Today));
         Brush ink=CalendarDateInk(look,key,weekend,p.Weekends);
@@ -332,8 +383,10 @@ public partial class Desk {
                 cell.ToolTip=L("Праздник","Holiday")+" · "+d.ToString("D",widgetRussian);
                 System.Windows.Automation.AutomationProperties.SetName(cell,(string)cell.ToolTip);
             }
-            if(!heading&&d.Date==today.Date){var shade=((SolidColorBrush)accent).Color;cell.Background=new SolidColorBrush(Color.FromArgb(52,shade.R,shade.G,shade.B));t.FontWeight=FontWeights.Bold;}
-            grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")):cell);
+            bool isToday=!heading&&d.Date==today.Date;
+            if(isToday){PaintCalendarTodayMarker(cell,look);t.FontWeight=FontWeights.Bold;}
+            string markerRole=isToday&&CalendarTodayMarkerMode(look.Look)!="none"?" calendar-today-marker":"";
+            grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")+markerRole):cell);
         }
         return host;
     }

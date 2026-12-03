@@ -104,7 +104,12 @@ public partial class Desk {
         var calendarOptions=id=="calendar"?elements:new StackPanel();
         if(id=="calendar")calendarOptions.Children.Add(StudioTitle(L("Календарная сетка","Calendar grid"),15));
         var grid=Option(calendarOptions,L("Сетка месяца","Month grid"),p.MonthGrid);var monday=Option(calendarOptions,L("Неделя с понедельника","Start week on Monday"),p.Monday);var weekends=Option(calendarOptions,L("Выделять выходные","Highlight weekends"),p.Weekends);
-        if(id=="calendar")AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});
+        if(id=="calendar"){
+            AddCalendarTodayMarkerOptions(elements,draft,()=>{if(redraw!=null)redraw();},()=>{
+                var choose=preview.Tag as Action<string>;if(choose!=null)choose("calendar-today-marker");
+            });
+            AddCalendarHolidayOptions(elements,draft,()=>{if(redraw!=null)redraw();});
+        }
         if(id=="markets")AddMarketOptions(elements,draft,()=>redraw());
         if(id=="pulse")AddPulseOptions(elements,draft,()=>redraw());
         if(id=="launcher")AddLauncherOptions(elements,draft,()=>redraw());

@@ -20,8 +20,9 @@ public sealed class WidgetLook {
     public Dictionary<string,string> Colors=new Dictionary<string,string>();
     public Dictionary<string,bool> Parts=new Dictionary<string,bool>();
     public List<string> CalendarHolidays=new List<string>();
+    public string CalendarTodayMarker="fill";
     public WidgetLook Copy(){
-        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>())};
+        return new WidgetLook{Font=Font??"",MusicCoverRound=MusicCoverRound,MusicControlGap=MusicControlGap,WaveOn=WaveOn,WaveReverse=WaveReverse,WaveAudioReactive=WaveAudioReactive,WaveStyle=WaveStyle,WaveSlot=WaveSlot,WaveWidth=WaveWidth,WaveHeight=WaveHeight,WaveX=WaveX,WaveY=WaveY,WaveDensity=WaveDensity,WaveOpacity=WaveOpacity,WaveGain=WaveGain,WaveSmooth=WaveSmooth,LyricsStyle=LyricsStyle,LyricLines=LyricLines,LyricKeepAll=LyricKeepAll,LyricFontSize=LyricFontSize,LyricFadeMs=LyricFadeMs,LyricHeight=LyricHeight,TransportStyle=TransportStyle??"spotify",VolumeAlignment=VolumeAlignment??"right",PlayerLayout=PlayerLayout??"classic",Colors=new Dictionary<string,string>(Colors??new Dictionary<string,string>()),Parts=new Dictionary<string,bool>(Parts??new Dictionary<string,bool>()),CalendarHolidays=new List<string>(CalendarHolidays??new List<string>()),CalendarTodayMarker=CalendarTodayMarker??"fill"};
     }
 }
 public partial class Desk {
@@ -66,7 +67,7 @@ public partial class Desk {
         if(id=="calendar")items.AddRange(new[]{new[]{"heading",L("Дата сверху","Date header")},new[]{"month-nav",L("Заголовок месяца","Month title")},
             new[]{"weekdays",L("Подписи дней недели","Weekday labels")},new[]{"calendar-weekday",L("Будни","Workdays")},
             new[]{"calendar-weekend",L("Выходные","Weekends")},new[]{"calendar-holiday",L("Праздники","Holidays")},new[]{"calendar-neighbor",L("Соседние месяцы","Adjacent months")},
-            new[]{"calendar-today",L("Сегодня","Today")},new[]{"days",L("Все числа (базовый цвет)","All dates (base color)")}});
+            new[]{"calendar-today",L("Сегодня","Today")},new[]{"calendar-today-marker",L("Цвет отметки сегодня","Today marker color")},new[]{"days",L("Все числа (базовый цвет)","All dates (base color)")}});
         if(id=="music")items.AddRange(new[]{new[]{"title",L("Название трека","Track title")},new[]{"artist",L("Исполнитель","Artist")},new[]{"player-name",L("Название плеера","Player name")},new[]{"transport",L("Громкость и базовый цвет значков","Volume and default icon color")},new[]{"timeline",L("Шкала и отметки времени","Progress bar and timestamps")},new[]{"lyrics",L("Активная строка текста трека","Current lyric line")},new[]{"lyrics-next",L("Следующая строка текста трека","Next lyric line")}});
         if(IsNote(id))items.AddRange(new[]{new[]{"note-text",L("Текст заметки","Note text")},new[]{"note-ink",L("Цвет нового штриха","New stroke color")}});
         return items.ToArray();
@@ -120,7 +121,7 @@ public partial class Desk {
         var quickRoleColors=new List<Action>();
         if(id=="clock"||id=="calendar"){
             var choices=new WrapPanel{Name=id=="clock"?"ClockColorRoleQuickChoices":"CalendarColorRoleQuickChoices",Margin=new Thickness(0,4,0,1)};body.Children.Add(choices);
-            var keys=id=="clock"?new[]{"time","weekday","date"}:new[]{"calendar-weekday","calendar-weekend","calendar-holiday","calendar-neighbor","calendar-today","weekdays"};
+            var keys=id=="clock"?new[]{"time","weekday","date"}:new[]{"calendar-weekday","calendar-weekend","calendar-holiday","calendar-neighbor","calendar-today","calendar-today-marker","weekdays"};
             foreach(string roleKey in keys){
                 string key=roleKey;int index=Array.FindIndex(descriptors,item=>item[0]==key);
                 string name=descriptors[index][1];
