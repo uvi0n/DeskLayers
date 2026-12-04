@@ -96,8 +96,11 @@ public partial class Desk {
         // Desktop focus permits restoration, but never changes the widget's topmost flag.
         return keep&&(shellForeground||previous&&widgetForeground);
     }
-    static bool WidgetTopmost(bool pinned,bool shown,bool suppressed){
-        return shown&&!suppressed&&pinned;
+    static bool DesktopOnlyWidgetLift(bool desktopMode,IntPtr ordinaryApp){
+        return desktopMode&&ordinaryApp==IntPtr.Zero;
+    }
+    static bool WidgetTopmost(bool pinned,bool shown,bool suppressed,bool desktopOnly=false){
+        return shown&&!suppressed&&(pinned||desktopOnly);
     }
     static bool PlaceWidgetBelow(IntPtr widget,IntPtr anchor){
         return widget!=IntPtr.Zero&&anchor!=IntPtr.Zero&&
@@ -105,18 +108,6 @@ public partial class Desk {
     }
     static void RestoreDesktopWidget(IntPtr hwnd){
         if(hwnd!=IntPtr.Zero&&IsIconic(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
-    }
-    static bool PlaceWidgetOnDesktop(IntPtr hwnd,IntPtr shell){
-        if(hwnd==IntPtr.Zero||shell==IntPtr.Zero)return false;
-        // Win+D can raise the desktop surface above ordinary windows, even after they restore.
-        // Move only our HWND back above it, without activating anything or entering the topmost band.
-        var cursor=GetTopWindow(IntPtr.Zero);
-        for(int i=0;i<512&&cursor!=IntPtr.Zero;i++){
-            if(cursor==hwnd)return true;
-            if(cursor==shell)return SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,WidgetNoActivateOrMove); // HWND_TOP
-            var next=GetWindow(cursor,2);if(next==cursor)break;cursor=next;
-        }
-        return false;
     }
     static bool IsAboveDesktopSurface(IntPtr hwnd,IntPtr shell){
         var cursor=GetTopWindow(IntPtr.Zero);
@@ -147,6 +138,7 @@ public partial class Desk {
         return last;
     }
     readonly DispatcherTimer desktopSettle=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(180)};
+    readonly DispatcherTimer desktopDepthWatch=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(400)};
     void SyncDesktop(){
         if(quitting||IsDesignSelfTest)return;
         var foreground=GetForegroundWindow();var owner=foreground==IntPtr.Zero?IntPtr.Zero:GetAncestor(foreground,3); // GA_ROOTOWNER
@@ -159,7 +151,13 @@ public partial class Desk {
         bool shellForeground=IsDesktop(foreground)||IsDesktop(root)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
         desktopMode=WidgetDesktopMode(p.StayDesktop,desktopMode,shellForeground,activeWidget)&&!WidgetsSuppressed;
         var behind=WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
-        var desktopSurface=desktopMode&&behind==IntPtr.Zero?(IsDesktop(root)?root:GetShellWindow()):IntPtr.Zero;
+        // On real Win+D Explorer raises Progman over the normal band. HWND_TOP alone
+        // cannot reliably move a background process above it. Use temporary topmost only
+        // while the desktop owns focus and no ordinary window can be covered.
+        bool desktopOnly=DesktopOnlyWidgetLift(desktopMode,behind);
+        if(desktopOnly&&!desktopDepthWatch.IsEnabled)desktopDepthWatch.Start();
+        else if(!desktopOnly&&desktopDepthWatch.IsEnabled)desktopDepthWatch.Stop();
+        IntPtr bottomLifted=IntPtr.Zero;
         bool wantsZones=!WidgetsSuppressed&&tiles.Any(entry=>WidgetKind(entry.Key)==CanvasPanelId&&entry.Value.IsVisible&&PanelBelowIcons(p.Layout[entry.Key]));
         if(wantsZones&&!zoneWatch.IsEnabled)zoneWatch.Start();
         else if(!wantsZones&&zoneWatch.IsEnabled)zoneWatch.Stop();
@@ -171,13 +169,14 @@ public partial class Desk {
             var hwnd=new WindowInteropHelper(w).Handle;
             if(desktopMode&&pos.Visible&&w.IsVisible)RestoreDesktopWidget(hwnd);
             if(SyncZonePanel(entry.Key,w,pos,zoneHost,ref zoneAnchor))continue;
-            bool top=WidgetTopmost(pos.AlwaysOnTop,pos.Visible&&w.IsVisible,WidgetsSuppressed);
+            bool top=WidgetTopmost(pos.AlwaysOnTop,pos.Visible&&w.IsVisible,WidgetsSuppressed,desktopOnly);
             if(w.Topmost!=top)w.Topmost=top;
-            if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
+            if(!pos.Visible||!w.IsVisible||WidgetsSuppressed||hwnd==IntPtr.Zero||IsIconic(hwnd))continue;
 
-            if(top||hwnd==IntPtr.Zero||IsIconic(hwnd))continue;
-            if(behind!=IntPtr.Zero){if(PlaceWidgetBelow(hwnd,behind))behind=hwnd;}
-            else if(PlaceWidgetOnDesktop(hwnd,desktopSurface))behind=hwnd;
+            if(top){
+                // Temporary lifts keep decoration widgets behind the other lifted widgets.
+                if(desktopOnly&&!pos.AlwaysOnTop&&(bottomLifted==IntPtr.Zero||PlaceWidgetBelow(hwnd,bottomLifted)))bottomLifted=hwnd;
+            }else if(PlaceWidgetBelow(hwnd,behind))behind=hwnd;
         }
     }
 
@@ -205,6 +204,7 @@ public partial class Desk {
     }
     void StartDesktopWatcher(){
         zoneWatch.Tick+=(s,e)=>ZoneWatchTick();
+        desktopDepthWatch.Tick+=(s,e)=>SyncDesktop();
         Application.Current.Exit+=(s,e)=>{
             zoneWatch.Stop();foreach(var window in zoneSurfaces.Keys.ToArray())RemoveZoneSurface(window);
         };
@@ -222,7 +222,7 @@ public partial class Desk {
         desktopHook=SetWinEventHook(3,3,IntPtr.Zero,desktopEvent,0,0,0);
         desktopMinimizeHook=SetWinEventHook(0x0016,0x0017,IntPtr.Zero,desktopEvent,0,0,2); // MINIMIZESTART/END, skip own process
         Application.Current.Exit+=(s,e)=>{
-            desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);
+            desktopSettle.Stop();desktopDepthWatch.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);
             if(desktopMinimizeHook!=IntPtr.Zero)UnhookWinEvent(desktopMinimizeHook);
         };
     }
@@ -241,9 +241,12 @@ public partial class Desk {
         CheckStudio(WidgetDesktopMode(true,false,true,false)&&WidgetDesktopMode(true,true,false,true)&&
             !WidgetDesktopMode(true,false,false,true)&&!WidgetDesktopMode(true,true,false,false)&&!WidgetDesktopMode(false,true,true,true),
             "Desktop restoration survives widget interactions without promoting other apps");
-        CheckStudio(WidgetDesktopMode(true,false,true,false)&&!WidgetTopmost(false,true,false)&&
-            !WidgetTopmost(true,false,false)&&!WidgetTopmost(true,true,true),
-            "Focusing Explorer can restore widgets but never promotes unpinned widgets above apps");
+        var appHandle=new IntPtr(123);
+        CheckStudio(DesktopOnlyWidgetLift(true,IntPtr.Zero)&&WidgetTopmost(false,true,false,true)&&
+            !DesktopOnlyWidgetLift(true,appHandle)&&!DesktopOnlyWidgetLift(false,IntPtr.Zero)&&
+            !WidgetTopmost(false,true,false,DesktopOnlyWidgetLift(true,appHandle))&&
+            !WidgetTopmost(true,false,false,true)&&!WidgetTopmost(true,true,true,true),
+            "Win+D temporarily lifts visible widgets only on the unoccupied desktop");
         var menu=((Border)tiles["clock"].Content).ContextMenu;
         var command=menu.Items.OfType<MenuItem>().Single(i=>i.Name=="WidgetAlwaysOnTop");
         CheckStudio(command.IsCheckable,"Desktop widget has a checkable topmost command");
