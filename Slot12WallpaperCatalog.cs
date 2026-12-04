@@ -105,7 +105,19 @@ public partial class Desk {
         public Dictionary<string,SlotWallValue> extmetadata{get;set;}
     }
     sealed class SlotWallValue {public string value{get;set;}}
-    sealed class SlotWallGridItem {public SlotWallItem Item; public Border Card;public Image Image;public TextBlock Alt;public bool Started;}
+    sealed class SlotWallGridItem {
+        public SlotWallItem PreviewItem;
+        public Border Card;
+        public Image Image;
+        public TextBlock Alt;
+        public bool Started;
+        public void BindPreview(){
+            var preview=PreviewItem.Display;
+            Image.Source=preview;
+            Alt.Visibility=preview==null?Visibility.Visible:Visibility.Collapsed;
+            Started=preview!=null;
+        }
+    }
     static HttpClient MakeSlotWallClient(){
         var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate});
         client.Timeout=TimeSpan.FromSeconds(18);
@@ -880,37 +892,36 @@ public partial class Desk {
                 await loadActive();paint();
         };
         Func<SlotWallGridItem,CancellationToken,Task> preview=async (row,token)=>{
-            if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||row.Started||!pendingThumbs.Add(row.Item))return;
+            // The download/apply variant can change on each repaint. The preview belongs to the source result.
+            var source=row.PreviewItem;
+            if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||row.Started||!pendingThumbs.Add(source))return;
             row.Started=true;
             bool acquired=false;
             try{
                 await previews.WaitAsync(token);acquired=true;
                 token.ThrowIfCancellationRequested();
-                var data=await SlotWallDownload(SlotWallThumbnail(row.Item),SlotWallThumbCap,token);
+                var data=await SlotWallDownload(SlotWallThumbnail(source),SlotWallThumbCap,token);
                 token.ThrowIfCancellationRequested();
                 var decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
                 token.ThrowIfCancellationRequested();
                 if(decoded==null)return;
-                row.Item.Color=decoded.Item2;row.Item.Display=decoded.Item1;
-                row=rows.FirstOrDefault(x=>ReferenceEquals(x.Item,row.Item))??row;
-                row.Started=true;
-                row.Image.Source=decoded.Item1;row.Alt.Visibility=Visibility.Collapsed;
-                thumbnailHistory.Enqueue(row.Item);
+                source.Color=decoded.Item2;source.Display=decoded.Item1;
+                foreach(var currentRow in rows.Where(x=>ReferenceEquals(x.PreviewItem,source))){
+                    currentRow.BindPreview();
+                    currentRow.Card.Visibility=SlotWallMatches(source,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
+                }
+                thumbnailHistory.Enqueue(source);
                 while(thumbnailHistory.Count>SlotWallCachedPreviews){
                     var old=thumbnailHistory.Dequeue();
                     old.Display=null;
-                    var oldRow=rows.FirstOrDefault(x=>ReferenceEquals(x.Item,old));
-                    if(oldRow!=null){
-                        oldRow.Image.Source=null;oldRow.Alt.Visibility=Visibility.Visible;oldRow.Started=false;
-                    }
+                    foreach(var oldRow in rows.Where(x=>ReferenceEquals(x.PreviewItem,old)))oldRow.BindPreview();
                 }
-                row.Card.Visibility=SlotWallMatches(row.Item,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
             }catch(Exception e){if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;}
-            finally{pendingThumbs.Remove(row.Item);if(acquired)previews.Release();}
+            finally{pendingThumbs.Remove(source);if(acquired)previews.Release();}
         };
         loadVisible=()=>{
             if(!scroll.IsLoaded||scroll.ActualHeight<1||fullscreenPaused)return;
-            foreach(var row in rows.Where(row=>row.Item.Local==0&&!row.Started&&row.Card.IsVisible)){
+            foreach(var row in rows.Where(row=>row.PreviewItem.Local==0&&!row.Started&&row.Card.IsVisible)){
                 try{
                     var rect=row.Card.TransformToAncestor(scroll).TransformBounds(new Rect(0,0,row.Card.ActualWidth,row.Card.ActualHeight));
                     if(rect.Bottom>=-100&&rect.Top<=scroll.ActualHeight+130){var task=preview(row,current.Token);GC.KeepAlive(task);}
@@ -933,8 +944,7 @@ public partial class Desk {
                 var body=new StackPanel();var picture=new Grid{Height=132,Background=StudioRail,ClipToBounds=true};
                 var img=new Image{Stretch=Stretch.UniformToFill};var alt=GuideText(L("Превью","Preview"),12,StudioMuted);
                 alt.HorizontalAlignment=HorizontalAlignment.Center;alt.VerticalAlignment=VerticalAlignment.Center;
-                if(item.Local>0&&item.Display==null)item.Display=SlotWallLocalBitmap(item.Local,false);
-                if(item.Display!=null){img.Source=item.Display;alt.Visibility=Visibility.Collapsed;}
+                if(entry.Local>0&&entry.Display==null)entry.Display=SlotWallLocalBitmap(entry.Local,false);
                 picture.Children.Add(img);picture.Children.Add(alt);body.Children.Add(picture);
                 var title=StudioTitle(item.Title,14);title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=item.Title;body.Children.Add(title);
                 var crop=item.CatalogCropWide?SlotWallCropBounds(item.Width,item.Height):Int32Rect.Empty;
@@ -984,7 +994,7 @@ public partial class Desk {
                     }
                     card.ContextMenu=credits;author.ToolTip=L("Источник и лицензия: правый клик по карточке.","Source and license: right-click the card.");
                 }
-                var row=new SlotWallGridItem{Item=item,Card=card,Image=img,Alt=alt,Started=item.Display!=null};rows.Add(row);
+                var row=new SlotWallGridItem{PreviewItem=entry,Card=card,Image=img,Alt=alt};row.BindPreview();rows.Add(row);
                 card.Loaded+=(s,e)=>loadVisible();
             }
         };
@@ -1145,6 +1155,19 @@ public partial class Desk {
         var preview=Task.Run(()=>DecodeSlotWallThumbnail(previewBytes,CancellationToken.None)).GetAwaiter().GetResult();
         CheckStudio(preview!=null&&preview.Item1.IsFrozen&&preview.Item1.PixelWidth==1&&preview.Item2=="warm",
             "Wallpaper thumbnails and their color can be decoded on a worker and displayed on the UI");
+        var originalRow=new SlotWallGridItem{PreviewItem=sourceFixture,Image=new Image(),Alt=new TextBlock()};
+        originalRow.BindPreview();
+        CheckStudio(!originalRow.Started&&originalRow.Alt.Visibility==Visibility.Visible,"An uncached wallpaper shows its preview placeholder");
+        sourceFixture.Display=preview.Item1;sourceFixture.Color=preview.Item2;
+        var repaintedVariant=CatalogCropVariant(sourceFixture,true);
+        var repaintedRow=new SlotWallGridItem{PreviewItem=sourceFixture,Image=new Image(),Alt=new TextBlock()};
+        repaintedRow.BindPreview();
+        CheckStudio(repaintedVariant.CatalogCropWide&&repaintedRow.Started&&ReferenceEquals(repaintedRow.Image.Source,preview.Item1)&&
+            repaintedRow.Alt.Visibility==Visibility.Collapsed&&!SlotWallMatches(sourceFixture,0,1,0,"cool"),
+            "A repaint of a 16:9 result keeps the decoded preview and learned color on its original source");
+        sourceFixture.Display=null;repaintedRow.BindPreview();
+        CheckStudio(!repaintedRow.Started&&repaintedRow.Image.Source==null&&repaintedRow.Alt.Visibility==Visibility.Visible,
+            "An evicted wallpaper preview releases the image and can be loaded again");
         using(var cancelled=new CancellationTokenSource()){
             cancelled.Cancel();bool skipped=false;
             try{DecodeSlotWallThumbnail(previewBytes,cancelled.Token);}catch(OperationCanceledException){skipped=true;}
