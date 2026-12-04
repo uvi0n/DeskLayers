@@ -475,7 +475,7 @@ public partial class Desk {
                 else if(wave==null)wave=desk.ExtraMusicWave(pos) as MusicWave;
                 PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock,sourcePosition);
             }
-            PositionMusicParts(frame,pos,title,artist,source,cover,timeline,buttons,volume,wave);
+            PositionMusicParts(frame,pos,title,artist,source,cover,timeline,buttons,volume,wave,lyricArea);
             ClipMusicCover(cover,MusicCoverRoundPercent(pos));
             SetMusicControlMargins(pos,timeline,buttons);
             if(wave!=null)wave.SetLook(pos,ink,accent);

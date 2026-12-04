@@ -618,10 +618,10 @@ public partial class Desk {
         if(tiles.TryGetValue("weather",out tile))PositionWeatherParts((Border)tile.Content,pos,weatherCity,liveWeatherGlyph,weather,weatherUpdated,weatherZone);
     }
     static void PositionMusicParts(Border frame,Placement pos,TextBlock title,TextBlock artist,TextBlock player,Image artwork,
-        FrameworkElement timeline,FrameworkElement transport,FrameworkElement volume,FrameworkElement wave){
+        FrameworkElement timeline,FrameworkElement transport,FrameworkElement volume,FrameworkElement wave,FrameworkElement lyrics){
         PositionWidgetParts(frame,pos,MarkDraftRole(title,"title"),MarkDraftRole(artist,"artist"),MarkDraftRole(player,"player-name"),
             MarkDraftRole(artwork,"album-art"),MarkDraftRole(timeline,"timeline"),MarkDraftRole(transport,"player-controls"),
-            MarkDraftRole(volume,"player-volume"),MarkDraftRole(wave,"waves"));
+            MarkDraftRole(volume,"player-volume"),MarkDraftRole(wave,"waves"),MarkDraftRole(lyrics,"lyrics-block"));
     }
     static void PositionWeatherParts(Border frame,Placement pos,TextBlock city,Image glyph,TextBlock temperature,TextBlock updated,TextBlock zone){
         PositionWidgetParts(frame,pos,MarkDraftRole(city,"city"),MarkDraftRole(glyph,"weather-icon"),MarkDraftRole(temperature,"temperature"),
@@ -654,7 +654,7 @@ public partial class Desk {
             symbolInk=WidgetBrush(pos,"transport",ink);TransportIcons();ApplyVolumeAppearance(pos,symbolInk);
             if(studioLyricsPanel!=null){studioLyricsPanel.SetLook(pos,ink,accent);ApplyLyricArea(pos);}
             if(plainLyricText!=null)plainLyricText.Foreground=WidgetBrush(pos,"lyrics",ink);
-            PositionMusicParts(frame,pos,title,artist,playerName,cover,timeline,transport,volume,liveWave);
+            PositionMusicParts(frame,pos,title,artist,playerName,cover,timeline,transport,volume,liveWave,liveMusicLyrics);
         }
     }
 }
@@ -666,7 +666,7 @@ public sealed class WidgetPartPosition {
 public partial class Desk {
     static readonly HashSet<string> draggablePartRoles=new HashSet<string>(StringComparer.Ordinal){
         "time","weekday","date","weather-icon","city","temperature","updated","zone","heading",
-        "title","artist","player-name","album-art","timeline","player-controls","player-volume","waves"
+        "title","artist","player-name","album-art","timeline","player-controls","player-volume","waves","lyrics-block"
     };
     static bool WidgetPartCanMove(string kind,string role){
         if(!draggablePartRoles.Contains(role))return false;
@@ -675,7 +675,7 @@ public partial class Desk {
             case "weather":return role=="weather-icon"||role=="city"||role=="temperature"||role=="updated"||role=="zone";
             case "calendar":return role=="heading";
             case "music":return role=="title"||role=="artist"||role=="player-name"||role=="album-art"||
-                role=="timeline"||role=="player-controls"||role=="player-volume"||role=="waves";
+                role=="timeline"||role=="player-controls"||role=="player-volume"||role=="waves"||role=="lyrics-block";
             default:return false;
         }
     }
@@ -870,7 +870,7 @@ public partial class Desk {
             if(role==null)return;
             args.Handled=true;
             state=InspectorPartSurface(view);
-            string draggableRole=role=="timestamps"?"timeline":role;
+            string draggableRole=role=="timestamps"?"timeline":role=="lyrics"||role=="lyrics-next"?"lyrics-block":role;
             part=state==null?null:state.Parts.FirstOrDefault(x=>x.Role==draggableRole);
             if(part==null){state=null;activate(role);return;}
             press=args.GetPosition(preview);
@@ -897,7 +897,7 @@ public partial class Desk {
         preview.PreviewMouseLeftButtonUp+=(sender,args)=>{
             if(part==null||state==null)return;
             args.Handled=true;
-            var role=part.Role;
+            var role=part.Role=="lyrics-block"?"lyrics":part.Role;
             if(moving&&ValidPartPosition(state.DragPosition)){
                 var look=state.Placement.Look;
                 if(look.ElementPositions==null)look.ElementPositions=new Dictionary<string,WidgetPartPosition>();
@@ -934,10 +934,10 @@ public partial class Desk {
             "Widget element locations survive profile serialization");
         var music=p.Layout["music"].Draft();
         music.Title=music.Artist=music.Art=music.Player=music.Controls=music.TrackBar=music.Volume=true;
-        music.Look.PlayerLayout="classic";music.Look.VolumeAlignment="right";
+        music.Look.PlayerLayout="classic";music.Look.VolumeAlignment="right";music.StudioLyrics=true;
         var musicView=DraftPreview("music",music,true,true,true);
         var musicState=InspectorPartSurface(musicView);
-        CheckStudio(musicState!=null&&new[]{"title","artist","player-name","album-art","timeline","player-controls","player-volume"}
+        CheckStudio(musicState!=null&&new[]{"title","artist","player-name","album-art","timeline","player-controls","player-volume","lyrics-block"}
             .All(role=>musicState.Parts.Any(part=>part.Role==role)),"Live-editable music elements have corresponding genuine preview nodes");
     }
 }
