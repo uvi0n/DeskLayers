@@ -41,10 +41,14 @@ public partial class Desk {
         readonly byte[] pixels;
         readonly int width,height;
         BitmapSource original;
-        AdaptiveImage softPanel;
-        public AdaptiveImage PanelSource(){
-            if(softPanel==null)softPanel=new AdaptiveImage(MakeSoftWallpaper(original,144,2),OriginalWidth,OriginalHeight);
-            return softPanel;
+        readonly Dictionary<int,AdaptiveImage> panelByRadius=new Dictionary<int,AdaptiveImage>();
+        public AdaptiveImage PanelSource(int radius){
+            AdaptiveImage softened;
+            if(!panelByRadius.TryGetValue(radius,out softened)){
+                softened=new AdaptiveImage(MakeSoftWallpaper(original,144,radius),OriginalWidth,OriginalHeight);
+                panelByRadius.Add(radius,softened);
+            }
+            return softened;
         }
         public readonly int OriginalWidth,OriginalHeight;
         public AdaptiveImage(BitmapSource bitmap,int originalWidth,int originalHeight){
@@ -145,15 +149,25 @@ public partial class Desk {
     sealed class PanelGlassScene {
         public AdaptiveImage Source;
         public Rect Screen,Area;
-        public int Position;
+        public int Position,Blur;
         public Color Solid,Tone;
         public Brush Fill;
     }
     static readonly ConditionalWeakTable<Placement,PanelGlassScene> panelGlassScenes=new ConditionalWeakTable<Placement,PanelGlassScene>();
-    static Tuple<Brush,Color> CreatePanelGlassBackdrop(AdaptiveImage input,Rect screen,Rect area,int position,Color solid){
+    static AdaptiveImage panelGlassPreviewImage;
+    static Brush DesktopPanelGlassPreview(int blur){
+        if(panelGlassPreviewImage==null){
+            var bitmap=NeutralWallpaperImage();
+            panelGlassPreviewImage=new AdaptiveImage(bitmap,bitmap.PixelWidth,bitmap.PixelHeight);
+        }
+        var canvas=new Rect(0,0,800,450);
+        return CreatePanelGlassBackdrop(panelGlassPreviewImage,canvas,new Rect(175,89,450,260),4,NeutralAdaptive,blur).Item1;
+    }
+    static Tuple<Brush,Color> CreatePanelGlassBackdrop(AdaptiveImage input,Rect screen,Rect area,int position,Color solid,int blur=2){
+        if(blur==0)return Tuple.Create((Brush)Brushes.Transparent,solid);
         if(input==null||screen.IsEmpty||area.IsEmpty||screen.Width<=0||screen.Height<=0)
             return Tuple.Create((Brush)FrozenTone(solid),solid);
-        var source=input.PanelSource();
+        var source=input.PanelSource(blur);
         // Sample a small, pre-blurred wallpaper texture, in physical desktop pixels.
         int w=(int)Bound(Math.Round(area.Width/8),8,112),h=(int)Bound(Math.Round(area.Height/8),8,72);
         var pixels=new byte[w*h*4];int r=0,g=0,b=0;
@@ -175,11 +189,12 @@ public partial class Desk {
         if(position==5&&selected!=null)foreach(var display in adaptiveDisplays)screen.Union(display.Display.Bounds);
         var solid=selected==null?NeutralAdaptive:selected.Display.Solid;
         var source=IsDesignSelfTest||IsDesignPreview?null:engineAdaptiveImage??(selected==null?null:selected.Image);
+        int blur=PanelGlassBlurPercent(pos)/10;
         PanelGlassScene existing;
         if(panelGlassScenes.TryGetValue(pos,out existing)&&ReferenceEquals(existing.Source,source)&&
-            existing.Screen==screen&&existing.Area==area&&existing.Position==position&&existing.Solid==solid)return existing;
-        var sample=CreatePanelGlassBackdrop(source,screen,area,position,solid);
-        var next=new PanelGlassScene{Source=source,Screen=screen,Area=area,Position=position,Solid=solid,Tone=sample.Item2,Fill=sample.Item1};
+            existing.Screen==screen&&existing.Area==area&&existing.Position==position&&existing.Blur==blur&&existing.Solid==solid)return existing;
+        var sample=CreatePanelGlassBackdrop(source,screen,area,position,solid,blur);
+        var next=new PanelGlassScene{Source=source,Screen=screen,Area=area,Position=position,Blur=blur,Solid=solid,Tone=sample.Item2,Fill=sample.Item1};
         panelGlassScenes.Remove(pos);panelGlassScenes.Add(pos,next);return next;
     }
     static Color[] AdaptiveSamples(AdaptiveImage image,Rect screen,Rect area,int position,Color solid){
