@@ -535,7 +535,7 @@ public partial class Desk {
             await CopyUpdateAsync(response,local,UpdateChunkBytes*2,UpdateBytesPerSecond,CancellationToken.None,
                 (ms,ct)=>{pace.Add(ms);activeRate=ManualUpdateBytesPerSecond;return Task.FromResult(0);},
                 ()=>activeRate,copied.Add);
-            CheckStudio(copied.SequenceEqual(new[]{UpdateChunkBytes,UpdateChunkBytes*2})&&pace.Count==2&&pace[0]>pace[1]&&
+            CheckStudio(copied.Count==2&&copied[0]==UpdateChunkBytes&&copied[1]==UpdateChunkBytes*2&&pace.Count==2&&pace[0]>pace[1]&&
                 local.Length==UpdateChunkBytes*2,"Manual click speeds an existing transfer without a restart; progress reports transferred bytes");
         }
         bool hashed,autoResume;string sampleDigest=new String('a',64);
