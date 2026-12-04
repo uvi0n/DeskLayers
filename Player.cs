@@ -99,7 +99,12 @@ public partial class Desk {
         if(kind==CanvasPanelId){
             cleanGlass=Option(box,L("Чистое стекло: без бликов и рамки","Clean glass: no highlights or border"),CanvasFlag(draft,PanelCleanGlassFlag));
             cleanGlass.Name="DesktopPanelCleanGlass";
-            Action refreshGlass=()=>cleanGlass.Visibility=Equals(materials.SelectedItem,"Стекло")?Visibility.Visible:Visibility.Collapsed;
+            var blurPanel=new StackPanel{Margin=new Thickness(0,3,0,5)};
+            box.Children.Add(blurPanel);
+            var blur=AddLyricRange(blurPanel,"DesktopPanelGlassBlur",L("Размытие","Blur"),0,100,10,PanelGlassBlurPercent(draft),
+                x=>draft.Extra.Numbers[PanelGlassBlurKey]=x,x=>x.ToString("0")+"%",()=>{if(redraw!=null)redraw();});
+            System.Windows.Automation.AutomationProperties.SetName(blur,L("Размытие стекла","Glass blur"));
+            Action refreshGlass=()=>cleanGlass.Visibility=blurPanel.Visibility=Equals(materials.SelectedItem,"Стекло")?Visibility.Visible:Visibility.Collapsed;
             materials.SelectionChanged+=(s,e)=>refreshGlass();refreshGlass();
             RoutedEventHandler changeGlass=(s,e)=>{
                 draft.Extra.Flags[PanelCleanGlassFlag]=cleanGlass.IsChecked==true;

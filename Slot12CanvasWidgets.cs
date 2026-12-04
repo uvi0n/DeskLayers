@@ -101,7 +101,13 @@ public partial class Desk {
         }
     }
     const double PanelGlassRadiusLimit=64;
-    const string PanelCleanGlassFlag="canvas-clean-glass";
+    const string PanelCleanGlassFlag="canvas-clean-glass",PanelGlassBlurKey="canvas-glass-blur";
+    static int PanelGlassBlurPercent(Placement pos){
+        double raw;
+        if(pos.Extra==null||pos.Extra.Numbers==null||!pos.Extra.Numbers.TryGetValue(PanelGlassBlurKey,out raw)||
+            Double.IsNaN(raw)||Double.IsInfinity(raw))return 20;
+        return (int)Math.Round(Bound(raw,0,100)/10)*10;
+    }
     static bool UsesDesktopPanelGlass(string id,Placement pos){
         return WidgetKind(id)==CanvasPanelId&&pos.Material=="Стекло"&&!FullyClearBackground(pos)&&!CanvasFlag(pos,CanvasOutlineFlag);
     }
@@ -130,7 +136,7 @@ public partial class Desk {
         }
         if(!UsesDesktopPanelGlass(kind,pos))return;
         bool clean=CanvasFlag(pos,PanelCleanGlassFlag);
-        var backdrop=sample??(window==null?GlassWallpaperBrush(pos,null,1):DesktopPanelBackdrop(pos,window).Fill);
+        var backdrop=sample??(window==null?DesktopPanelGlassPreview(PanelGlassBlurPercent(pos)/10):DesktopPanelBackdrop(pos,window).Fill);
         frame.Background=DesktopPanelGlassFill(backdrop,pos,clean);
         frame.CornerRadius=new CornerRadius(Bound(pos.MaterialRadius,0,PanelGlassRadiusLimit));
         if(clean){
@@ -166,6 +172,19 @@ public partial class Desk {
         var lower=CreatePanelGlassBackdrop(testSource,scene,second,2,NeutralAdaptive);var secondImage=lower.Item1;
         CheckStudio(upper.Item2!=lower.Item2,"Panel glass follows the area under the panel");
         var placement=new Placement{Material="Стекло",MaterialOpacity=.88,MaterialRadius=58,Width=area.Width,Height=area.Height};
+        CheckStudio(PanelGlassBlurPercent(placement)==20,"Glass blur has a backward-compatible default");
+        var sharp=CreatePanelGlassBackdrop(testSource,scene,area,2,NeutralAdaptive,0).Item1;
+        CheckStudio(sharp==Brushes.Transparent,"Zero glass blur leaves the original wallpaper unblurred");
+        var heavy=(ImageBrush)CreatePanelGlassBackdrop(testSource,scene,area,2,NeutralAdaptive,10).Item1;
+        var soft=(ImageBrush)image;
+        var heavyBitmap=(System.Windows.Media.Imaging.BitmapSource)heavy.ImageSource;
+        var softBitmap=(System.Windows.Media.Imaging.BitmapSource)soft.ImageSource;
+        var heavyBytes=new byte[heavyBitmap.PixelWidth*heavyBitmap.PixelHeight*4];var softBytes=new byte[heavyBytes.Length];
+        heavyBitmap.CopyPixels(heavyBytes,heavyBitmap.PixelWidth*4,0);softBitmap.CopyPixels(softBytes,softBitmap.PixelWidth*4,0);
+        CheckStudio(!heavyBytes.SequenceEqual(softBytes),"Glass blur strength changes the rendered wallpaper texture");
+        placement.Extra.Numbers[PanelGlassBlurKey]=100;
+        CheckStudio(PanelGlassBlurPercent(json.Deserialize<Placement>(json.Serialize(placement)))==100,"Glass blur persists in the profile");
+        placement.Extra.Numbers.Remove(PanelGlassBlurKey);
         var dock=new Border();
         ApplyCanvasDecorationFrame(CanvasPanelId,dock,placement,null,image);
         CheckStudio(dock.Background is DrawingBrush&&dock.BorderBrush is SolidColorBrush&&dock.CornerRadius.TopLeft==58&&
