@@ -187,7 +187,21 @@ public partial class Desk {
                 if(!PositionZoneSurface(zone,host.Icons,bounds)||!ZoneWindowRect(handle,out moved)||moved.Left!=shellLeft+11)
                     throw new InvalidOperationException("Panel position did not follow its source.");
             }
-            System.IO.File.WriteAllText(path,"PASS actual Explorer parent, icon depth, click-through, alpha/color, and panel movement");
+            var ordinary=new Window{ShowActivated=false,ShowInTaskbar=false,AllowsTransparency=true,WindowStyle=WindowStyle.None,
+                ResizeMode=ResizeMode.NoResize,Opacity=0,Width=40,Height=32,Left=24,Top=24,Background=Brushes.Transparent};
+            try{
+                ordinary.Show();
+                var appHwnd=new WindowInteropHelper(ordinary).Handle;
+                var widgetHwnd=new WindowInteropHelper(original).Handle;
+                // Recreate old behavior (topmost on Explorer focus), then apply the real depth policy.
+                original.Topmost=true;
+                var desktopFocus=WidgetDesktopMode(true,false,true,false);
+                original.Topmost=WidgetTopmost(false,original.IsVisible,false);
+                if(!desktopFocus||original.Topmost||!PlaceWidgetBelow(widgetHwnd,appHwnd)||
+                    GetWindow(widgetHwnd,3)!=appHwnd||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
+                    throw new InvalidOperationException("Clicking Explorer must leave an unpinned widget behind a normal app.");
+            }finally{ordinary.Close();}
+            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, transparency, movement and native unpinned widget/app depth");
         }catch(Exception e){
             System.IO.File.WriteAllText(path,"FAIL "+e);
             Environment.ExitCode=1;
