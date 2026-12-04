@@ -370,7 +370,10 @@ public partial class Desk {
                 CheckStudio(VisualTreeHelper.HitTest(disc,edge)!=null&&VisualTreeHelper.HitTest(disc,new Point(1,1))==null,
                     "The circle accepts clicks away from the icon but not outside its shape: "+style);
                 var rowPoint=button.TranslatePoint(edge,row);
-                var hit=row.InputHitTest(rowPoint) as DependencyObject;
+                // This fixture is arranged off-screen and not attached to an HWND.
+                // Use its rendered visual tree (InputHitTest requires effective IsVisible).
+                var visualHit=VisualTreeHelper.HitTest(row,rowPoint);
+                var hit=visualHit==null?null:visualHit.VisualHit;
                 while(hit!=null&&!ReferenceEquals(hit,button))hit=VisualTreeHelper.GetParent(hit);
                 CheckStudio(ReferenceEquals(hit,button),"The point outside the glyph routes to the correct playback button: "+style);
             }
