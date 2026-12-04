@@ -146,9 +146,11 @@ public partial class Desk {
         var body=new StackPanel{Width=IsMedia(id)?300:255};
         if(kind=="music"){
             string playLayout=MusicLayoutKey(draft);
+            if(playLayout=="triptych")body.Width=Bound(draft.Width>0?draft.Width-32:608,280,760);
             var details=new StackPanel();
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
             var artistPreview=MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent");
+            if(playLayout=="triptych"&&art==null){titlePreview.Text=L("СЕВЕР","NORTH");artistPreview.Text="SLOT FM";}
             artistPreview.Visibility=ShowIf(draft.Artist);details.Children.Add(artistPreview);
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
             var coverPreview=draft.Art?MarkDraftRole(DraftCover(draft,MusicCoverSize(playLayout),0),"album-art"):null;
@@ -164,7 +166,7 @@ public partial class Desk {
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
                 lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null,
-                EffectiveMusicSourcePosition(draft,MusicWaveSlot(draft)));
+                EffectiveMusicSourcePosition(draft,MusicWaveSlot(draft)),this,draft,true);
             SetMusicControlMargins(draft,barPreview,buttonPreview);
         }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
         else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));

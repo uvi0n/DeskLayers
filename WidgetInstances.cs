@@ -204,7 +204,12 @@ public partial class Desk {
         var hud=StarterWidgetStyle("hud","music",L("Музыкальный HUD","Music HUD"),"Consolas","Glacier",clear,0,420,116,null,"#EFF5FF","#BDD6F2",null);
         var terminal=hud.Appearance;terminal.Look.PlayerLayout="compact";terminal.Look.MusicCoverRound=0;terminal.Look.TransportStyle="square";
         terminal.StudioLyrics=false;terminal.StudioMusicGlow=false;terminal.Player=false;terminal.Volume=false;terminal.Look.WaveOn=false;
-        var choices=new[]{stencil,white,ink,blue,hud,glass,calendarStyle};
+        var triptych=StarterWidgetStyle("triptych","music",L("Музыкальный триптих","Music triptych"),"Consolas","Glacier",clear,0,640,224,null,"#F5F8FF","#CFDFF3",null);
+        var terminalCard=triptych.Appearance;terminalCard.MaterialOpacity=0;
+        terminalCard.Look.PlayerLayout="triptych";terminalCard.Look.MusicCoverRound=0;
+        terminalCard.StudioLyrics=false;terminalCard.StudioMusicGlow=false;terminalCard.StudioMusicArt=false;
+        terminalCard.Controls=false;terminalCard.Player=false;terminalCard.Volume=false;terminalCard.Look.WaveOn=false;
+        var choices=new[]{triptych,stencil,white,ink,blue,hud,glass,calendarStyle};
         if(p.StarterStyleOverrides!=null)foreach(var style in choices){
             Placement modified;
             if(p.StarterStyleOverrides.TryGetValue(style.Id,out modified)&&modified!=null)style.Appearance=WidgetPresetAppearance(modified);
@@ -473,7 +478,7 @@ public partial class Desk {
                 cover.Margin=layout=="cover"?new Thickness(0,0,0,8):new Thickness(0,0,9,0);
                 if(slot=="off"){DetachMusicPart(wave);wave=null;}
                 else if(wave==null)wave=desk.ExtraMusicWave(pos) as MusicWave;
-                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock,sourcePosition);
+                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock,sourcePosition,desk,pos);
             }
             PositionMusicParts(frame,pos,title,artist,source,cover,timeline,buttons,volume,wave,lyricArea);
             ClipMusicCover(cover,MusicCoverRoundPercent(pos));
@@ -789,9 +794,10 @@ public partial class Desk {
     void CheckBuiltInWidgetStyles(){
         var saved=WidgetStylePresets().Count;
         var catalog=BuiltInWidgetStyles();
-        CheckStudio(catalog.Length==7&&catalog.Select(x=>x.Id).Distinct().Count()==7&&
+        CheckStudio(catalog.Length==8&&catalog.Select(x=>x.Id).Distinct().Count()==8&&
             catalog.GroupBy(x=>x.Kind).Count()==3&&!catalog.Any(ForgetWidgetStyle),
-            "Seven independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
+            "Eight independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
+        CheckTriptychHud(catalog.Single(x=>x.Id=="starter-triptych"));
         var ink=catalog.Single(x=>x.Id=="starter-ink");var hud=catalog.Single(x=>x.Id=="starter-hud");
         CheckStudio(ink.Appearance.Look.ClockLayout=="weekday-hero"&&MusicLayoutKey(hud.Appearance)=="compact"&&
             MusicCoverRoundPercent(hud.Appearance)==0,"Reference-inspired clock and music presets use the intended production layout");
