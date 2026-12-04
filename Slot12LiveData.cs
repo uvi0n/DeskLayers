@@ -337,17 +337,18 @@ public partial class Desk {
         var box=new StackPanel();
         var ink=WidgetBrush(pos,"text",ThemeWidgetInk(pos));var accent=WidgetBrush(pos,"accent",ThemeWidgetAccent(pos));
         string name=kind==Hourly12?L("Погода по часам","Hourly weather"):kind==Transit12?L("Отправления","Departures"):L("Табло матчей","Match board");
-        var heading=StudioTitle(name,16);heading.Foreground=ink;box.Children.Add(heading);
+        var heading=StudioTitle(name,16);heading.Foreground=ink;box.Children.Add(MarkWidgetMoveRole(heading,"widget-heading"));
         string label=kind==Hourly12&&!preview?p.City:data==null?null:data.Name;
-        if(!String.IsNullOrEmpty(label)){var place=Label(label,11,ink);place.Opacity=.71;box.Children.Add(place);}
+        if(!String.IsNullOrEmpty(label)){var place=Label(label,11,ink);place.Opacity=.71;box.Children.Add(MarkWidgetMoveRole(place,"widget-caption"));}
         if(data==null||data.Rows.Count==0){
             var info=GuideText(data!=null&&data.Error==null?L("Нет данных за выбранный период","No results for this time range"):StatusFeed12(data==null?why:data.Error),12,ink);
-            box.Children.Add(info);
+            box.Children.Add(MarkWidgetMoveRole(info,"widget-status"));
         }else{
             var now=DateTimeOffset.UtcNow;
             var rows=data.Rows.Where(x=>preview||kind!=Transit12||x.When>=now.AddMinutes(-1)).Take(kind==Hourly12?6:3).ToList();
             if(rows.Count==0)box.Children.Add(GuideText(L("Нет ближайших отправлений","No upcoming departures"),12,ink));
-            if(kind==Hourly12)box.Children.Add(Live12Line(rows,accent));
+            if(kind==Hourly12)box.Children.Add(MarkWidgetMoveRole(Live12Line(rows,accent),"widget-graphic"));
+            int slot=0;
             foreach(var row in rows){
                 string result=row.Value;
                 string detail=kind==Hourly12?L("Осадки ","Rain ")+row.Detail:StatusFeed12(row.Detail);
@@ -357,15 +358,15 @@ public partial class Desk {
                 }else if(kind==Match12)detail=row.When.ToLocalTime().ToString("dd MMM HH:mm",UiCulture)+" · "+detail;
                 var line=new DockPanel{Margin=new Thickness(0,1,0,1)};
                 var value=Label(result??"—",13,accent);value.FontWeight=FontWeights.SemiBold;value.Margin=new Thickness(6,0,0,0);
-                DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
+                DockPanel.SetDock(value,Dock.Right);line.Children.Add(MarkWidgetMoveRole(value,IndexedMoveRole("widget-value-",slot)));
                 if(kind==Hourly12){
-                    var rain=Label(detail,11,ink);rain.Opacity=.72;DockPanel.SetDock(rain,Dock.Right);line.Children.Add(rain);
-                    line.Children.Add(Label(row.Name,12,ink));
+                    var rain=Label(detail,11,ink);rain.Opacity=.72;DockPanel.SetDock(rain,Dock.Right);line.Children.Add(MarkWidgetMoveRole(rain,IndexedMoveRole("widget-detail-",slot)));
+                    line.Children.Add(MarkWidgetMoveRole(Label(row.Name,12,ink),IndexedMoveRole("widget-label-",slot)));
                 }else{
-                    var stack=new StackPanel();stack.Children.Add(Label(String.IsNullOrWhiteSpace(row.Name)?"—":row.Name,12,ink));
-                    var sub=Label(detail,10,ink);sub.Opacity=.72;stack.Children.Add(sub);line.Children.Add(stack);
+                    var stack=new StackPanel();stack.Children.Add(MarkWidgetMoveRole(Label(String.IsNullOrWhiteSpace(row.Name)?"—":row.Name,12,ink),IndexedMoveRole("widget-label-",slot)));
+                    var sub=Label(detail,10,ink);sub.Opacity=.72;stack.Children.Add(MarkWidgetMoveRole(sub,IndexedMoveRole("widget-detail-",slot)));line.Children.Add(stack);
                 }
-                box.Children.Add(line);
+                box.Children.Add(line);slot++;
             }
         }
         var source=kind==Hourly12?"Open-Meteo":kind==Transit12?"Digitransit":"football-data.org";
@@ -373,7 +374,7 @@ public partial class Desk {
         if(!preview&&data!=null&&data.Error!=null&&data.Rows.Count>0)stamp=L("Устарело","Stale")+" · "+stamp;
         var foot=Label(source+(stamp.Length==0?"":" · "+stamp),10,ink);foot.Opacity=.57;
         if(data!=null&&data.Error!=null)foot.ToolTip=StatusFeed12(data.Error);
-        box.Children.Add(foot);return box;
+        box.Children.Add(MarkWidgetMoveRole(foot,"widget-footer"));return box;
     }
     Result12 ExampleFeed12(string kind){
         var demo=new Result12{Name=kind==Hourly12?L("Демонстрационный прогноз","Forecast demo"):kind==Transit12?L("Пример остановки","Example stop"):null};

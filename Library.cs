@@ -151,7 +151,7 @@ public partial class Desk {
         else if(id=="battery")BuildBatteryWidget(stack,pos);else if(id=="network")BuildNetworkHealthWidget(stack,pos);
         else if(id=="calendar"){calendar=Metric(stack,24);MonthPanel=new StackPanel();stack.Children.Add(MonthPanel);}
         else if(IsNote(id))BuildNote(id,stack);
-        else if(IsMedia(id)){stack.Children.Add(MediaSurface(id,300));}else BuildSpecial(id,stack);
+        else if(IsMedia(id)){stack.Children.Add(MarkWidgetMoveRole(MediaSurface(id,300),"media-content"));}else BuildSpecial(id,stack);
         var menu=new ContextMenu();
         var customize=new MenuItem{Name="DesktopWidgetSettings",Header=L("Настроить","Customize")};
         customize.Click+=(sender,args)=>EditWidget(id);menu.Items.Add(customize);
@@ -205,9 +205,10 @@ public partial class Desk {
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(id))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(WidgetKind(id)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos,tile);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
+        if(!UsesDesktopPanelGlass(id,pos))StudioMaterial(b,pos,tile);
+        ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos,tile);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
         ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(id,out playerCopy))playerCopy.Apply();
-        ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);
+        ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);BindLiveWidgetParts(id,b,pos,WidgetKind(id)==CanvasPanelId?(Action)(()=>InvalidateZonePanel(tile)):null);
         RefreshWidgetPointerSurface(id,tile,pos);var contents=b.Child as StackPanel;if(contents!=null){if(IsCanvasDecoration(id)){contents.VerticalAlignment=CanvasVerticalAlignment(pos,WidgetKind(id)==CanvasPanelId);PaintCanvasDecorationText(contents,pos);}SizeTileContent(id,tile,b,contents,pos);}
         if(id=="markets")PaintMarketsWidget(pos);
         if(id=="pulse")PaintPulseWidget(pos);

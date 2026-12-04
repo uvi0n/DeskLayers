@@ -31,7 +31,7 @@ public class Profile {
     public bool? WeatherIsDay;
     public bool WeatherConditionChecked;
     public Dictionary<string,string> StudioLyricsFiles=new Dictionary<string,string>();
-    public string StudioLyricsFolder=""; public bool StudioKaralyr,StudioLiriQo;
+    public string StudioLyricsFolder=""; public bool StudioKaralyr,StudioLiriQo; public bool StudioTrackCredits=true;
     public List<string> RecentAccents=new List<string>();
     public string DefaultWidgetMaterial;
     public bool PauseOnFullscreen=true;
@@ -278,7 +278,7 @@ public partial class Desk : Window {
     }
     void ShowTrack(bool updatePlayback=false){
         if(title.Text!=status)title.Text=status;
-        if(artist.Text!=performer)artist.Text=performer;
+        var shownArtist=DisplayedTrackArtist();if(artist.Text!=shownArtist)artist.Text=shownArtist;
         PaintMusicArtwork();PaintReplicaMusic(CurrentMediaSeconds());
         if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();
         if(updatePlayback){UpdatePlayer();return;}
@@ -474,6 +474,10 @@ public partial class Desk : Window {
         advanced.Children.Add(StudioButton(L("Репозиторий Slot на GitHub","Slot repository on GitHub"),()=>OpenDeskLink("https://github.com/uvi0n/Slot")));
         var startup=Option(advanced,L("Запускать при входе в Windows","Start when signing in to Windows"),StartupEnabled());var updates=Option(advanced,L("Автоматически устанавливать обновления","Install updates automatically"),p.AutoUpdate);
         advanced.Children.Add(BuildSlotUpdatePanel(w));
+        var trackCredits=Option(advanced,L("Дополнять исполнителей Spotify","Complete Spotify artist credits"),p.StudioTrackCredits);
+        trackCredits.Name="SpotifyArtistCredits";
+        advanced.Children.Add(GuideText(L("Если Spotify передаёт не всех исполнителей, Slot ищет название трека и исполнителя в MusicBrainz. Можно выключить.",
+            "When Spotify does not supply all artists, Slot searches MusicBrainz using the track title and artist. Turn this off to stop lookups."),12,StudioMuted));
 
         advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/Slot/releases/latest/download/Slot.exe")));
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}
@@ -489,7 +493,7 @@ public partial class Desk : Window {
                 if(name!=p.City||lat!=p.Latitude||lon!=p.Longitude){locationRequest++;p.Updated=DateTime.MinValue;p.Forecast="";p.WeatherCode=null;p.WeatherIsDay=null;p.WeatherConditionChecked=false;retry=DateTime.MinValue;}
                 if(hit!=null)p.Zone=hit.timezone;else if(name.Length==0)p.Zone="";
                 p.HideSwitcher=sw.IsChecked==true;p.StayDesktop=desk.IsChecked==true;p.StudioMotion=transitions.IsChecked==true;p.PauseOnFullscreen=fullscreen.IsChecked==true;CheckFullscreenState(true);SyncCurrentWaves();
-                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;
+                p.City=name;p.Latitude=lat;p.Longitude=lon;p.Theme=(string)themes.SelectedItem??"Midnight";p.Accent=hex;p.ThemeAccents[p.Theme]=hex;p.UiLanguage=language.SelectedIndex==1?"en":"ru";restart.Visibility=ShowIf((p.UiLanguage=="en")!=englishUi);if(ValidAccent(hex))RememberAccent(hex);p.AutoUpdate=updates.IsChecked==true;p.StudioTrackCredits=trackCredits.IsChecked==true;PaintTrackCredit();QueueTrackCredits();
                 SyncDesktop();foreach(var tile in tiles.Values)SwitchStyle(tile);ConfigureUpdates();ApplyTheme();Save();Tick();message.Foreground=StudioGood;message.Text=!startupChanged?L("Остальные настройки сохранены. Windows не разрешила изменить автозапуск.","Other settings saved. Windows did not let Slot change startup."):(p.UiLanguage=="en")!=englishUi?L("Сохранено. Перезапустите Slot.","Saved. Restart Slot."):L("Сохранено","Saved");
             }catch(Exception){message.Text=L("Не удалось сохранить настройки.","Could not save your settings.");}
         },true);

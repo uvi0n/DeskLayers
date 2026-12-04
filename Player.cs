@@ -95,6 +95,23 @@ public partial class Desk {
             });chip.Tag=mode;if(mode=="Стекло")chip.Name="WidgetMaterialGlass";modeRow.Children.Add(chip);
         }
         materials.SelectionChanged+=(s,e)=>{if(!settingInheritedMaterial)draft.FollowsLibrarySurface=false;recolor();};recolor();
+        CheckBox cleanGlass=null;
+        if(kind==CanvasPanelId){
+            cleanGlass=Option(box,L("Чистое стекло: без бликов и рамки","Clean glass: no highlights or border"),CanvasFlag(draft,PanelCleanGlassFlag));
+            cleanGlass.Name="DesktopPanelCleanGlass";
+            var blurPanel=new StackPanel{Margin=new Thickness(0,3,0,5)};
+            box.Children.Add(blurPanel);
+            var blur=AddLyricRange(blurPanel,"DesktopPanelGlassBlur",L("Размытие","Blur"),0,100,10,PanelGlassBlurPercent(draft),
+                x=>draft.Extra.Numbers[PanelGlassBlurKey]=x,x=>x.ToString("0")+"%",()=>{if(redraw!=null)redraw();});
+            System.Windows.Automation.AutomationProperties.SetName(blur,L("Размытие стекла","Glass blur"));
+            Action refreshGlass=()=>cleanGlass.Visibility=blurPanel.Visibility=Equals(materials.SelectedItem,"Стекло")?Visibility.Visible:Visibility.Collapsed;
+            materials.SelectionChanged+=(s,e)=>refreshGlass();refreshGlass();
+            RoutedEventHandler changeGlass=(s,e)=>{
+                draft.Extra.Flags[PanelCleanGlassFlag]=cleanGlass.IsChecked==true;
+                if(redraw!=null)redraw();
+            };
+            cleanGlass.Checked+=changeGlass;cleanGlass.Unchecked+=changeGlass;
+        }
         var paintPanel=new DockPanel{Margin=new Thickness(0,2,0,9)};
         var primaryColor=new TextBox{Name="WidgetBackgroundColorHex",Text=WidgetColor(draft,"background")??"",ToolTip=L("HEX или RGB. Выбор цвета включает сплошной фон.","HEX or RGB. Picking a color switches to a solid background.")};
         paintPanel.Children.Add(primaryColor);
@@ -143,6 +160,11 @@ public partial class Desk {
         if(!presetMode&&kind==CanvasPanelId){
             var underIcons=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelBehindIcons");
             if(underIcons!=null)ConnectDesktopPanelLayerOptions(underIcons,pinAbove);
+            var outlineOnly=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelOutlineOnly");
+            if(outlineOnly!=null&&cleanGlass!=null){
+                cleanGlass.Checked+=(s,e)=>{if(outlineOnly.IsChecked==true)outlineOnly.IsChecked=false;};
+                outlineOnly.Checked+=(s,e)=>{if(cleanGlass.IsChecked==true)cleanGlass.IsChecked=false;};
+            }
         }
         if(!presetMode&&IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(!presetMode&&IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
@@ -293,7 +315,7 @@ public partial class Desk {
         bool needsProgress=playing&&!WidgetsSuppressed&&(pos.Visible&&(pos.Time||pos.TrackBar||pos.StudioLyrics)||ReplicaMusicNeedsProgress());
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
-        RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
+        RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();QueueTrackCredits();
     }
     void PaintTime(){
         double seconds=CurrentMediaSeconds();

@@ -569,7 +569,16 @@ public partial class Desk {
             CheckStudio(ReadTimedLyrics("[00:99]invalid").Length==0&&TimedIndex(synced,20)==3&&synced[3].Text=="","Invalid timestamp and blank line");
             CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
             d.CheckLyricPresentation();
-            d.CheckBufferedTrackHandoff();d.CheckMusicInactivity();
+            d.CheckBufferedTrackHandoff();d.CheckMusicInactivity();CheckTrackCreditMatching();
+            var catalogueWithoutMoveParts=new List<string>();
+            foreach(string catalogueId in ids.Concat(d.slot12Cards.Keys).Distinct(StringComparer.Ordinal)){
+                var draft=d.p.Layout[catalogueId].Draft();
+                if(catalogueId==CanvasPanelId){draft.Extra.Values["canvas-heading"]="Workspace";draft.Extra.Values["canvas-caption"]="Shortcuts";}
+                var candidateView=d.DraftPreview(catalogueId,draft,true,true,true);
+                var partSurface=InspectorPartSurface(candidateView);
+                if(partSurface==null||partSurface.Parts.Count==0)catalogueWithoutMoveParts.Add(catalogueId);
+            }
+            CheckStudio(catalogueWithoutMoveParts.Count==0,"Every catalogue widget exposes movable preview parts; missing: "+String.Join(", ",catalogueWithoutMoveParts));
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
             d.CheckMusicWaves(Path.GetDirectoryName(Path.GetFullPath(path)));
@@ -632,6 +641,21 @@ public partial class Desk {
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
             d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckCoverPaletteMode();d.SaveAlbumPaletteProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"music-cover-colors.png"));d.CheckIndependentThemeAndMaterial();d.CheckAdaptiveWallpaperGeometry();d.SaveAdaptiveWallpaperFixture(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"38-adaptive-wallpaper.png"));
             d.SaveDesktopPanelGlassProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"desktop-panel-glass.png"));
+            var savedMapDraft=d.layoutWallpaperDraft;
+            d.layoutWallpaperDraft="";
+            d.ShowStudioPlacements();measure();
+            var myWallpapersMode=StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapFollowWallpaper");
+            var neutralWallpapersMode=StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapNeutralWallpaper");
+            const string unusedSelection="";
+            CheckStudio(ReferenceEquals(myWallpapersMode.Background,StudioSelected)&&
+                System.Windows.Automation.AutomationProperties.GetItemStatus(myWallpapersMode)!=unusedSelection&&
+                System.Windows.Automation.AutomationProperties.GetItemStatus(neutralWallpapersMode)==unusedSelection,
+                "The map marks My wallpaper as selected for the default desktop source");
+            d.layoutWallpaperDraft=NeutralLayoutKey;d.refreshPlacementPage();
+            CheckStudio(ReferenceEquals(neutralWallpapersMode.Background,StudioSelected)&&
+                System.Windows.Automation.AutomationProperties.GetItemStatus(myWallpapersMode)==unusedSelection,
+                "A custom map background stays selected rather than changing Windows wallpaper");
+            d.layoutWallpaperDraft=savedMapDraft;
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
@@ -690,7 +714,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.17","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.18","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

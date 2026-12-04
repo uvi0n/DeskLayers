@@ -128,7 +128,7 @@ public partial class Desk {
     }
     void BuildSlot12Profiles(StackPanel host,Placement pos){FillSlot12Profiles(host,false);}
     void FillSlot12Profiles(StackPanel host,bool example){
-        host.Children.Add(StudioTitle(L("Профили сетапа","Desktop profiles"),15));
+        host.Children.Add(MarkWidgetMoveRole(StudioTitle(L("Профили сетапа","Desktop profiles"),15),"widget-heading"));
         var row=new WrapPanel();host.Children.Add(row);
         var status=GuideText(example?L("Раскладки для рабочего стола","Layouts for your desktop"):L("Сохранить текущие позиции можно в настройках.","Save the current layout in settings."),11,StudioMuted);
         foreach(var key in slot12ModeKeys){
@@ -137,9 +137,9 @@ public partial class Desk {
                 status.Text=ApplySlot12Mode(selected)?L("Раскладка применена. Её можно отменить.","Layout applied. You can undo it."):
                     L("Сначала сохрани эту раскладку в настройках.","Save this layout in settings first.");
             });
-            action.IsEnabled=!example;row.Children.Add(action);
+            action.IsEnabled=!example;row.Children.Add(MarkWidgetMoveRole(action,IndexedMoveRole("widget-action-",row.Children.Count)));
         }
-        host.Children.Add(status);
+        host.Children.Add(MarkWidgetMoveRole(status,"widget-status"));
     }
     FrameworkElement Slot12ProfilesPreview(Placement draft){var stack=new StackPanel();FillSlot12Profiles(stack,true);return stack;}
     void Slot12ProfilesOptions(StackPanel host,Placement draft,Action redraw){

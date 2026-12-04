@@ -118,29 +118,31 @@ public partial class Desk {
         var ink=WidgetBrush(pos,"launcher-label",ThemeWidgetInk(pos));
         var accent=WidgetBrush(pos,"launcher-icon",ThemeWidgetAccent(pos));
         var title=StudioTitle(L("Лаунчер","Launcher"),16);title.Foreground=WidgetBrush(pos,"heading",ThemeWidgetInk(pos));
-        title.Margin=new Thickness(0,0,0,7);body.Children.Add(interactive?title:MarkDraftRole(title,"heading text"));
+        title.Margin=new Thickness(0,0,0,7);body.Children.Add(MarkWidgetMoveRole(interactive?title:MarkDraftRole(title,"heading text"),"widget-heading"));
         var list=(settings.Items??new LauncherShortcut[0]).Where(entry=>entry!=null).Take(LauncherLimit).ToArray();
         if(list.Length==0){
             var empty=Label(L("Добавьте приложения, папки или сайты в настройках виджета.","Add apps, folders or websites in widget settings."),12,ink);
-            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.72;body.Children.Add(interactive?empty:MarkDraftRole(empty,"launcher-label text"));return;
+            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.72;body.Children.Add(MarkWidgetMoveRole(interactive?empty:MarkDraftRole(empty,"launcher-label text"),"widget-status"));return;
         }
         var buttons=new UniformGrid{Name="LauncherShortcutGrid",Columns=settings.Columns==1?1:settings.Columns==3?3:2};
         var status=Label("",10,accent);status.TextWrapping=TextWrapping.Wrap;status.Visibility=Visibility.Collapsed;
+        int slot=0;
         foreach(var item in list){
+            int index=slot++;
             string target,kind;
             bool valid=TryLauncherTarget(item.Target,out target,out kind);
             var label=LauncherCaption(item,target,kind);
             var line=new DockPanel{LastChildFill=true};
-            var icon=LauncherIcon(kind,accent);DockPanel.SetDock(icon,Dock.Left);line.Children.Add(icon);
+            var icon=LauncherIcon(kind,accent);DockPanel.SetDock(icon,Dock.Left);line.Children.Add(MarkWidgetMoveRole(icon,IndexedMoveRole("widget-detail-",index)));
             var caption=Label(label,11,ink);caption.TextTrimming=TextTrimming.CharacterEllipsis;
-            caption.VerticalAlignment=VerticalAlignment.Center;caption.FontWeight=FontWeights.SemiBold;line.Children.Add(caption);
+            caption.VerticalAlignment=VerticalAlignment.Center;caption.FontWeight=FontWeights.SemiBold;line.Children.Add(MarkWidgetMoveRole(caption,IndexedMoveRole("widget-label-",index)));
             if(!interactive){
                 MarkDraftRole(icon,"launcher-icon accent");
                 MarkDraftRole(caption,"launcher-label text");
                 var tile=new Border{Child=line,MinHeight=25,Padding=new Thickness(7,4,7,4),Margin=new Thickness(2,0,2,4),
                     CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Background=ColorBrush("#49344150"),
                     BorderBrush=ColorBrush("#59758AA0"),Opacity=valid?1:.52};
-                buttons.Children.Add(MarkDraftRole(tile,"launcher-label text"));
+                buttons.Children.Add(MarkWidgetMoveRole(MarkDraftRole(tile,"launcher-label text"),IndexedMoveRole("widget-action-",index)));
                 continue;
             }
             var button=StudioButton("",delegate{
@@ -152,9 +154,9 @@ public partial class Desk {
             button.Margin=new Thickness(2,0,2,4);button.MinHeight=25;button.IsHitTestVisible=interactive&&valid;
             button.Focusable=interactive&&valid;button.Opacity=valid?1:.52;
             button.ToolTip=valid?target:L("Укажите допустимую цель в настройках.","Set a supported target in settings.");
-            System.Windows.Automation.AutomationProperties.SetName(button,label);buttons.Children.Add(button);
+            System.Windows.Automation.AutomationProperties.SetName(button,label);buttons.Children.Add(MarkWidgetMoveRole(button,IndexedMoveRole("widget-action-",index)));
         }
-        body.Children.Add(buttons);body.Children.Add(status);
+        body.Children.Add(buttons);body.Children.Add(MarkWidgetMoveRole(status,"widget-status"));
     }
     void BuildLauncherWidget(StackPanel host,Placement pos){
         liveLauncherBody=new StackPanel();host.Children.Add(liveLauncherBody);PaintLauncherWidget(pos);
