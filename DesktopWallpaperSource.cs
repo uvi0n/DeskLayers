@@ -246,6 +246,11 @@ static class DesktopWallpaperSource {
     }
 
     internal static BitmapSource ReadPreviewImage(string path,int longestEdge=1440){
+        int width,height;
+        return ReadPreviewImage(path,longestEdge,out width,out height);
+    }
+    internal static BitmapSource ReadPreviewImage(string path,int longestEdge,out int originalWidth,out int originalHeight){
+        originalWidth=originalHeight=0;
         if(!IsFixedLocalPath(path)||!ImageExtension(path)||!NoReparsePoints(path))return null;
         byte[] image;
         using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
@@ -265,6 +270,7 @@ static class DesktopWallpaperSource {
             if(decoder.Frames.Count==0)return null;
             var frame=decoder.Frames[0];
             int width=frame.PixelWidth,height=frame.PixelHeight;
+            originalWidth=width;originalHeight=height;
             if(width<1||height<1||width>8192||height>8192||(long)width*height>32L*1024L*1024L)return null;
             if(decoder is GifBitmapDecoder){
                 if((long)width*height>4L*1024L*1024L)return null;

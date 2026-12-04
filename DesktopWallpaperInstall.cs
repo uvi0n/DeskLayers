@@ -44,6 +44,10 @@ static class DesktopWallpaperInstall {
         [PreserveSig] int GetMonitorDevicePathAt(uint monitorIndex,out IntPtr monitorId);
         [PreserveSig] int GetMonitorDevicePathCount(out uint count);
         [PreserveSig] int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId,out DesktopRect bounds);
+        [PreserveSig] int SetBackgroundColor(uint color);
+        [PreserveSig] int GetBackgroundColor(out uint color);
+        [PreserveSig] int SetPosition(int position);
+        [PreserveSig] int GetPosition(out int position);
     }
     [StructLayout(LayoutKind.Sequential)]
     struct DesktopRect {public int Left,Top,Right,Bottom;}
@@ -53,6 +57,50 @@ static class DesktopWallpaperInstall {
         public StaticMonitor(string id,int left,int top,int width,int height){Id=id;Left=left;Top=top;Width=width;Height=height;}
     }
 
+
+    internal sealed class AdaptiveDisplay {
+        public readonly Rect Bounds;
+        public readonly string File;
+        public readonly int Position;
+        public readonly Color Solid;
+        public AdaptiveDisplay(Rect bounds,string file,int position,Color solid){
+            Bounds=bounds;File=file;Position=position;Solid=solid;
+        }
+    }
+    internal static Task<AdaptiveDisplay[]> ReadAdaptiveDisplaysAsync(){
+        var completion=new TaskCompletionSource<AdaptiveDisplay[]>();
+        var worker=new Thread(delegate(){
+            var empty=new AdaptiveDisplay[0];
+            try{
+                completion.TrySetResult(WithDesktopWallpaper(desktop=>{
+                    int position;uint solid;
+                    if(desktop.GetPosition(out position)!=0)position=4;
+                    if(desktop.GetBackgroundColor(out solid)!=0)solid=0x202020;
+                    var color=Color.FromRgb((byte)solid,(byte)(solid>>8),(byte)(solid>>16));
+                    var ids=ReadWindowsMonitorIds(desktop);
+                    if(ids==null)return empty;
+                    var result=new List<AdaptiveDisplay>();
+                    foreach(var id in ids.Take(16)){
+                        DesktopRect rect;IntPtr raw;
+                        if(desktop.GetMonitorRECT(id,out rect)!=0||!ValidDesktopBounds(rect))continue;
+                        int status=desktop.GetWallpaper(id,out raw);
+                        var file=ReadDesktopText(raw);
+                        if(status<0)continue;
+                        result.Add(new AdaptiveDisplay(new Rect(rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top),
+                            DesktopWallpaperSource.IsFixedLocalPath(file)?file:null,position,color));
+                    }
+                    return result.ToArray();
+                },empty));
+            }catch(Exception e){
+                if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;
+                completion.TrySetResult(empty);
+            }
+        });
+        worker.IsBackground=true;worker.Name="Slot adaptive wallpaper displays";
+        try{worker.SetApartmentState(ApartmentState.STA);worker.Start();}
+        catch(InvalidOperationException){completion.TrySetResult(new AdaptiveDisplay[0]);}
+        return completion.Task;
+    }
     const string CatalogStore="Slot\\CatalogWallpapers";
     static string CatalogDirectory(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),CatalogStore);}
     static string CatalogName(int pageId,string sha){
