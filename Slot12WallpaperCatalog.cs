@@ -105,7 +105,19 @@ public partial class Desk {
         public Dictionary<string,SlotWallValue> extmetadata{get;set;}
     }
     sealed class SlotWallValue {public string value{get;set;}}
-    sealed class SlotWallGridItem {public SlotWallItem Item; public Border Card;public Image Image;public TextBlock Alt;public bool Started;}
+    sealed class SlotWallGridItem {
+        public SlotWallItem PreviewItem;
+        public Border Card;
+        public Image Image;
+        public TextBlock Alt;
+        public bool Started;
+        public void BindPreview(){
+            var preview=PreviewItem.Display;
+            Image.Source=preview;
+            Alt.Visibility=preview==null?Visibility.Visible:Visibility.Collapsed;
+            Started=preview!=null;
+        }
+    }
     static HttpClient MakeSlotWallClient(){
         var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate});
         client.Timeout=TimeSpan.FromSeconds(18);
@@ -246,28 +258,48 @@ public partial class Desk {
     }
     static BitmapSource DecodeSlotWall(byte[] data,int maximum,int? sourceWidth=null,int? sourceHeight=null){
         if(data==null||data.Length<8)return null;
-        bool jpg=data[0]==255&&data[1]==216&&data[2]==255;
-        bool png=data[0]==137&&data[1]==80&&data[2]==78&&data[3]==71&&data[4]==13&&data[5]==10&&data[6]==26&&data[7]==10;
+        using(var input=new MemoryStream(data,false))return DecodeSlotWallStream(input,maximum,sourceWidth,sourceHeight);
+    }
+    static BitmapSource DecodeSlotWallStream(Stream input,int maximum,int? sourceWidth=null,int? sourceHeight=null,bool pngOnly=false){
+        var head=new byte[8];
+        if(input.Read(head,0,head.Length)!=head.Length)return null;
+        bool jpg=!pngOnly&&head[0]==255&&head[1]==216&&head[2]==255;
+        bool png=head[0]==137&&head[1]==80&&head[2]==78&&head[3]==71&&head[4]==13&&head[5]==10&&head[6]==26&&head[7]==10;
         if(!jpg&&!png)return null;
-        using(var input=new MemoryStream(data,false)){
-            BitmapDecoder decoder=jpg?(BitmapDecoder)new JpegBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None):
-                new PngBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
-            if(decoder.Frames.Count!=1)return null;
-            int w=decoder.Frames[0].PixelWidth,h=decoder.Frames[0].PixelHeight;
-            if(!SlotWallGoodSize(w,h)||(sourceWidth.HasValue&&sourceWidth.Value!=w)||(sourceHeight.HasValue&&sourceHeight.Value!=h))return null;
-            input.Position=0;var result=new BitmapImage();
-            result.BeginInit();result.CacheOption=BitmapCacheOption.OnLoad;result.StreamSource=input;
-            if(w>=h&&w>maximum)result.DecodePixelWidth=maximum;
-            if(h>w&&h>maximum)result.DecodePixelHeight=maximum;
-            result.EndInit();result.Freeze();return result;
-        }
+        input.Position=0;
+        BitmapDecoder decoder=jpg?(BitmapDecoder)new JpegBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None):
+            new PngBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
+        if(decoder.Frames.Count!=1)return null;
+        int w=decoder.Frames[0].PixelWidth,h=decoder.Frames[0].PixelHeight;
+        if(!SlotWallGoodSize(w,h)||(sourceWidth.HasValue&&sourceWidth.Value!=w)||(sourceHeight.HasValue&&sourceHeight.Value!=h))return null;
+        input.Position=0;var result=new BitmapImage();
+        result.BeginInit();result.CacheOption=BitmapCacheOption.OnLoad;result.StreamSource=input;
+        if(w>=h&&w>maximum)result.DecodePixelWidth=maximum;
+        if(h>w&&h>maximum)result.DecodePixelHeight=maximum;
+        result.EndInit();result.Freeze();return result;
+    }
+    static Tuple<BitmapSource,string> SlotWallThumbnailResult(BitmapSource thumbnail,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        return thumbnail==null?null:Tuple.Create(thumbnail,SlotWallColor(thumbnail));
     }
     static Tuple<BitmapSource,string> DecodeSlotWallThumbnail(byte[] data,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
-        var thumbnail=DecodeSlotWall(data,640);
-        if(thumbnail==null)return null;
+        return SlotWallThumbnailResult(DecodeSlotWall(data,640),cancel);
+    }
+    static Tuple<BitmapSource,string> ReadSlotWallThumbnailFile(string path,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
-        return Tuple.Create(thumbnail,SlotWallColor(thumbnail));
+        if(String.IsNullOrEmpty(path)||!DesktopWallpaperSource.NoReparsePoints(path))return null;
+        using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+            // Match the existing private catalog's maximum saved PNG size.
+            if(input.Length<8||input.Length>128L*1024*1024)return null;
+            return SlotWallThumbnailResult(DecodeSlotWallStream(input,640,pngOnly:true),cancel);
+        }
+    }
+    static Tuple<BitmapSource,string> ReadDownloadedSlotWallThumbnail(SlotWallItem item,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        var digest=CatalogWallpaperDigest(item);
+        if(!DesktopWallpaperInstall.CatalogWallpaperDownloaded(item.PageId,digest))return null;
+        return ReadSlotWallThumbnailFile(DesktopWallpaperInstall.CatalogWallpaperPath(item.PageId,digest),cancel);
     }
     static string SlotWallSha(byte[] data,bool hex){
         byte[] bytes;using(var hash=SHA1.Create())bytes=hash.ComputeHash(data);
@@ -711,6 +743,10 @@ public partial class Desk {
         if(license==2&&!i.License.StartsWith("CC BY",StringComparison.OrdinalIgnoreCase))return false;
         return color==null||i.Color==null||i.Color==color;
     }
+    static int CountVisibleSlotWallResults(IEnumerable<SlotWallGridItem> rows){
+        // IsVisible also reflects whether WPF has loaded the tab; here only filtering matters.
+        return rows.Count(row=>row.Card.Visibility==Visibility.Visible);
+    }
     FrameworkElement BuildSlot12WallpaperCatalog(bool favoritesOnly,bool downloadsOnly){
         var page=new DockPanel{Name="SlotOnlineWallpaperCatalog",Margin=new Thickness(10)};
         var head=new StackPanel{Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(head,Dock.Top);page.Children.Add(head);
@@ -763,7 +799,10 @@ public partial class Desk {
         var color=select(new[]{L("Любой цвет","Any color"),L("Тёмные","Dark"),L("Тёплые","Warm"),L("Холодные","Cool"),L("Зелёные","Green"),L("Нейтральные","Neutral")});
         var sort=select(new[]{L("По совпадению","Most relevant"),L("Сначала крупнее","Largest first")});
         string[] colors={null,"dark","warm","cool","green","neutral"};
-        var status=GuideText("",12,StudioMuted);head.Children.Add(status);
+        var statusLine=new DockPanel{Margin=new Thickness(0,3,0,3)};head.Children.Add(statusLine);
+        var visibleCount=GuideText("",12,StudioMuted);visibleCount.Name="WallpaperVisibleCount";
+        visibleCount.Visibility=Visibility.Collapsed;DockPanel.SetDock(visibleCount,Dock.Right);statusLine.Children.Add(visibleCount);
+        var status=GuideText("",12,StudioMuted);statusLine.Children.Add(status);
         var tiles=new WrapPanel{Name="WallpaperResultCards"};var resultFlow=new StackPanel{Name="WallpaperResultsFlow"};resultFlow.Children.Add(tiles);
         var scroll=new ScrollViewer{Content=resultFlow,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var results=new Grid();results.Children.Add(scroll);page.Children.Add(results);
@@ -797,7 +836,23 @@ public partial class Desk {
         var more=StudioButton(L("Ещё обои","More wallpapers"),()=>{var task=run(true);GC.KeepAlive(task);});
         more.Name="WallpaperMoreAtEnd";more.IsEnabled=false;more.Visibility=Visibility.Collapsed;
         more.HorizontalAlignment=HorizontalAlignment.Center;more.Margin=new Thickness(0,8,0,12);resultFlow.Children.Add(more);
-        status.Margin=new Thickness(0,3,0,3);
+        Action syncResultState=()=>{
+            int visible=CountVisibleSlotWallResults(rows);
+            int total=localSection?(downloadsOnly?downloads.Count:favorites.Count):items.Count;
+            visibleCount.Visibility=ShowIf(total>0);
+            visibleCount.Text=total==0?"":L("Показано: ","Showing: ")+visible+L(" из "," of ")+total;
+            if(visible>0||searching){showEmpty("","");return;}
+            if(total>0){
+                showEmpty(L("Ничего не подходит","No matching wallpapers"),
+                    more.IsEnabled?L("Сними фильтр или нажми «Ещё обои».","Clear a filter or click More wallpapers."):
+                    L("Сними фильтр или измени запрос.","Clear a filter or change your search."));
+            }else if(downloadsOnly)showEmpty(L("Пока ничего не скачано","No downloads yet"),L("Нажми «Скачать» или «Применить» на обоях Wikimedia.","Click Download or Apply on a Wikimedia wallpaper."));
+            else if(favoritesOnly)showEmpty(L("Избранное пока пусто","No favorites found"),L("Сохраняй понравившиеся обои сердечком в результатах поиска.","Save wallpapers with the heart button in search results."));
+            else if(SlotWallQueryText(input.Text).Length==0)showEmpty(L("Что ищем?","What are you looking for?"),L("Попробуй «зимний вайб», «ночь в Токио» или напиши свою тему.","Try “winter vibes”, “Tokyo at night”, or type any topic."));
+            else showEmpty(L("Обои не найдены","No wallpapers found"),more.IsEnabled?
+                L("Попробуй «Ещё обои» или измени запрос.","Try More wallpapers or change your search."):
+                L("Попробуй расширить запрос или поискать на другом сайте.","Try a broader query or another site."));
+        };
         var loading=new ProgressBar{Name="WallpaperLoading",IsIndeterminate=true,Height=3,Foreground=StudioMint,Background=StudioEdge,
             Visibility=Visibility.Collapsed,Margin=new Thickness(0,1,0,5)};
         head.Children.Add(loading);
@@ -880,37 +935,43 @@ public partial class Desk {
                 await loadActive();paint();
         };
         Func<SlotWallGridItem,CancellationToken,Task> preview=async (row,token)=>{
-            if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||row.Started||!pendingThumbs.Add(row.Item))return;
+            // The download/apply variant can change on each repaint. The preview belongs to the source result.
+            var source=row.PreviewItem;
+            if(IsDesignPreview||IsDesignSelfTest||fullscreenPaused||row.Started||!pendingThumbs.Add(source))return;
             row.Started=true;
             bool acquired=false;
             try{
                 await previews.WaitAsync(token);acquired=true;
                 token.ThrowIfCancellationRequested();
-                var data=await SlotWallDownload(SlotWallThumbnail(row.Item),SlotWallThumbCap,token);
-                token.ThrowIfCancellationRequested();
-                var decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
+                Tuple<BitmapSource,string> decoded;
+                if(downloadsOnly){
+                    // Saved wallpapers must remain browsable without network access.
+                    decoded=await Task.Run(()=>ReadDownloadedSlotWallThumbnail(source,token),token);
+                }else{
+                    var data=await SlotWallDownload(SlotWallThumbnail(source),SlotWallThumbCap,token);
+                    token.ThrowIfCancellationRequested();
+                    decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
+                }
                 token.ThrowIfCancellationRequested();
                 if(decoded==null)return;
-                row.Item.Color=decoded.Item2;row.Item.Display=decoded.Item1;
-                row=rows.FirstOrDefault(x=>ReferenceEquals(x.Item,row.Item))??row;
-                row.Started=true;
-                row.Image.Source=decoded.Item1;row.Alt.Visibility=Visibility.Collapsed;
-                thumbnailHistory.Enqueue(row.Item);
+                source.Color=decoded.Item2;source.Display=decoded.Item1;
+                foreach(var currentRow in rows.Where(x=>ReferenceEquals(x.PreviewItem,source))){
+                    currentRow.BindPreview();
+                    currentRow.Card.Visibility=SlotWallMatches(source,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
+                }
+                syncResultState();
+                thumbnailHistory.Enqueue(source);
                 while(thumbnailHistory.Count>SlotWallCachedPreviews){
                     var old=thumbnailHistory.Dequeue();
                     old.Display=null;
-                    var oldRow=rows.FirstOrDefault(x=>ReferenceEquals(x.Item,old));
-                    if(oldRow!=null){
-                        oldRow.Image.Source=null;oldRow.Alt.Visibility=Visibility.Visible;oldRow.Started=false;
-                    }
+                    foreach(var oldRow in rows.Where(x=>ReferenceEquals(x.PreviewItem,old)))oldRow.BindPreview();
                 }
-                row.Card.Visibility=SlotWallMatches(row.Item,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
             }catch(Exception e){if(e is OutOfMemoryException||e is StackOverflowException||e is ThreadAbortException)throw;}
-            finally{pendingThumbs.Remove(row.Item);if(acquired)previews.Release();}
+            finally{pendingThumbs.Remove(source);if(acquired)previews.Release();}
         };
         loadVisible=()=>{
             if(!scroll.IsLoaded||scroll.ActualHeight<1||fullscreenPaused)return;
-            foreach(var row in rows.Where(row=>row.Item.Local==0&&!row.Started&&row.Card.IsVisible)){
+            foreach(var row in rows.Where(row=>row.PreviewItem.Local==0&&!row.Started&&row.Card.IsVisible)){
                 try{
                     var rect=row.Card.TransformToAncestor(scroll).TransformBounds(new Rect(0,0,row.Card.ActualWidth,row.Card.ActualHeight));
                     if(rect.Bottom>=-100&&rect.Top<=scroll.ActualHeight+130){var task=preview(row,current.Token);GC.KeepAlive(task);}
@@ -921,20 +982,12 @@ public partial class Desk {
             tiles.Children.Clear();rows.Clear();
             var filtered=items.Where(i=>SlotWallMatches(i,Math.Max(0,resolution.SelectedIndex),Math.Max(0,aspect.SelectedIndex),Math.Max(0,license.SelectedIndex),colors[Math.Max(0,color.SelectedIndex)]));
             if(sort.SelectedIndex==1)filtered=filtered.OrderByDescending(item=>(long)item.Width*item.Height);
-            showEmpty("","");
-            if(!filtered.Any()){
-                if(downloadsOnly)showEmpty(L("Пока ничего не скачано","No downloads yet"),L("Нажми «Скачать» или «Применить» на обоях Wikimedia.","Click Download or Apply on a Wikimedia wallpaper."));
-                else if(favoritesOnly)showEmpty(L("Избранное пока пусто","No favorites found"),L("Сохраняй понравившиеся обои сердечком в результатах поиска.","Save wallpapers with the heart button in search results."));
-                else if(SlotWallQueryText(input.Text).Length==0)showEmpty(L("Что ищем?","What are you looking for?"),L("Попробуй «зимний вайб», «ночь в Токио» или напиши свою тему.","Try “winter vibes”, “Tokyo at night”, or type any topic."));
-                else showEmpty(L("Обои не найдены","No wallpapers found"),L("Попробуй расширить запрос, снять фильтр или поискать на другом сайте.","Try a broader query, remove a filter, or try another site."));
-            }
             foreach(var entry in filtered){
                 var item=CatalogCropVariant(entry,!localSection&&aspect.SelectedIndex==1);
                 var body=new StackPanel();var picture=new Grid{Height=132,Background=StudioRail,ClipToBounds=true};
                 var img=new Image{Stretch=Stretch.UniformToFill};var alt=GuideText(L("Превью","Preview"),12,StudioMuted);
                 alt.HorizontalAlignment=HorizontalAlignment.Center;alt.VerticalAlignment=VerticalAlignment.Center;
-                if(item.Local>0&&item.Display==null)item.Display=SlotWallLocalBitmap(item.Local,false);
-                if(item.Display!=null){img.Source=item.Display;alt.Visibility=Visibility.Collapsed;}
+                if(entry.Local>0&&entry.Display==null)entry.Display=SlotWallLocalBitmap(entry.Local,false);
                 picture.Children.Add(img);picture.Children.Add(alt);body.Children.Add(picture);
                 var title=StudioTitle(item.Title,14);title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=item.Title;body.Children.Add(title);
                 var crop=item.CatalogCropWide?SlotWallCropBounds(item.Width,item.Height):Int32Rect.Empty;
@@ -984,9 +1037,10 @@ public partial class Desk {
                     }
                     card.ContextMenu=credits;author.ToolTip=L("Источник и лицензия: правый клик по карточке.","Source and license: right-click the card.");
                 }
-                var row=new SlotWallGridItem{Item=item,Card=card,Image=img,Alt=alt,Started=item.Display!=null};rows.Add(row);
+                var row=new SlotWallGridItem{PreviewItem=entry,Card=card,Image=img,Alt=alt};row.BindPreview();rows.Add(row);
                 card.Loaded+=(s,e)=>loadVisible();
             }
+            syncResultState();
         };
         run=async append=>{
             if(searching||fullscreenPaused)return;
@@ -1009,7 +1063,7 @@ public partial class Desk {
             var token=current.Token;
             last=signature;searching=true;input.IsReadOnly=true;
             resolution.IsEnabled=search.IsEnabled=more.IsEnabled=false;
-            if(!append){tiles.Children.Clear();rows.Clear();showEmpty("","");}
+            if(!append){tiles.Children.Clear();rows.Clear();syncResultState();}
             status.Text=L("Ищу обои…","Searching for wallpapers…");loading.Visibility=Visibility.Visible;
             var external=(moreExternal&&items.Count<SlotWallMaxResults)?SearchSlotOpenverse(query,size,otherPage,token):null;
             bool failedCommons=false,failedExternal=false;
@@ -1062,8 +1116,7 @@ public partial class Desk {
             var unavailable=failedCommons&&failedExternal?L("Источники не ответили.","Sources did not respond."):
                 failedCommons?L("Wikimedia не ответила.","Wikimedia did not respond."):
                 failedExternal?L("Openverse не ответил.","Openverse did not respond."):"";
-            status.Text=(items.Count==0?"":L("Показано: ","Showing: ")+tiles.Children.Count+" · ")+unavailable;
-            status.Text=status.Text.TrimEnd(' ','·');
+            status.Text=unavailable;
         };
         input.KeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){startSearch();e.Handled=true;}};
         input.TextChanged+=(s,e)=>{
@@ -1071,9 +1124,7 @@ public partial class Desk {
             if(localSection||SlotWallQueryText(input.Text).Length==0)startSearch();
         };
         resolution.SelectionChanged+=(s,e)=>startSearch();
-        Action refilter=()=>{
-            paint();if(!searching&&!localSection&&items.Count>0)status.Text=L("Показано: ","Showing: ")+tiles.Children.Count;
-        };
+        Action refilter=()=>paint();
         aspect.SelectionChanged+=(s,e)=>{wideSearch=aspect.SelectedIndex==1||aspect.SelectedIndex==6;refilter();};
         foreach(var selector in new[]{license,color,sort})selector.SelectionChanged+=(s,e)=>refilter();
         page.Loaded+=async (s,e)=>{if(!IsDesignSelfTest&&!IsDesignPreview){await loadActive();if(!searching&&!applying)paint();}};
@@ -1141,10 +1192,40 @@ public partial class Desk {
             WriteSlotWallpaperDownload(saveFixture,render,CancellationToken.None);
             WriteSlotWallpaperDownload(saveFixture,render,CancellationToken.None);
             CheckStudio(DecodeSlotWall(File.ReadAllBytes(saveFixture),7680,1,1)!=null,"Downloads save a valid PNG and support explicit replace");
+            var downloaded=Task.Run(()=>ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None)).GetAwaiter().GetResult();
+            CheckStudio(downloaded!=null&&downloaded.Item1.IsFrozen&&downloaded.Item1.PixelWidth==1&&downloaded.Item2=="warm",
+                "A downloaded wallpaper supplies its preview directly from the saved PNG without internet");
+            var large=BitmapSource.Create(800,450,96,96,PixelFormats.Bgr32,null,new byte[800*450*4],800*4);
+            WriteSlotWallpaperDownload(saveFixture,large,CancellationToken.None);
+            var scaled=ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None);
+            CheckStudio(scaled!=null&&scaled.Item1.PixelWidth==640&&scaled.Item1.PixelHeight==360,
+                "A saved wallpaper is downsampled to the thumbnail size without keeping the full-resolution image");
+            File.WriteAllBytes(saveFixture,new byte[12]);
+            CheckStudio(ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None)==null,"Invalid private thumbnail content is ignored");
         }finally{if(File.Exists(saveFixture))File.Delete(saveFixture);}
         var preview=Task.Run(()=>DecodeSlotWallThumbnail(previewBytes,CancellationToken.None)).GetAwaiter().GetResult();
         CheckStudio(preview!=null&&preview.Item1.IsFrozen&&preview.Item1.PixelWidth==1&&preview.Item2=="warm",
             "Wallpaper thumbnails and their color can be decoded on a worker and displayed on the UI");
+        var originalRow=new SlotWallGridItem{PreviewItem=sourceFixture,Image=new Image(),Alt=new TextBlock()};
+        originalRow.BindPreview();
+        CheckStudio(!originalRow.Started&&originalRow.Alt.Visibility==Visibility.Visible,"An uncached wallpaper shows its preview placeholder");
+        sourceFixture.Display=preview.Item1;sourceFixture.Color=preview.Item2;
+        var repaintedVariant=CatalogCropVariant(sourceFixture,true);
+        var repaintedRow=new SlotWallGridItem{PreviewItem=sourceFixture,Image=new Image(),Alt=new TextBlock()};
+        repaintedRow.BindPreview();
+        CheckStudio(repaintedVariant.CatalogCropWide&&repaintedRow.Started&&ReferenceEquals(repaintedRow.Image.Source,preview.Item1)&&
+            repaintedRow.Alt.Visibility==Visibility.Collapsed&&!SlotWallMatches(sourceFixture,0,1,0,"cool"),
+            "A repaint of a 16:9 result keeps the decoded preview and learned color on its original source");
+        sourceFixture.Display=null;repaintedRow.BindPreview();
+        CheckStudio(!repaintedRow.Started&&repaintedRow.Image.Source==null&&repaintedRow.Alt.Visibility==Visibility.Visible,
+            "An evicted wallpaper preview releases the image and can be loaded again");
+        originalRow.Card=new Border();repaintedRow.Card=new Border();
+        var countFixture=new[]{originalRow,repaintedRow};
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==2,"Detected results count even before the tab is loaded");
+        repaintedRow.Card.Visibility=Visibility.Collapsed;
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==1,"A late color filter removes the hidden card from the visible count");
+        originalRow.Card.Visibility=Visibility.Collapsed;
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==0,"The last hidden card triggers the no-match state");
         using(var cancelled=new CancellationTokenSource()){
             cancelled.Cancel();bool skipped=false;
             try{DecodeSlotWallThumbnail(previewBytes,cancelled.Token);}catch(OperationCanceledException){skipped=true;}
