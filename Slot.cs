@@ -158,13 +158,17 @@ public partial class Desk : Window {
         try{return item.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;}
         catch(Exception){return false;}
     }
+    static T PickMusicSession<T>(T preferred,IEnumerable<T> available,Func<T,bool> isPlaying) where T:class {
+        if(preferred!=null&&isPlaying(preferred))return preferred;
+        var sessions=available.Where(x=>x!=null).ToArray();
+        var active=sessions.Where(isPlaying).Take(2).ToArray();
+        if(active.Length==1)return active[0];
+        return preferred??active.FirstOrDefault()??sessions.FirstOrDefault();
+    }
     void Bind() {
         if(manager==null||quitting||fullscreenPaused)return;
         var preferred=manager.GetCurrentSession();
-        if(!IsLiveMedia(preferred)){
-            var active=manager.GetSessions().Where(IsLiveMedia).Take(2).ToArray();
-            if(active.Length==1)preferred=active[0];
-        }
+        if(!IsLiveMedia(preferred))preferred=PickMusicSession<GlobalSystemMediaTransportControlsSession>(preferred,manager.GetSessions(),IsLiveMedia);
         if(ReferenceEquals(session,preferred)){if(session!=null&&!readingTrack)UpdatePlayer();return;}
         if(session!=null) { session.PlaybackInfoChanged-=PlaybackChanged; session.TimelinePropertiesChanged-=TimelineChanged; session.MediaPropertiesChanged-=Metadata; }
         session=preferred;

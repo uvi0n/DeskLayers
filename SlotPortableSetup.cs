@@ -57,6 +57,7 @@ public partial class Desk {
     }
     static Dictionary<string,bool> PortableParts(string kind,Dictionary<string,bool> values){
         var allowed=new HashSet<string>(VisualParts(kind).Select(item=>item[0]),StringComparer.Ordinal);
+        if(kind=="music")allowed.Add(CoverPaletteFlag);
         return (values??new Dictionary<string,bool>()).Where(pair=>allowed.Contains(pair.Key)).ToDictionary(pair=>pair.Key,pair=>pair.Value);
     }
     static PortableSetupFile ReadPortableSetup(string input){
