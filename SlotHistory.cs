@@ -81,7 +81,7 @@ public partial class Desk {
             int step=delta;
             string label=step<0?L("Отменить последнее сохранённое изменение","Undo the last saved change"):L("Повторить изменение","Redo the change");
             string shortcut=step<0?"Ctrl+Z":"Ctrl+Y";
-            var button=compact?Flat(step<0?"↶":"↷",label+" ("+shortcut+")",()=>{if(RestoreSlotHistory(step)&&rebuild!=null)rebuild();}):
+            var button=compact?HeaderIcon(step<0?"Undo":"Redo",label+" ("+shortcut+")",()=>{if(RestoreSlotHistory(step)&&rebuild!=null)rebuild();}):
                 StudioButton(step<0?L("↶ Отменить","↶ Undo"):L("↷ Повторить","↷ Redo"),()=>{if(RestoreSlotHistory(step)&&rebuild!=null)rebuild();});
             button.Name=step<0?"SlotUndoChange":"SlotRedoChange";button.ToolTip=label+" ("+shortcut+")";
             AutomationProperties.SetName(button,label);button.IsEnabled=slotHistory.Peek(step)!=null;

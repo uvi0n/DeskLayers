@@ -48,18 +48,13 @@ public partial class Desk {
         var back=StudioButton(L("← Назад","← Back"),token.Close);
         back.Margin=new Thickness(0,0,13,0);back.ToolTip=L("Закрыть редактор (Esc)","Close the editor (Esc)");
         DockPanel.SetDock(back,Dock.Left);header.Children.Add(back);
-        var close=StudioButton("×",token.Close);
-        System.Windows.Automation.AutomationProperties.SetName(close,L("Закрыть редактор","Close editor"));
+        var close=HeaderIcon("Close",L("Закрыть редактор","Close editor"),token.Close);
         DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
-        var maximize=StudioButton("□",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
-        maximize.ToolTip=L("Развернуть или восстановить окно","Maximize or restore window");
-        System.Windows.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
+        var maximize=HeaderIcon("Maximize",L("Развернуть или восстановить окно","Maximize or restore window"),()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized);
         DockPanel.SetDock(maximize,Dock.Right);header.Children.Add(maximize);
-        var minimize=StudioButton("−",()=>WindowState=WindowState.Minimized);
-        minimize.ToolTip=L("Свернуть окно","Minimize window");
-        System.Windows.Automation.AutomationProperties.SetName(minimize,(string)minimize.ToolTip);
+        var minimize=HeaderIcon("Minimize",L("Свернуть окно","Minimize window"),()=>WindowState=WindowState.Minimized);
         DockPanel.SetDock(minimize,Dock.Right);header.Children.Add(minimize);
-        if(preset==null){var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);}
+        if(preset==null){var history=SlotHistoryControls(()=>{token.Close();if(p.Layout.ContainsKey(id))EditWidget(id);},true);history.Margin=new Thickness(0,0,7,0);DockPanel.SetDock(history,Dock.Right);header.Children.Add(history);}
         var nameBox=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Background=Brushes.Transparent};
         nameBox.MouseLeftButtonDown+=(sender,args)=>{
             if(args.ClickCount==2){WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;args.Handled=true;}

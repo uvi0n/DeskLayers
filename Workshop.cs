@@ -75,9 +75,10 @@ public partial class Desk {
     [DllImport("user32")]static extern IntPtr GetTopWindow(IntPtr parent);
     [DllImport("user32")]static extern IntPtr GetWindow(IntPtr hwnd,uint command);
     [DllImport("user32")]static extern IntPtr GetShellWindow();
+    [DllImport("user32")]static extern bool ShowWindow(IntPtr hwnd,int command);
     const int WidgetExTopmost=0x8,WidgetExToolWindow=0x80;
     const uint WidgetNoActivateOrMove=0x0001|0x0002|0x0010|0x0200;
-    ForegroundEvent desktopEvent; IntPtr desktopHook;
+    ForegroundEvent desktopEvent; IntPtr desktopHook,desktopMinimizeHook;
     bool desktopMode,desktopEventPending;
     static string DesktopWindowClass(IntPtr hwnd){
         if(hwnd==IntPtr.Zero)return "";
@@ -92,7 +93,7 @@ public partial class Desk {
             GetWindowThreadProcessId(hwnd,out windowPid)!=0&&shellPid==windowPid;
     }
     static bool WidgetDesktopMode(bool keep,bool previous,bool shellForeground,bool widgetForeground){
-        // Desktop focus only controls restoring widgets after Win+D, never their z-order.
+        // Desktop focus permits restoration, but never changes the widget's topmost flag.
         return keep&&(shellForeground||previous&&widgetForeground);
     }
     static bool WidgetTopmost(bool pinned,bool shown,bool suppressed){
@@ -101,6 +102,29 @@ public partial class Desk {
     static bool PlaceWidgetBelow(IntPtr widget,IntPtr anchor){
         return widget!=IntPtr.Zero&&anchor!=IntPtr.Zero&&
             (GetWindow(widget,3)==anchor||SetWindowPos(widget,anchor,0,0,0,0,WidgetNoActivateOrMove));
+    }
+    static void RestoreDesktopWidget(IntPtr hwnd){
+        if(hwnd!=IntPtr.Zero&&IsIconic(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
+    }
+    static bool PlaceWidgetOnDesktop(IntPtr hwnd,IntPtr shell){
+        if(hwnd==IntPtr.Zero||shell==IntPtr.Zero)return false;
+        // Win+D can raise the desktop surface above ordinary windows, even after they restore.
+        // Move only our HWND back above it, without activating anything or entering the topmost band.
+        var cursor=GetTopWindow(IntPtr.Zero);
+        for(int i=0;i<512&&cursor!=IntPtr.Zero;i++){
+            if(cursor==hwnd)return true;
+            if(cursor==shell)return SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,WidgetNoActivateOrMove); // HWND_TOP
+            var next=GetWindow(cursor,2);if(next==cursor)break;cursor=next;
+        }
+        return false;
+    }
+    static bool IsAboveDesktopSurface(IntPtr hwnd,IntPtr shell){
+        var cursor=GetTopWindow(IntPtr.Zero);
+        for(int i=0;i<512&&cursor!=IntPtr.Zero;i++,cursor=GetWindow(cursor,2)){
+            if(cursor==hwnd)return true;
+            if(cursor==shell)return false;
+        }
+        return false;
     }
     static bool OrdinaryDepthWindow(IntPtr hwnd,HashSet<IntPtr> widgetHandles){
         if(hwnd==IntPtr.Zero||widgetHandles.Contains(hwnd)||!IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
@@ -131,9 +155,11 @@ public partial class Desk {
             var hwnd=new WindowInteropHelper(window).Handle;if(hwnd!=IntPtr.Zero)handles.Add(hwnd);
         }
         bool activeWidget=handles.Contains(foreground)||handles.Contains(owner);
-        bool shellForeground=IsDesktop(foreground)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
+        var root=foreground==IntPtr.Zero?IntPtr.Zero:GetAncestor(foreground,2); // GA_ROOT (the icon list can have focus)
+        bool shellForeground=IsDesktop(foreground)||IsDesktop(root)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
         desktopMode=WidgetDesktopMode(p.StayDesktop,desktopMode,shellForeground,activeWidget)&&!WidgetsSuppressed;
         var behind=WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
+        var desktopSurface=desktopMode&&behind==IntPtr.Zero?(IsDesktop(root)?root:GetShellWindow()):IntPtr.Zero;
         bool wantsZones=!WidgetsSuppressed&&tiles.Any(entry=>WidgetKind(entry.Key)==CanvasPanelId&&entry.Value.IsVisible&&PanelBelowIcons(p.Layout[entry.Key]));
         if(wantsZones&&!zoneWatch.IsEnabled)zoneWatch.Start();
         else if(!wantsZones&&zoneWatch.IsEnabled)zoneWatch.Stop();
@@ -142,15 +168,16 @@ public partial class Desk {
         foreach(var entry in tiles.OrderBy(entry=>IsCanvasDecoration(entry.Key)?1:0)){
             Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
             var w=entry.Value;RefreshWidgetPointerSurface(entry.Key,w,pos);
-            if(desktopMode&&pos.Visible&&w.IsVisible&&w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
+            var hwnd=new WindowInteropHelper(w).Handle;
+            if(desktopMode&&pos.Visible&&w.IsVisible)RestoreDesktopWidget(hwnd);
             if(SyncZonePanel(entry.Key,w,pos,zoneHost,ref zoneAnchor))continue;
             bool top=WidgetTopmost(pos.AlwaysOnTop,pos.Visible&&w.IsVisible,WidgetsSuppressed);
             if(w.Topmost!=top)w.Topmost=top;
             if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
 
-            if(top||behind==IntPtr.Zero||w.WindowState==WindowState.Minimized)continue;
-            var hwnd=new WindowInteropHelper(w).Handle;
-            if(PlaceWidgetBelow(hwnd,behind))behind=hwnd;
+            if(top||hwnd==IntPtr.Zero||IsIconic(hwnd))continue;
+            if(behind!=IntPtr.Zero){if(PlaceWidgetBelow(hwnd,behind))behind=hwnd;}
+            else if(PlaceWidgetOnDesktop(hwnd,desktopSurface))behind=hwnd;
         }
     }
 
@@ -186,10 +213,18 @@ public partial class Desk {
             if(desktopFullscreenSettle){desktopFullscreenSettle=false;CheckFullscreenForegroundChange();}
             SyncDesktop();
         };
-        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){QueueDesktopSync(true);};
+        desktopEvent=delegate(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){
+            // Some shells finish minimizing their last app after the foreground event.
+            if(evt==3)QueueDesktopSync(true);
+            else if(p.StayDesktop&&hwnd!=IntPtr.Zero&&obj==0&&child==0)QueueDesktopSync();
+        };
         // Observe focus even if Win+D support is disabled: native z-order is still enforced.
         desktopHook=SetWinEventHook(3,3,IntPtr.Zero,desktopEvent,0,0,0);
-        Application.Current.Exit+=(s,e)=>{desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);};
+        desktopMinimizeHook=SetWinEventHook(0x0016,0x0017,IntPtr.Zero,desktopEvent,0,0,2); // MINIMIZESTART/END, skip own process
+        Application.Current.Exit+=(s,e)=>{
+            desktopSettle.Stop();if(desktopHook!=IntPtr.Zero)UnhookWinEvent(desktopHook);
+            if(desktopMinimizeHook!=IntPtr.Zero)UnhookWinEvent(desktopMinimizeHook);
+        };
     }
     void WireTile(Window w){
         w.SourceInitialized+=(s,e)=>{SwitchStyle(w);QueueDesktopSync();};
