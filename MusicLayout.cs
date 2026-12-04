@@ -5,7 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 public partial class Desk {
-    static readonly string[] MusicLayoutKeys={"classic","compact","cover","mini","wide"};
+    static readonly string[] MusicLayoutKeys={"classic","compact","cover","mini","wide","triptych"};
     static readonly string[] MusicSourcePositions={"default","beside-title","beside-artist","under-details","under-wave"};
     StackPanel liveMusicBody,liveMusicHeader,liveMusicMetadata,liveMusicLyrics;
     string appliedMusicLayout,appliedWaveSlot,appliedVolumeDock,appliedSourcePosition;
@@ -14,17 +14,18 @@ public partial class Desk {
         return Array.IndexOf(MusicLayoutKeys,key)>=0?key:"classic";
     }
     static string MusicLayoutCaption(string key){
-        return key=="mini"?L("Мини-плеер","Mini player"):key=="wide"?L("Широкая панель","Wide toolbar"):
+        return key=="triptych"?L("Музыкальный триптих","Music triptych"):key=="mini"?L("Мини-плеер","Mini player"):key=="wide"?L("Широкая панель","Wide toolbar"):
                key=="compact"?L("Компактный","Compact"):key=="cover"?L("Большая обложка","Big cover"):L("Классический","Classic");
     }
     static string MusicLayoutHint(string key){
+        if(key=="triptych")return L("Прозрачный плеер с обложкой, датой и часами.","Transparent player with cover art, date and clock.");
         return key=="mini"?L("Наведите на название или выберите кнопку клавишей Tab. Кнопки появятся, не двигая виджет.","Hover over the title or tab to a playback button. Controls appear without moving the widget."):
                key=="wide"?L("Обложка и название слева, кнопки справа. Для широкого виджета.","Cover and title on the left, playback controls on the right. Best for wider widgets."):
                key=="compact"?L("Маленькая обложка, кнопки рядом с названием, шкала внизу.","Small cover, controls beside the title, progress at the bottom."):
                key=="cover"?L("Крупная обложка сверху, трек и кнопки по центру.","Large cover on top, track details and controls centered below."):
                L("Обложка рядом с названием, шкала перед кнопками.","Cover beside the title, progress before the controls.");
     }
-    static double MusicCoverSize(string key){return key=="mini"?42:key=="wide"?46:key=="compact"?42:key=="cover"?138:60;}
+    static double MusicCoverSize(string key){return key=="mini"?42:key=="wide"?46:key=="compact"?42:key=="cover"?138:key=="triptych"?76:60;}
     static string MusicSourcePosition(Placement pos){
         var value=pos==null||pos.Look==null?null:pos.Look.MusicSourcePosition;
         return Array.IndexOf(MusicSourcePositions,value)>=0?value:"default";
@@ -230,7 +231,7 @@ public partial class Desk {
         return pair;
     }
     static void PlaceMusicParts(StackPanel body,string key,FrameworkElement artwork,StackPanel info,
-        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null,string inlineVolume=null,string sourcePosition="default"){
+        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null,string inlineVolume=null,string sourcePosition="default",Desk hudDesk=null,Placement hudPos=null,bool hudPreview=false){
         foreach(var part in new FrameworkElement[]{artwork,info,player,timeline,buttons,volume,lyrics,wave})DetachMusicPart(part);
         RestoreMusicSourceAnchor(info);
         foreach(var oldInline in info.Children.OfType<InlineMusicControls>().ToArray())info.Children.Remove(oldInline);
@@ -266,6 +267,10 @@ public partial class Desk {
             artwork.HorizontalAlignment=coverFirst?HorizontalAlignment.Center:HorizontalAlignment.Left;
             artwork.VerticalAlignment=coverFirst?VerticalAlignment.Top:VerticalAlignment.Center;
             artwork.Margin=coverFirst?new Thickness(0,0,0,8):new Thickness(0,0,compact||mini||wide?9:12,0);
+        }
+        if(key=="triptych"&&hudDesk!=null&&hudPos!=null){
+            body.Children.Add(new TriptychHud(hudDesk,hudPos,hudPreview,artwork,info,player,timeline,buttons,volume,lyrics,wave,slot));
+            return;
         }
         if(coverFirst){
             if(artwork!=null)body.Children.Add(artwork);
@@ -316,7 +321,7 @@ public partial class Desk {
         DetachMusicPart(liveWave);DetachMusicPart(playerName);liveMusicBody.Children.Clear();
         var headerWave=slot!="off"&&slot!="bottom"&&slot!="controls"?liveWave:null;
         bool sourceOutside=sourcePosition=="under-wave"&&(slot=="controls"||slot=="bottom");
-        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,sourceOutside?null:playerName,timeline,transport,volume,null,headerWave,slot,dock,sourcePosition);
+        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,sourceOutside?null:playerName,timeline,transport,volume,null,headerWave,slot,dock,sourcePosition,this,pos);
         liveMusicBody.Children.Add(liveMusicHeader);
         if(slot=="controls")liveMusicBody.Children.Add(sourceOutside?MusicWaveAndSource(liveWave,playerName):liveWave);
         liveMusicBody.Children.Add(liveMusicLyrics);
@@ -535,7 +540,7 @@ public partial class Desk {
                 draft.Look.PlayerLayout=key;draft.Art=true;draft.Controls=true;draft.TrackBar=true;draft.Volume=true;
                 var visual=(Border)DraftPreview("music",draft,true,true,true);
                 var body=(StackPanel)visual.Child;
-                CheckStudio(key=="cover"?body.Children[0] is Image||body.Children[0] is Border:body.Children[0] is DockPanel,"Pinned preview layout top "+key);
+                CheckStudio(key=="triptych"?body.Children[0] is TriptychHud:key=="cover"?body.Children[0] is Image||body.Children[0] is Border:body.Children[0] is DockPanel,"Pinned preview layout top "+key);
                 CheckStudio(StudioTestChildren(body).OfType<Slider>().Any(),"Pinned preview preserves volume "+key);
                 draft.Volume=false;
                 CheckStudio(!StudioTestChildren(DraftPreview("music",draft,true,true,true)).OfType<Slider>().Any(),"Pinned preview hides volume "+key);
@@ -545,7 +550,7 @@ public partial class Desk {
                 CheckStudio(volume.Visibility==Visibility.Visible&&ReferenceEquals(volumeRow.Parent,volume),"Live volume reappears "+key);
                 var transportHost=transport.Parent as FrameworkElement;
                 CheckStudio(key=="mini"?transportHost!=null&&transportHost.Name=="MiniMusicDetails":
-                    key=="wide"?transportHost is DockPanel:
+                    key=="wide"?transportHost is DockPanel:key=="triptych"?DraftPreviewNodes(liveMusicHeader).OfType<TriptychHud>().Count()==1&&transportHost is StackPanel:
                     ReferenceEquals(transportHost,key=="compact"?liveMusicMetadata:liveMusicHeader),"Transport layout "+key);
                 if(key=="mini"){
                     var overlay=(Grid)transportHost;
@@ -555,9 +560,9 @@ public partial class Desk {
                     CheckStudio(transport.Opacity==1&&transport.IsHitTestVisible&&liveMusicMetadata.Opacity==0&&overlay.DesiredSize==resting,"Mini control reveal stays within the resting footprint");
                     SetMiniControls(liveMusicMetadata,transport,false);
                 }
-                CheckStudio(key=="cover"?ReferenceEquals(liveMusicHeader.Children[0],cover):ReferenceEquals(((DockPanel)liveMusicHeader.Children[0]).Children[0],cover),"Live cover location "+key);
+                CheckStudio(key=="triptych"?DraftPreviewNodes(liveMusicHeader).Any(node=>ReferenceEquals(node,cover)):key=="cover"?ReferenceEquals(liveMusicHeader.Children[0],cover):ReferenceEquals(((DockPanel)liveMusicHeader.Children[0]).Children[0],cover),"Live cover location "+key);
             }
-            CheckStudio(MusicLayoutKey(json.Deserialize<Placement>(json.Serialize(pos.Draft())))=="wide","Player layout survives serialization");
+            CheckStudio(MusicLayoutKey(json.Deserialize<Placement>(json.Serialize(pos.Draft())))=="triptych","Player layout survives serialization");
             CheckMusicInlineVolume(pos,draft);
             CheckMusicSourceOptions(pos);
             var other=new Placement{X=45,Y=73,Width=300,Height=88,Locked=true,StudioLyrics=false,StudioAutoLyrics=false};

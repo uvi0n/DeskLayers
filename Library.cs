@@ -78,6 +78,7 @@ public partial class Desk {
     static Size ResponsiveTileBaseline(string id,Placement pos){
         id=WidgetKind(id);
         var start=StudioStartingSize(id);
+        if(id=="music"&&MusicLayoutKey(pos)=="triptych")return new Size(640,224);
         if(id=="music"&&MusicLayoutKey(pos)=="cover")return new Size(start.Width,305);
         return start;
     }
