@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.3.8.0")]
-[assembly: AssemblyFileVersion("1.3.8.0")]
+[assembly: AssemblyVersion("1.3.9.0")]
+[assembly: AssemblyFileVersion("1.3.9.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -27,26 +27,25 @@ public partial class Desk {
     }
     enum UpdatePanelState { Idle, Checking, Downloading, Paused, Ready, Current, Failed, VerificationFailed, InstallFailed, InstallPathUnsupported }
     const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
-    const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024;
+    const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024, ManualUpdateBytesPerSecond=256*1024;
     static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromMinutes(10);
     static readonly TimeSpan LibraryUpdateMinGap=TimeSpan.FromMinutes(2);
     const string SilentUpdateRestartArg="--update-background";
-    static readonly TimeSpan AutoUpdateMinIdle=TimeSpan.FromMinutes(2), AutoInstallPoll=TimeSpan.FromSeconds(5);
+    static readonly TimeSpan AutoInstallPoll=TimeSpan.FromSeconds(2);
     readonly DispatcherTimer updateTimer=new DispatcherTimer(DispatcherPriority.Background);
     readonly DispatcherTimer autoInstallTimer=new DispatcherTimer(DispatcherPriority.ApplicationIdle){Interval=AutoInstallPoll};
     DateTime autoInstallRetryAfter=DateTime.MinValue;
     // Keep a failed helper from restarting the same copy repeatedly.
     static readonly TimeSpan AutoInstallRetryDelay=TimeSpan.FromMinutes(30);
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct SlotUpdateLastInput { public uint Size, Tick; }
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool GetLastInputInfo(ref SlotUpdateLastInput input);
+
     CancellationTokenSource updateAttempt;
     PendingSlotUpdate pendingSlotUpdate;
     int updateFailures;
     DateTime lastUpdateCheckUtc=DateTime.MinValue;
     bool startedUpdates,updatesEnabled;
-    bool manualUpdateRequested,activeUpdatePaused,updateHelperStarted;
+    volatile bool manualUpdateRequested;
+    bool activeUpdatePaused,updateHelperStarted;
+    int updateBytesRead,updateBytesExpected;
     UpdatePanelState updatePanelState;
     string previousInstallerIssue;
     event Action UpdatePanelChanged;
@@ -113,7 +112,7 @@ public partial class Desk {
             return;
         }
         updateTimer.Stop();
-        if(updateAttempt==null)CheckUpdate();
+        if(updateAttempt==null)CheckUpdate();else ChangeUpdatePanel(updatePanelState);
     }
     void ConfigureUpdates(){
         if(IsDesignPreview)return;
@@ -178,7 +177,7 @@ public partial class Desk {
         return true;
     }
     static async Task<string> CopyUpdateAsync(Stream source,Stream target,int byteLimit,int rate,
-        CancellationToken stop,Func<int,CancellationToken,Task> pause){
+        CancellationToken stop,Func<int,CancellationToken,Task> pause,Func<int> requestedRate=null,Action<int> progress=null){
         var buffer=new byte[UpdateChunkBytes];int total=0;
         using(var sha=SHA256.Create()){
             while(true){
@@ -191,14 +190,17 @@ public partial class Desk {
                 await target.WriteAsync(buffer,0,count,stop).ConfigureAwait(false);
                 // Back-pressure before the next socket read. Fixed per-chunk pacing
                 // deliberately does not accumulate burst credit after a slow read.
-                if(rate>0)await pause((int)Math.Ceiling(count*1000.0/rate),stop).ConfigureAwait(false);
+                if(progress!=null)progress(total);
+                int activeRate=requestedRate==null?rate:requestedRate();
+                if(activeRate>0)await pause((int)Math.Ceiling(count*1000.0/activeRate),stop).ConfigureAwait(false);
             }
             if(total==0)throw new InvalidDataException("Empty update response.");
             sha.TransformFinalBlock(buffer,0,0);
             return BitConverter.ToString(sha.Hash).Replace("-","");
         }
     }
-    static async Task<string> ReadUpdateResponseAsync(string url,Stream target,int byteLimit,int rate,CancellationToken stop){
+    static async Task<string> ReadUpdateResponseAsync(string url,Stream target,int byteLimit,int rate,CancellationToken stop,
+        Func<int> requestedRate=null,IProgress<Tuple<int,int>> progress=null){
         using(var request=new HttpRequestMessage(HttpMethod.Get,url))
         {
             if(rate==0)request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true};
@@ -210,7 +212,16 @@ public partial class Desk {
                 // may otherwise wait for data even after their cancellation token is signalled.
                 using(stop.Register(reply.Dispose))
                 using(var stream=await reply.Content.ReadAsStreamAsync().ConfigureAwait(false)){
-                    return await CopyUpdateAsync(stream,target,byteLimit,rate,stop,Task.Delay).ConfigureAwait(false);
+                    Action<int> report=null;
+                    if(progress!=null){
+                        int expected=(int)(size??0),reported=0;
+                        progress.Report(Tuple.Create(0,expected));
+                        report=total=>{
+                            if(total-reported<64*1024&&total!=expected)return;
+                            reported=total;progress.Report(Tuple.Create(total,expected));
+                        };
+                    }
+                    return await CopyUpdateAsync(stream,target,byteLimit,rate,stop,Task.Delay,requestedRate,report).ConfigureAwait(false);
                 }
             }
         }
@@ -252,7 +263,12 @@ public partial class Desk {
                 WriteUpdateStatus("up-to-date "+InstalledVersion);
                 return;
             }
-            step="download";
+            step="download";updateBytesRead=updateBytesExpected=0;
+            var progress=new Progress<Tuple<int,int>>(transfer=>{
+                if(!ReferenceEquals(updateAttempt,attempt)||updatePanelState!=UpdatePanelState.Downloading)return;
+                updateBytesRead=transfer.Item1;updateBytesExpected=transfer.Item2;
+                ChangeUpdatePanel(UpdatePanelState.Downloading);
+            });
             ChangeUpdatePanel(UpdatePanelState.Downloading);
             string cache=Path.Combine(folder,"updates",ver.ToString());Directory.CreateDirectory(cache);
             string staged=Path.Combine(cache,"Slot.exe");
@@ -261,7 +277,8 @@ public partial class Desk {
                 await TryUpdateSources<bool>(UpdatePayloadUrls(ver),async url=>{
                     string digest;
                     using(var payload=new FileStream(temporary,FileMode.Create,FileAccess.Write,FileShare.None,UpdateChunkBytes,true)){
-                        digest=await ReadUpdateResponseAsync(url,payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token);
+                        digest=await ReadUpdateResponseAsync(url,payload,UpdatePayloadLimit,UpdateBytesPerSecond,attempt.Token,
+                            ()=>manualUpdateRequested?ManualUpdateBytesPerSecond:UpdateBytesPerSecond,progress);
                     }
                     if(!String.Equals(digest,expected,StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Update integrity check failed.");
@@ -298,6 +315,8 @@ public partial class Desk {
                 Dispatcher.BeginInvoke(new Action(CheckUpdate),DispatcherPriority.Background);
             else ScheduleUpdate(activeUpdatePaused?FirstUpdateDelay:next);
             ReconcileAutoInstallTimer();
+            if(pendingSlotUpdate!=null&&p.AutoUpdate&&!quitting)
+                Dispatcher.BeginInvoke(new Action(TryAutoInstallSlotUpdate),DispatcherPriority.Background);
         }
     }
     static bool ValidStagedUpdate(string path,Version version,string digest){
@@ -307,27 +326,19 @@ public partial class Desk {
             return assembly.Name=="Slot"&&assembly.Version==version;
         }catch(IOException){return false;}catch(InvalidDataException){return false;}catch(UnauthorizedAccessException){return false;}catch(BadImageFormatException){return false;}
     }
-    static TimeSpan UpdateIdleFor(uint now,uint last){
-        uint elapsed=unchecked(now-last);
-        return elapsed<=int.MaxValue?TimeSpan.FromMilliseconds(elapsed):TimeSpan.Zero;
-    }
     static bool SlotAutoInstallAllowed(bool automatic,bool staged,bool previewOrShuttingDown,
-        bool libraryVisible,bool modal,bool widgetInteraction,bool desktopDraft,bool fullscreen,
-        TimeSpan idle){
-        return automatic&&staged&&!previewOrShuttingDown&&!libraryVisible&&!modal&&!widgetInteraction&&
-            !desktopDraft&&!fullscreen&&idle>=AutoUpdateMinIdle;
+        bool modal,bool widgetInteraction,bool desktopDraft,bool fullscreen){
+        return automatic&&staged&&!previewOrShuttingDown&&!modal&&!widgetInteraction&&!desktopDraft&&!fullscreen;
     }
     bool SlotAutoInstallNow(){
         if(IsDesignPreview||quitting||!p.AutoUpdate||pendingSlotUpdate==null||updateAttempt!=null||
-            DateTime.UtcNow<autoInstallRetryAfter||IsVisible||IsActive||editor!=null||DesktopDraftCount()!=0||studioFocus||
+            DateTime.UtcNow<autoInstallRetryAfter||editor!=null||DesktopDraftCount()!=0||studioFocus||
             fullscreenPaused||System.Windows.Input.Mouse.Captured!=null)return false;
         try{
-            var input=new SlotUpdateLastInput{Size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(SlotUpdateLastInput))};
-            if(!GetLastInputInfo(ref input))return false;
-            TimeSpan idle=UpdateIdleFor(unchecked((uint)Environment.TickCount),input.Tick);
-            if(idle<AutoUpdateMinIdle)return false;
+
             var foreground=GetForegroundWindow();uint owner=0;
-            if(foreground!=IntPtr.Zero&&GetWindowThreadProcessId(foreground,out owner)!=0&&owner==gameSlotPid)return false;
+            if(foreground!=IntPtr.Zero&&foreground!=new System.Windows.Interop.WindowInteropHelper(this).Handle&&
+                GetWindowThreadProcessId(foreground,out owner)!=0&&owner==gameSlotPid)return false;
             bool widgetInteraction=false;
             foreach(var tile in tiles.Values){
                 if(tile.IsVisible&&(tile.IsActive||tile.IsKeyboardFocusWithin)){
@@ -346,7 +357,7 @@ public partial class Desk {
             int shellState;
             bool presentation=SHQueryUserNotificationState(out shellState)==0&&shellState>=1&&shellState<=4;
             return SlotAutoInstallAllowed(p.AutoUpdate,pendingSlotUpdate!=null,IsDesignPreview||quitting,
-                IsVisible,modal,widgetInteraction,DesktopDraftCount()!=0,presentation||ForegroundBlocksSlot(),idle);
+                modal,widgetInteraction,DesktopDraftCount()!=0,presentation||ForegroundBlocksSlot());
         }catch(Exception){return false;}
     }
     void ReconcileAutoInstallTimer(){
@@ -365,7 +376,7 @@ public partial class Desk {
             WriteUpdateStatus("installer-save-incomplete");
             ChangeUpdatePanel(UpdatePanelState.InstallFailed);
         }else if(TryStartPendingUpdate(true)){
-            // TryStartPendingUpdate re-checks input and windows immediately before the helper starts.
+            // TryStartPendingUpdate re-checks active editors and fullscreen immediately before the helper starts.
             // Notes and the profile were already flushed on this dispatcher turn.
             Quit(true);
         }else if(pendingSlotUpdate==null){
@@ -443,20 +454,29 @@ public partial class Desk {
             var ready=pendingSlotUpdate!=null;
             bool busy=updatePanelState==UpdatePanelState.Checking||updatePanelState==UpdatePanelState.Downloading||
                 (updatePanelState==UpdatePanelState.Paused&&manualUpdateRequested);
-            download.IsEnabled=!IsDesignPreview&&!busy&&!ready;
+            bool canAccelerate=(updatePanelState==UpdatePanelState.Downloading||updatePanelState==UpdatePanelState.Checking)&&!manualUpdateRequested;
+            download.IsEnabled=!IsDesignPreview&&!ready&&(!busy||canAccelerate);
+            download.Content=canAccelerate?L("Ускорить загрузку","Speed up download"):L("Скачать обновление","Download update");
             install.Visibility=ready?System.Windows.Visibility.Visible:System.Windows.Visibility.Collapsed;
             install.IsEnabled=!IsDesignPreview&&!fullscreenPaused&&!busy;
             status.Foreground=updatePanelState==UpdatePanelState.Failed||updatePanelState==UpdatePanelState.VerificationFailed||
                 updatePanelState==UpdatePanelState.InstallFailed||updatePanelState==UpdatePanelState.InstallPathUnsupported?StudioError:StudioMuted;
             switch(updatePanelState){
                 case UpdatePanelState.Checking: status.Text=L("Проверяю обновления…","Checking for updates…");break;
-                case UpdatePanelState.Downloading: status.Text=L("Скачиваю и проверяю файлы…","Downloading and verifying the update…");break;
+                case UpdatePanelState.Downloading:
+                    if(updateBytesExpected>0){
+                        int pc=Math.Min(99,(int)((long)updateBytesRead*100/updateBytesExpected));
+                        status.Text=updateBytesRead>=updateBytesExpected?L("Проверяю файл…","Verifying the file…"):
+                            L("Скачиваю обновление: ","Downloading the update: ")+pc+"%";
+                    }else if(updateBytesRead>0)status.Text=L("Скачано: ","Downloaded: ")+(updateBytesRead/1024)+L(" КБ"," KB");
+                    else status.Text=L("Скачиваю обновление…","Downloading the update…");
+                    break;
                 case UpdatePanelState.Paused: status.Text=L("Пауза на время полноэкранного режима. Продолжу после выхода.","Paused while an app is in full screen. Resumes when you leave full screen.");break;
                 case UpdatePanelState.Ready:
                     string version=ready?pendingSlotUpdate.Version.ToString(3):"";
                     status.Text=p.AutoUpdate?
-                        L("Версия "+version+" скачана. Чтобы Slot обновился сам, закройте библиотеку крестиком и оставьте компьютер в покое на 2 минуты.",
-                            "Version "+version+" is ready. Close the library and leave the computer idle for two minutes so Slot can update in the background."):
+                        L("Версия "+version+" готова. Slot перезапустится сам, если нет открытых редакторов и полноэкранного режима. Можно установить вручную.",
+                            "Version "+version+" is ready. Slot restarts automatically when no editor is open and no app is full screen. You can also install manually."):
                         L("Версия "+version+" скачана. Установится при выходе через значок в трее.",
                             "Version "+version+" is ready. It installs when you quit from the tray.");
                     if(previousInstallerIssue!=null){
@@ -497,20 +517,26 @@ public partial class Desk {
             !ShouldCheckOnOpen(true,false,true,false,now.AddHours(-1),now)&&
             !ShouldCheckOnOpen(true,false,false,true,now.AddHours(-1),now),
             "Auto-update checks at ten minutes and when reopening Slot, without duplicates or fullscreen downloads");
-        var idle=AutoUpdateMinIdle;
-        CheckStudio(SlotAutoInstallAllowed(true,true,false,false,false,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(false,true,false,false,false,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,false,false,false,false,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,true,false,false,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,true,false,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,false,true,false,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,false,false,true,false,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,false,false,false,true,false,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,false,false,false,false,true,idle)&&
-            !SlotAutoInstallAllowed(true,true,false,false,false,false,false,false,idle-TimeSpan.FromMilliseconds(1)),
-            "A staged slot update restarts only after idle with auto updates enabled, library hidden, and no interaction or fullscreen");
-        CheckStudio(UpdateIdleFor(100,unchecked(uint.MaxValue-99u))==TimeSpan.FromMilliseconds(200)&&
-            UpdateIdleFor(100,101)==TimeSpan.Zero,"Last input age tolerates tick wrap and ignores anomalous future input");
+        CheckStudio(SlotAutoInstallAllowed(true,true,false,false,false,false,false)&&
+            !SlotAutoInstallAllowed(false,true,false,false,false,false,false)&&
+            !SlotAutoInstallAllowed(true,false,false,false,false,false,false)&&
+            !SlotAutoInstallAllowed(true,true,true,false,false,false,false)&&
+            !SlotAutoInstallAllowed(true,true,false,true,false,false,false)&&
+            !SlotAutoInstallAllowed(true,true,false,false,true,false,false)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,true,false)&&
+            !SlotAutoInstallAllowed(true,true,false,false,false,false,true),
+            "Auto installs as soon as the update is verified; open editors, active widget edits, and fullscreen still block it");
+        CheckStudio(ManualUpdateBytesPerSecond>UpdateBytesPerSecond&&UpdateBytesPerSecond==24*1024,
+            "Manual download can accelerate without changing automatic pacing");
+        var pace=new List<int>();var copied=new List<int>();int activeRate=UpdateBytesPerSecond;
+        using(var response=new MemoryStream(new byte[UpdateChunkBytes*2]))
+        using(var local=new MemoryStream()){
+            await CopyUpdateAsync(response,local,UpdateChunkBytes*2,UpdateBytesPerSecond,CancellationToken.None,
+                (ms,ct)=>{pace.Add(ms);activeRate=ManualUpdateBytesPerSecond;return Task.FromResult(0);},
+                ()=>activeRate,copied.Add);
+            CheckStudio(copied.SequenceEqual(new[]{UpdateChunkBytes,UpdateChunkBytes*2})&&pace.Count==2&&pace[0]>pace[1]&&
+                local.Length==UpdateChunkBytes*2,"Manual click speeds an existing transfer without a restart; progress reports transferred bytes");
+        }
         bool hashed,autoResume;string sampleDigest=new String('a',64);
         CheckStudio(UpdateHelperFlags(new[]{"--install","1","Slot.exe","auto",sampleDigest},out hashed,out autoResume)&&hashed&&autoResume&&
             UpdateHelperFlags(new[]{"--install","1","Slot.exe","exit",sampleDigest},out hashed,out autoResume)&&hashed&&!autoResume&&
