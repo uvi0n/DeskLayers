@@ -91,6 +91,8 @@ public partial class Desk {
             L("Нажми для настройки. Перетащи элемент, чтобы переместить его.","Click to edit. Drag an element to move it."):
             L("Нажми на элемент, чтобы настроить его.","Click an element to edit it."),12,StudioMuted));
         if(canMoveParts){
+            if(IsCanvasDecoration(id))previewHeader.Children.Add(GuideText(
+                L("Текст можно двигать до самого края. Alt отключает привязку.","Move text all the way to the edge. Hold Alt to disable snapping."),11,StudioMuted));
             var reset=StudioButton(L("Сбросить позиции элементов","Reset element positions"),()=>{
                 var partSurface=InspectorPartSurface(preview.Content as FrameworkElement);
                 if(partSurface==null)return;
