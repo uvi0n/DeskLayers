@@ -74,6 +74,7 @@ public partial class Desk {
         root.Children.Add(view);root.Children.Add(new DraftColorOverlay(view,key));return root;
     }
     void CheckDraftColorHighlights(){
+        CheckWidgetPartPositions();
         var calendarDraft=p.Layout["calendar"].Draft();
         var preview=DraftPreview("calendar",calendarDraft,true,true,true);
         Func<string,int> count=key=>DraftPreviewNodes(preview).Count(x=>DraftMatchesRole(x,key));
@@ -244,6 +245,6 @@ public partial class Desk {
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
         var frame=new Border{Child=body,Padding=previewPadding,CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
         if(IsCanvasDecoration(id)){var start=StudioStartingSize(id);frame.Width=Bound(draft.Width>0?draft.Width:start.Width,160,650);frame.Height=Bound(draft.Height>0?draft.Height:start.Height,48,420);body.Width=Double.NaN;body.VerticalAlignment=CanvasVerticalAlignment(draft,kind==CanvasPanelId);frame.ClipToBounds=true;}if(kind=="clock"){frame.Width=clockPreviewWidth;frame.Height=clockPreviewHeight;frame.LayoutTransform=new ScaleTransform(ClockScale(scale),ClockScale(scale));}
-        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(kind=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);ApplyCanvasDecorationFrame(kind,frame,draft);if(kind=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
+        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(kind=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);ApplyCanvasDecorationFrame(kind,frame,draft);if(kind=="music")MusicSceneryPreview(frame,body,draft,art);BindDraftWidgetParts(kind,frame,draft);return MarkDraftRole(frame,"border");
     }
 }

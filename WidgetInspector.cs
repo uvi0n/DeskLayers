@@ -91,7 +91,21 @@ public partial class Desk {
         var canvas=new DockPanel();
         var previewHeader=new StackPanel{Margin=new Thickness(0,0,0,8)};
         previewHeader.Children.Add(StudioTitle(L("Предпросмотр","Preview"),16));
-        previewHeader.Children.Add(GuideText(L("Нажми на элемент, чтобы настроить его.","Click an element to edit it."),12,StudioMuted));
+        bool canMoveParts=draggablePartRoles.Any(role=>WidgetPartCanMove(id,role));
+        previewHeader.Children.Add(GuideText(canMoveParts?
+            L("Нажми для настройки. Перетащи элемент, чтобы переместить его.","Click to edit. Drag an element to move it."):
+            L("Нажми на элемент, чтобы настроить его.","Click an element to edit it."),12,StudioMuted));
+        if(canMoveParts){
+            var reset=StudioButton(L("Сбросить позиции элементов","Reset element positions"),()=>{
+                var partSurface=InspectorPartSurface(preview.Content as FrameworkElement);
+                if(partSurface==null)return;
+                var state=partSurface.Placement.Look;
+                if(state!=null&&state.ElementPositions!=null)state.ElementPositions.Clear();
+                partSurface.Track();highlight(null);
+            });
+            reset.Name="ResetWidgetElementPositions";reset.HorizontalAlignment=HorizontalAlignment.Left;
+            previewHeader.Children.Add(reset);
+        }
         DockPanel.SetDock(previewHeader,Dock.Top);canvas.Children.Add(previewHeader);
         var background=new Border{Name="PinnedWidgetPreview",CornerRadius=new CornerRadius(11),Background=StudioNeutral,ClipToBounds=true,
             Child=new Viewbox{Stretch=Stretch.Uniform,MaxWidth=740,MaxHeight=520,Margin=new Thickness(19),Child=preview}};
@@ -233,10 +247,7 @@ public partial class Desk {
         };
         preview.Tag=activate;
         preview.Cursor=Cursors.Hand;
-        preview.PreviewMouseLeftButtonDown+=(sender,args)=>{
-            var role=DraftPickRoleAt(preview.Content as FrameworkElement,args.GetPosition(preview),preview);
-            if(role!=null){args.Handled=true;activate(role);}
-        };
+        BindInspectorPartDrag(preview,activate);
         foreach(string key in order){
             StackPanel panel;
             if(!panels.TryGetValue(key,out panel)||panel.Children.Count==0)continue;
