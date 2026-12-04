@@ -602,10 +602,6 @@ public partial class Desk {
         PaintClockCaptions(pos,DateTime.Now,clock,clockDay,date);
         ApplyClockTypography(root,side,pos,clock,clockDay,date,width,height,scale,frame.Padding,frame.BorderThickness,
             WidgetTheme(pos)=="Pixel Arcade"?"Consolas":"Segoe UI");
-        bool moved=pos.Look!=null&&pos.Look.ElementPositions!=null&&
-            new[]{"time","weekday","date"}.Any(role=>pos.Look.ElementPositions.ContainsKey(role));
-        if(root.ClipToBounds==moved)root.ClipToBounds=!moved;
-        if(side.ClipToBounds==moved)side.ClipToBounds=!moved;
         PositionWidgetParts(frame,pos,MarkDraftRole(clock,"time"),MarkDraftRole(clockDay,"weekday"),MarkDraftRole(date,"date"));
     }
     void ApplyWeatherLooks(Placement pos){
@@ -720,6 +716,7 @@ public partial class Desk {
         internal WidgetPartBinding Dragged;
         internal WidgetPartPosition DragPosition;
         bool listening,applying;
+        readonly HashSet<FrameworkElement> openedClips=new HashSet<FrameworkElement>();
         internal WidgetPartSurface(FrameworkElement surface,Placement placement){
             Surface=surface;Placement=placement;
             surface.Loaded+=(sender,args)=>Track();
@@ -772,12 +769,36 @@ public partial class Desk {
                 return bounds.Width>0&&bounds.Height>0;
             }catch(InvalidOperationException){return false;}catch(ArgumentException){return false;}
         }
+        void RefreshClips(Dictionary<string,WidgetPartPosition> saved){
+            if(Dragged==null&&(saved==null||saved.Count==0)&&openedClips.Count==0)return;
+            var required=new HashSet<FrameworkElement>();
+            foreach(var part in Parts){
+                WidgetPartPosition location=null;
+                if(ReferenceEquals(Dragged,part))location=DragPosition;
+                else if(saved!=null)saved.TryGetValue(part.Role,out location);
+                if(!ValidPartPosition(location))continue;
+                var ancestors=new List<FrameworkElement>();
+                for(var ancestor=VisualTreeHelper.GetParent(part.Node) as FrameworkElement;ancestor!=null;
+                    ancestor=VisualTreeHelper.GetParent(ancestor) as FrameworkElement){
+                    if(ReferenceEquals(ancestor,Surface)){
+                        foreach(var panel in ancestors)required.Add(panel);
+                        break;
+                    }
+                    if(ancestor.ClipToBounds||openedClips.Contains(ancestor))ancestors.Add(ancestor);
+                }
+            }
+            foreach(var previous in openedClips.Where(x=>!required.Contains(x)).ToArray()){
+                previous.SetCurrentValue(UIElement.ClipToBoundsProperty,true);openedClips.Remove(previous);
+            }
+            foreach(var panel in required)if(openedClips.Add(panel))panel.SetCurrentValue(UIElement.ClipToBoundsProperty,false);
+        }
         internal void Apply(){
             if(applying)return;
             applying=true;
             try{
                 var area=Usable();
                 var saved=Placement.Look==null?null:Placement.Look.ElementPositions;
+                RefreshClips(saved);
                 foreach(var part in Parts){
                     WidgetPartPosition target=null;
                     if(ReferenceEquals(Dragged,part))target=DragPosition;
@@ -829,7 +850,6 @@ public partial class Desk {
             .GroupBy(x=>DraftRole(x).Split(' ')[0]).Select(group=>group.First()).ToArray();
         if(parts.Length==0)return;
         surface.ClipToBounds=true;
-        if(WidgetKind(kind)=="clock")foreach(var panel in DraftPreviewNodes(surface).OfType<StackPanel>())panel.ClipToBounds=false;
         PositionWidgetParts(surface,draft,parts);
     }
     static WidgetPartSurface InspectorPartSurface(FrameworkElement view){
