@@ -223,13 +223,62 @@ public partial class Desk {
         return RenderZoneFrame(art,width,height);
     }
     static BitmapSource RenderZoneCaptionBitmap(TextBlock text,int width,int height){
-        // This surface is sized to the caption alone. Keep opacity independent of the
-        // panel's keyed glass: Windows applies one uniform alpha per painted child.
-        double original=text.Opacity;
-        try{
-            text.Opacity=1;
-            return RenderZoneFrame(text,width,height);
-        }finally{text.Opacity=original;}
+        // Render the exact local layout box, not the glyph-only ink bounds. A VisualBrush
+        // with its default viewbox stretches short aligned labels across the whole HWND.
+        // Clone the caption so the real visual's element offset (used in ZoneCaptionBounds)
+        // is not applied twice and its opacity remains independent of the panel's surface.
+        var size=text.RenderSize;
+        if(size.Width<=0||size.Height<=0)return null;
+        var rect=new Rect(new Point(),size);
+        var label=new TextBlock{Text=text.Text,Width=size.Width,Height=size.Height,
+            Padding=text.Padding,FontFamily=text.FontFamily,FontSize=text.FontSize,FontWeight=text.FontWeight,
+            FontStyle=text.FontStyle,FontStretch=text.FontStretch,Foreground=text.Foreground,
+            TextAlignment=text.TextAlignment,TextWrapping=text.TextWrapping,TextTrimming=text.TextTrimming,
+            TextDecorations=text.TextDecorations,Language=text.Language,FlowDirection=text.FlowDirection,
+            LineHeight=text.LineHeight,LineStackingStrategy=text.LineStackingStrategy,ClipToBounds=true};
+        TextOptions.SetTextFormattingMode(label,TextOptions.GetTextFormattingMode(text));
+        label.Measure(size);label.Arrange(rect);label.UpdateLayout();
+        var drawing=new DrawingVisual();
+        using(var dc=drawing.RenderOpen()){
+            dc.PushTransform(new ScaleTransform(width/size.Width,height/size.Height));
+            dc.DrawRectangle(new VisualBrush(label){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=rect,
+                ViewportUnits=BrushMappingMode.Absolute,Viewport=rect,Stretch=Stretch.Fill,
+                AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top},null,rect);
+            dc.Pop();
+        }
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(drawing);bitmap.Freeze();return bitmap;
+    }
+    static void CheckZoneCaptionGeometry(){
+        var label=new TextBlock{Text="\u041f\u0410\u041f\u041a\u0418",Width=448,FontFamily=new FontFamily("Segoe UI"),
+            FontSize=24,FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Center,Foreground=Brushes.White,
+            Opacity=.77,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
+            Padding=new Thickness(9,0,9,0)};
+        var drag=new TranslateTransform();label.RenderTransform=drag;
+        var parent=new Border{Child=label};
+        var size=new Size(480,130);parent.Measure(size);parent.Arrange(new Rect(new Point(),size));parent.UpdateLayout();
+        var panel=new ZoneRect{Left=36,Top=62,Right=636,Bottom=225}; // roughly 125% DPI
+        ZoneRect normal,moved;
+        if(!ZoneCaptionBounds(parent,label,panel,out normal))throw new InvalidOperationException("Wide centered caption has no bounds.");
+        drag.X=16;drag.Y=12;parent.UpdateLayout();
+        if(!ZoneCaptionBounds(parent,label,panel,out moved)||moved.Left-normal.Left!=20||
+            Math.Abs((moved.Top-normal.Top)-15)>1)
+            throw new InvalidOperationException("Desktop caption does not follow its single element offset: "+(moved.Left-normal.Left)+","+(moved.Top-normal.Top));
+        int w=moved.Right-moved.Left,h=moved.Bottom-moved.Top;
+        var bitmap=RenderZoneCaptionBitmap(label,w,h);
+        byte[] pixels=new byte[w*h*4];bitmap.CopyPixels(pixels,w*4,0);
+        int x0=w,x1=0,y0=h,y1=0;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int i=(y*w+x)*4;
+            if(pixels[i+3]<172||pixels[i+2]<172)continue;
+            x0=Math.Min(x0,x);y0=Math.Min(y0,y);x1=Math.Max(x1,x);y1=Math.Max(y1,y);
+        }
+        int inkWidth=x1-x0+1,inkHeight=y1-y0+1;
+        if(inkWidth<w*.12||inkWidth>w*.34||inkHeight<h*.32||inkHeight>h*.88||
+            Math.Abs((x0+x1)*.5-w*.5)>3||inkWidth/(double)inkHeight<3.2||inkWidth/(double)inkHeight>6.8||
+            label.Opacity!=.77)
+            throw new InvalidOperationException("Caption local glyph size, aspect or center changed: "+inkWidth+"x"+inkHeight+
+                " in "+w+"x"+h+"; center "+((x0+x1)*.5)+", expected "+(w*.5)+".");
     }
     static bool ZoneCaptionBounds(Border frame,TextBlock text,ZoneRect panel,out ZoneRect bounds){
         bounds=new ZoneRect();
@@ -397,6 +446,7 @@ public partial class Desk {
         Window original=null;
         try{
             var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            CheckZoneCaptionGeometry();
             var host=FindZoneHost();
             if(host.Parent==IntPtr.Zero)throw new InvalidOperationException("No compatible Explorer desktop in this session.");
             // Exercise the same native surface used by a panel, without reading or changing the profile.
