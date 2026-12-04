@@ -68,7 +68,7 @@ public partial class Desk {
         }));
     }
     void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopSlotWallpaperRoutines();StopAdaptiveWallpaperWatch();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
-    void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();}
+    void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();CheckUpdateOnLibraryOpen();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;

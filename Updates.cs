@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.3.5.0")]
-[assembly: AssemblyFileVersion("1.3.5.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -28,7 +28,8 @@ public partial class Desk {
     enum UpdatePanelState { Idle, Checking, Downloading, Paused, Ready, Current, Failed, VerificationFailed, InstallFailed, InstallPathUnsupported }
     const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
     const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024;
-    static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromHours(4);
+    static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromMinutes(10);
+    static readonly TimeSpan LibraryUpdateMinGap=TimeSpan.FromMinutes(2);
     const string SilentUpdateRestartArg="--update-background";
     static readonly TimeSpan AutoUpdateMinIdle=TimeSpan.FromMinutes(2), AutoInstallPoll=TimeSpan.FromSeconds(5);
     readonly DispatcherTimer updateTimer=new DispatcherTimer(DispatcherPriority.Background);
@@ -43,6 +44,7 @@ public partial class Desk {
     CancellationTokenSource updateAttempt;
     PendingSlotUpdate pendingSlotUpdate;
     int updateFailures;
+    DateTime lastUpdateCheckUtc=DateTime.MinValue;
     bool startedUpdates,updatesEnabled;
     bool manualUpdateRequested,activeUpdatePaused,updateHelperStarted;
     UpdatePanelState updatePanelState;
@@ -93,6 +95,14 @@ public partial class Desk {
             if(updateAttempt!=null)activeUpdatePaused=true;
             if(updateAttempt!=null||manualUpdateRequested)ChangeUpdatePanel(UpdatePanelState.Paused);
         }else if(manualUpdateRequested&&updateAttempt==null){CheckUpdate();}
+    }
+    static bool ShouldCheckOnOpen(bool enabled,bool checking,bool downloaded,bool blocked,DateTime previous,DateTime now){
+        return enabled&&!checking&&!downloaded&&!blocked&&(now<previous||now-previous>=LibraryUpdateMinGap);
+    }
+    void CheckUpdateOnLibraryOpen(){
+        if(IsDesignPreview||!ShouldCheckOnOpen(updatesEnabled,updateAttempt!=null,pendingSlotUpdate!=null,
+            fullscreenPaused||quitting,lastUpdateCheckUtc,DateTime.UtcNow))return;
+        CheckUpdate();
     }
     void RequestSlotUpdate(){
         if(IsDesignPreview||quitting)return;
@@ -210,6 +220,7 @@ public partial class Desk {
         if(fullscreenPaused){if(p.AutoUpdate)updateBlockedByFullscreen=true;return;}
         if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting)return;
         if(updateAttempt!=null){ScheduleUpdate(FirstUpdateDelay);return;}
+        lastUpdateCheckUtc=DateTime.UtcNow;
         activeUpdatePaused=false;
         updateTimer.Stop();
         var attempt=new CancellationTokenSource(TimeSpan.FromMinutes(15));updateAttempt=attempt;
@@ -477,6 +488,15 @@ public partial class Desk {
         return panel;
     }
     static async Task CheckUpdateTransfer(){
+        var now=new DateTime(2026,12,4,12,20,0,DateTimeKind.Utc);
+        CheckStudio(RegularUpdateInterval==TimeSpan.FromMinutes(10)&&
+            ShouldCheckOnOpen(true,false,false,false,now.AddMinutes(-2),now)&&
+            !ShouldCheckOnOpen(true,false,false,false,now.AddSeconds(-119),now)&&
+            !ShouldCheckOnOpen(false,false,false,false,now.AddHours(-1),now)&&
+            !ShouldCheckOnOpen(true,true,false,false,now.AddHours(-1),now)&&
+            !ShouldCheckOnOpen(true,false,true,false,now.AddHours(-1),now)&&
+            !ShouldCheckOnOpen(true,false,false,true,now.AddHours(-1),now),
+            "Auto-update checks at ten minutes and when reopening Slot, without duplicates or fullscreen downloads");
         var idle=AutoUpdateMinIdle;
         CheckStudio(SlotAutoInstallAllowed(true,true,false,false,false,false,false,false,idle)&&
             !SlotAutoInstallAllowed(false,true,false,false,false,false,false,false,idle)&&
