@@ -6,6 +6,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Markup;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -16,8 +18,22 @@ public partial class Desk {
     const uint DrawingMagic=0x31444c53; // SLD1: bounded, data-only vector format.
     readonly Dictionary<string,DrawingBoardState> drawingBoards=new Dictionary<string,DrawingBoardState>(StringComparer.Ordinal);
     const string DrawingHideDivider="drawing-hide-divider";
-    static readonly Color[] DrawingColors={Colors.White,Color.FromRgb(29,36,55),Color.FromRgb(112,210,255),Color.FromRgb(120,237,182),
-        Color.FromRgb(255,209,113),Color.FromRgb(255,135,161),Color.FromRgb(185,151,255),Color.FromRgb(255,125,94)};
+    static readonly Color[] DrawingColors={
+        Colors.Black,Color.FromRgb(86,88,92),Color.FromRgb(155,20,45),Color.FromRgb(234,49,60),Color.FromRgb(255,125,94),
+        Color.FromRgb(255,209,113),Color.FromRgb(44,175,105),Color.FromRgb(22,169,215),Color.FromRgb(61,74,190),Color.FromRgb(145,74,172),
+        Colors.White,Color.FromRgb(208,209,211),Color.FromRgb(188,129,96),Color.FromRgb(255,135,161),Color.FromRgb(245,193,51),
+        Color.FromRgb(243,229,172),Color.FromRgb(120,237,182),Color.FromRgb(112,210,255),Color.FromRgb(117,151,187),Color.FromRgb(185,151,255)};
+    static readonly Brush DrawingRibbonFill=ColorBrush("#242628"),DrawingRibbonLine=ColorBrush("#414449"),
+        DrawingRibbonText=ColorBrush("#D4D6D9"),DrawingRibbonFocus=ColorBrush("#40BFF6"),DrawingRibbonSelected=ColorBrush("#263F4B");
+    static readonly ControlTemplate DrawingFlatButton=(ControlTemplate)XamlReader.Parse(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>"+
+        "<Border Name='Face' CornerRadius='3' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'"+
+        " BorderThickness='{TemplateBinding BorderThickness}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>"+
+        "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Face' Property='Background' Value='#363A3F'/></Trigger>"+
+        "<Trigger Property='IsPressed' Value='True'><Setter TargetName='Face' Property='Background' Value='#41515A'/></Trigger>"+
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Face' Property='BorderBrush' Value='#40BFF6'/></Trigger>"+
+        "<Trigger Property='IsEnabled' Value='False'><Setter TargetName='Face' Property='Opacity' Value='.35'/></Trigger>"+
+        "</ControlTemplate.Triggers></ControlTemplate>");
     enum DrawingTool { Pencil,Brush,Eraser,Picker,Line,Rectangle,Ellipse,Triangle,Diamond,Arrow,Text }
     struct DrawingPoint {
         public ushort X,Y;
@@ -45,7 +61,11 @@ public partial class Desk {
         readonly List<DrawingMark[]> undo=new List<DrawingMark[]>(),redo=new List<DrawingMark[]>();
         public bool CanUndo{get{return undo.Count>0;}}
         public bool CanRedo{get{return redo.Count>0;}}
-        public Color Ink=DrawingColors[0];
+        public Color Ink=Colors.White,PreviousInk=Colors.Black;
+        public DrawingTool LastShape=DrawingTool.Rectangle;
+        public void SetInk(Color next){
+            if(Ink!=next){PreviousInk=Ink;Ink=next;}
+        }
         public byte Width=4;
         public DrawingTool Tool=DrawingTool.Brush;
         public string Text="";
@@ -252,7 +272,7 @@ public partial class Desk {
             if(demo||active||ActualWidth<1||ActualHeight<1)return false;
             if(board.Tool==DrawingTool.Picker){
                 var source=board.Marks.Reverse().FirstOrDefault(mark=>MarkHits(mark,point,RenderSize));
-                if(source!=null){board.Ink=source.Color;board.Tool=DrawingTool.Brush;if(Picked!=null)Picked();}
+                if(source!=null){board.SetInk(source.Color);board.Tool=DrawingTool.Brush;if(Picked!=null)Picked();}
                 return false;
             }
             if(board.Tool==DrawingTool.Text){PlaceText(point);return false;}
@@ -340,7 +360,7 @@ public partial class Desk {
         }
     }
     void RegisterSlot12Drawing(Dictionary<string,Slot12Card> cards){
-        cards[DrawingKind]=new Slot12Card{Id=DrawingKind,Ru="Доска для рисования",En="Drawing board",Icon="✎",Width=386,Height=268,
+        cards[DrawingKind]=new Slot12Card{Id=DrawingKind,Ru="Доска для рисования",En="Drawing board",Icon="✎",Width=442,Height=268,
             DescriptionRu="Рисуй прямо на рабочем столе. Штрихи сохраняются только на этом ПК.",
             DescriptionEn="Draw directly on the desktop. Strokes stay on this PC.",
             Build=BuildDrawingBoard,Preview=draft=>DrawingBoardView(draft,null,true),
@@ -380,10 +400,11 @@ public partial class Desk {
         grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
         grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-        var tools=new WrapPanel{Name="DrawingToolbar",Margin=new Thickness(4,3,4,0)};
-        grid.Children.Add(MarkWidgetMoveRole(tools,"widget-controls"));
-        var divider=new Border{Name="DrawingToolbarDivider",Height=1,Margin=new Thickness(4,2,4,1),
-            Background=ColorBrush("#52798C9F"),Visibility=ShowIf(!CanvasFlag(pos,DrawingHideDivider)),IsHitTestVisible=false};
+        var tools=new WrapPanel{Name="DrawingToolbar",Margin=new Thickness(3,0,3,1)};
+        var ribbon=new Border{Name="DrawingRibbonSurface",Child=tools,Background=DrawingRibbonFill,Padding=new Thickness(0,2,0,0)};
+        grid.Children.Add(MarkWidgetMoveRole(ribbon,"widget-controls"));
+        var divider=new Border{Name="DrawingToolbarDivider",Height=1,
+            Background=DrawingRibbonLine,Visibility=ShowIf(!CanvasFlag(pos,DrawingHideDivider)),IsHitTestVisible=false};
         Grid.SetRow(divider,1);grid.Children.Add(divider);
         var textInput=new TextBox{Name="DrawingTextInput",MaxLength=32,Visibility=Visibility.Collapsed,
             Margin=new Thickness(5,2,5,4),Text=board.Text,ToolTip=L("Впиши надпись и нажми на холст","Type a label and click the canvas")};
@@ -402,85 +423,147 @@ public partial class Desk {
         canvas.Limited=()=>announce(L("Доска заполнена. Сотри часть штрихов, чтобы продолжить.","The board is full. Erase some strokes to keep drawing."));
         Action sync=null;
         Action<bool> history=forward=>{canvas.Finish();board.Step(forward);canvas.InvalidateVisual();save();if(sync!=null)sync();};
-        var drawing=DrawingRibbonGroup(tools,L("Инструменты","Tools"));
-        var shapes=DrawingRibbonGroup(tools,L("Фигуры","Shapes"));
-        var colors=DrawingRibbonGroup(tools,L("Цвет и размер","Color and size"));
-        var actions=DrawingRibbonGroup(tools,L("Действия","Actions"));
+        var drawing=DrawingRibbonGroup(tools,"DrawingGroupTools",L("Инструменты","Tools"),true);
+        var brushes=DrawingRibbonGroup(tools,"DrawingGroupBrushes",L("Кисти","Brushes"));
+        var shapes=DrawingRibbonGroup(tools,"DrawingGroupShapes",L("Фигуры","Shapes"));
+        var actions=DrawingRibbonGroup(tools,"DrawingGroupActions",L("Действия","Actions"));
+        var colors=DrawingRibbonGroup(tools,"DrawingGroupColors",L("Цвета","Colors"));
+        var penGrid=new UniformGrid{Columns=2,Rows=2,Width=44,Height=38};drawing.Children.Add(penGrid);
+        const string pencilIcon="M2,13 L3,10 11,2 14,5 6,13 2,14 Z M9,4 L12,7";
+        const string brushIcon="M5,2 L12,2 12,7 Q11,11 8.5,15 Q6,11 5,7 Z M5,6 L12,6 M7,3 L7,6 M9,3 L9,6 M11,3 L11,6";
+        const string rectangleIcon="M2,3 L14,3 14,13 2,13 Z";
+        const string paletteIcon="M8,2 C14,2 16,9 12,10 L10,10 Q8,10 9,12 Q10,15 7,14 C0,14 0,2 8,2 Z M4,7 L4.5,7 M6,4.5 L6.5,4.5 M9,4.5 L9.5,4.5 M12,6.5 L12.5,6.5";
         var traced=new Dictionary<DrawingTool,Button>();
-        Action<WrapPanel,DrawingTool,string,string> addTool=(group,tool,caption,geometry)=>{
-            var button=DrawingButton(group,caption,geometry,()=>{
-                canvas.Finish();board.Tool=tool;if(sync!=null)sync();if(tool==DrawingTool.Text&&!demo)textInput.Focus();
-            });
+        Action<DrawingTool> select=tool=>{
+            canvas.Finish();board.Tool=tool;
+            if(sync!=null)sync();
+            if(tool==DrawingTool.Text&&!demo)textInput.Focus();
+        };
+        Action<DrawingTool,string,string,Brush> addTool=(tool,caption,geometry,ink)=>{
+            var button=DrawingButton(penGrid,caption,geometry,()=>select(tool),ink);
             button.Name="DrawingTool"+tool;traced[tool]=MarkWidgetMoveRole(button,IndexedMoveRole("widget-action-",(int)tool));
         };
-        addTool(drawing,DrawingTool.Pencil,L("Карандаш","Pencil"),"M2,13 L3,10 11,2 14,5 6,13 2,14 Z M9,4 L12,7");
-        addTool(drawing,DrawingTool.Brush,L("Кисть","Brush"),"M6,9 L11,2 Q12.5,.5 14,2 Q15.5,3.5 14,5 L7,10 M7,10 Q7,14 2,14 Q3,13 3,11 Q4,8 7,10 Z");
-        addTool(drawing,DrawingTool.Eraser,L("Ластик — убрать штрих","Eraser — remove stroke"),"M2,9 L8,3 Q9,2 10,3 L14,7 Q15,8 14,9 L9,14 6,14 2,10 Z M5,6 L12,12");
-        addTool(drawing,DrawingTool.Picker,L("Пипетка: взять цвет со штриха","Eyedropper: pick a stroke color"),"M3,10 L9,4 M8,3 L13,8 M4,12 L2,14 2,11 9,4 M9,4 L11,2 Q13,1 14,2 Q15,3 14,5 L12,7 6,13 4,12");
-        addTool(drawing,DrawingTool.Text,L("Контурный текст","Outline text"),"M2,4 L14,4 M8,4 L8,13 M5,13 L11,13 M2,4 L2,6 M14,4 L14,6");
-        addTool(shapes,DrawingTool.Line,L("Линия","Line"),"M2,13 L14,3");
-        addTool(shapes,DrawingTool.Rectangle,L("Прямоугольник","Rectangle"),"M2,3 L14,3 14,13 2,13 Z");
-        addTool(shapes,DrawingTool.Ellipse,L("Овал","Ellipse"),"M2,8 C2,1.3 14,1.3 14,8 C14,14.7 2,14.7 2,8 Z");
-        addTool(shapes,DrawingTool.Triangle,L("Треугольник","Triangle"),"M8,3 L14,13 2,13 Z");
-        addTool(shapes,DrawingTool.Diamond,L("Ромб","Diamond"),"M8,2 L14,8 8,14 2,8 Z");
-        addTool(shapes,DrawingTool.Arrow,L("Стрелка","Arrow"),"M2,8 L14,8 M10,4 L14,8 10,12");
-        var undo=DrawingButton(actions,L("Отменить","Undo"),"M6,3 L2,7 6,11 M2,7 L10,7 Q14,7 14,11 L14,13",()=>history(false));
-        var redo=DrawingButton(actions,L("Повторить","Redo"),"M10,3 L14,7 10,11 M14,7 L6,7 Q2,7 2,11 L2,13",()=>history(true));
-        MarkWidgetMoveRole(undo,IndexedMoveRole("widget-action-",11));MarkWidgetMoveRole(redo,IndexedMoveRole("widget-action-",12));
-        string[] labels={L("Белый","White"),L("Графит","Graphite"),L("Голубой","Sky blue"),L("Мятный","Mint"),
-            L("Жёлтый","Yellow"),L("Розовый","Pink"),L("Лавандовый","Lavender"),L("Коралловый","Coral")};
+        addTool(DrawingTool.Pencil,L("Карандаш","Pencil"),pencilIcon,ColorBrush("#FFD69B"));
+        addTool(DrawingTool.Text,L("Контурный текст","Outline text"),"M2,14 L8,2 14,14 M5,10 L11,10",DrawingRibbonText);
+        addTool(DrawingTool.Eraser,L("Ластик: убрать штрих","Eraser: remove stroke"),"M2,9 L8,3 Q9,2 10,3 L14,7 Q15,8 14,9 L9,14 6,14 2,10 Z M5,6 L12,12",ColorBrush("#FFC0B4"));
+        addTool(DrawingTool.Picker,L("Пипетка: взять цвет со штриха","Eyedropper: pick a stroke color"),
+            "M3,10 L9,4 M8,3 L13,8 M4,12 L2,14 2,11 9,4 M9,4 L11,2 Q13,1 14,2 Q15,3 14,5 L12,7 6,13 4,12",ColorBrush("#8ED9F8"));
+
+        var brushButton=DrawingDropButton(brushes,"DrawingToolBrush",L("Кисть и толщина","Brush and size"),brushIcon,31);
+        traced[DrawingTool.Brush]=MarkWidgetMoveRole(brushButton,IndexedMoveRole("widget-action-",1));
+        var brushMenu=DrawingPanelMenu(brushButton,"DrawingBrushMenu");
+        foreach(byte width in new byte[]{2,4,7,12,18,24}){
+            byte choice=width;
+            var item=DrawingMenuItem(brushMenu,width+" px",brushIcon,()=>{
+                board.Width=choice;select(DrawingTool.Brush);
+            });
+            item.Name="DrawingBrushSize"+width;
+        }
+        var brushLabel=new TextBlock{Foreground=DrawingRibbonText,FontSize=8,Margin=new Thickness(1,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+        ((StackPanel)((StackPanel)brushButton.Content).Children[1]).Children.Insert(0,brushLabel);
+        var shapeButton=DrawingDropButton(shapes,"DrawingShapeMenuButton",L("Выбрать фигуру","Choose a shape"),rectangleIcon,33);
+        MarkWidgetMoveRole(shapeButton,IndexedMoveRole("widget-action-",4));
+        var shapeMenu=DrawingPanelMenu(shapeButton,"DrawingShapesMenu");
+        var shapeIcons=new Dictionary<DrawingTool,string>();
+        Action<DrawingTool,string,string> addShape=(tool,name,geometry)=>{
+            shapeIcons[tool]=geometry;
+            var item=DrawingMenuItem(shapeMenu,name,geometry,()=>{board.LastShape=tool;select(tool);});
+            item.Name="DrawingTool"+tool;
+        };
+        addShape(DrawingTool.Line,L("Линия","Line"),"M2,13 L14,3");
+        addShape(DrawingTool.Rectangle,L("Прямоугольник","Rectangle"),rectangleIcon);
+        addShape(DrawingTool.Ellipse,L("Овал","Ellipse"),"M2,8 C2,1.3 14,1.3 14,8 C14,14.7 2,14.7 2,8 Z");
+        addShape(DrawingTool.Triangle,L("Треугольник","Triangle"),"M8,3 L14,13 2,13 Z");
+        addShape(DrawingTool.Diamond,L("Ромб","Diamond"),"M8,2 L14,8 8,14 2,8 Z");
+        addShape(DrawingTool.Arrow,L("Стрелка","Arrow"),"M2,8 L14,8 M10,4 L14,8 10,12");
+        // Current and previous colors are usable swatches, not decorative duplicates.
+        var colorRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        colors.Children.Add(colorRow);
+        var pair=new StackPanel{Margin=new Thickness(0,0,4,0)};colorRow.Children.Add(pair);
+        var spots=new UniformGrid{Columns=10,Rows=2,VerticalAlignment=VerticalAlignment.Center};colorRow.Children.Add(spots);
+        Action<Color> setInk=ink=>{
+            board.SetInk(ink);
+            if(board.Tool==DrawingTool.Eraser||board.Tool==DrawingTool.Picker)board.Tool=DrawingTool.Brush;
+            if(sync!=null)sync();
+        };
+        var current=new Border{Name="DrawingCurrentColor",Width=14,Height=14,CornerRadius=new CornerRadius(8),
+            BorderBrush=DrawingRibbonFocus,BorderThickness=new Thickness(1),Margin=new Thickness(2,2,2,0)};
+        pair.Children.Add(current);
+        var previous=DrawingControl(pair,"DrawingPreviousColor",L("Вернуть предыдущий цвет","Switch to previous color"),16,16,()=>setInk(board.PreviousInk));
+        var lastColor=new Border{Width=11,Height=11,CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(1),BorderBrush=DrawingRibbonLine};
+        previous.Content=lastColor;
+        string[] labels={
+            L("Чёрный","Black"),L("Серый","Gray"),L("Бордовый","Burgundy"),L("Красный","Red"),L("Коралловый","Coral"),
+            L("Тёплый жёлтый","Warm yellow"),L("Зелёный","Green"),L("Бирюзовый","Cyan"),L("Синий","Blue"),L("Фиолетовый","Purple"),
+            L("Белый","White"),L("Светло-серый","Light gray"),L("Песочный","Sand"),L("Розовый","Pink"),L("Жёлтый","Yellow"),
+            L("Кремовый","Cream"),L("Мятный","Mint"),L("Голубой","Sky blue"),L("Серо-синий","Slate blue"),L("Лавандовый","Lavender")};
         var swatches=new List<Border>();
         for(int i=0;i<DrawingColors.Length;i++){
-            int choice=i;var swatch=new Border{Width=11,Height=11,Background=new SolidColorBrush(DrawingColors[i]),
-                CornerRadius=new CornerRadius(4),BorderThickness=new Thickness(1),BorderBrush=ColorBrush("#668E9FB7")};
-            var button=StudioButton("",()=>{
-                board.Ink=DrawingColors[choice];
-                if(board.Tool==DrawingTool.Eraser||board.Tool==DrawingTool.Picker)board.Tool=DrawingTool.Brush;
-                if(sync!=null)sync();
-            });
-            button.Name="DrawingSwatch"+i;button.Content=swatch;button.Width=14;button.Height=button.MinHeight=22;
-            button.Padding=new Thickness(0);button.Margin=new Thickness(0,0,1,1);button.ToolTip=labels[i];AutomationProperties.SetName(button,labels[i]);
-            colors.Children.Add(MarkWidgetMoveRole(button,IndexedMoveRole("widget-action-",14+i)));swatches.Add(swatch);
+            int choice=i;
+            var button=DrawingControl(spots,"DrawingSwatch"+i,labels[i],13,16,()=>setInk(DrawingColors[choice]));
+            var swatch=new Border{Width=10,Height=10,Background=FrozenTone(DrawingColors[i]),
+                CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(1),BorderBrush=DrawingRibbonLine};
+            button.Content=swatch;swatches.Add(swatch);
+            int indexed=i<8?14+i:24+i;
+            MarkWidgetMoveRole(button,IndexedMoveRole("widget-action-",indexed));
         }
-        var palette=DrawingButton(colors,L("Свой цвет","Custom color"),"M8,2 C14,2 16,9 12,10 L10,10 Q8,10 9,12 Q10,15 7,14 C0,14 0,2 8,2 Z M4,7 L4.5,7 M6,4.5 L6.5,4.5 M9,4.5 L9.5,4.5 M12,6.5 L12.5,6.5",()=>{});
+        var palette=DrawingButton(colorRow,L("Свой цвет","Custom color"),paletteIcon,()=>{},ColorBrush("#A6D8F4"));
+        palette.Width=21;palette.Height=27;palette.Name="DrawingCustomColor";palette.Margin=new Thickness(3,0,0,0);
+        palette.VerticalAlignment=VerticalAlignment.Center;
         MarkWidgetMoveRole(palette,IndexedMoveRole("widget-action-",22));
-        var colorMenu=new ContextMenu();
-        var custom=new TextBox{Width=140,Margin=new Thickness(10,4,10,5),MaxLength=36,ToolTip=L("Введите HEX или RGB и нажмите Enter","Enter HEX or RGB and press Enter")};
+        var colorFields=new StackPanel{Width=326,Margin=new Thickness(9,2,9,7)};
+        var custom=new TextBox{Name="DrawingColorInput",Margin=new Thickness(0,6,0,3),MaxLength=36,
+            ToolTip=L("Введите HEX или RGB","Enter HEX or RGB")};
         AutomationProperties.SetName(custom,L("Цвет кисти HEX или RGB","Brush color HEX or RGB"));
-        custom.KeyDown+=(sender,args)=>{
-            if(args.Key!=Key.Enter)return;
-            args.Handled=true;var hex=NormalizeColorInput(custom.Text);if(hex==null)return;
-            board.Ink=ColorBrush(hex).Color;
-            if(board.Tool==DrawingTool.Eraser||board.Tool==DrawingTool.Picker)board.Tool=DrawingTool.Brush;
-            colorMenu.IsOpen=false;if(sync!=null)sync();
+        var colorPopup=new Popup{Name="DrawingColorPopup",PlacementTarget=palette,Placement=PlacementMode.Bottom,AllowsTransparency=true,StaysOpen=false,VerticalOffset=4,
+            Child=new Border{Background=DrawingRibbonFill,BorderBrush=DrawingRibbonLine,CornerRadius=new CornerRadius(6),
+                BorderThickness=new Thickness(1),Child=colorFields}};
+        colorRow.Children.Add(colorPopup);
+        custom.TextChanged+=(sender,args)=>{
+            if(!colorPopup.IsOpen)return;
+            var hex=NormalizeColorInput(custom.Text);
+            if(hex!=null)setInk(ColorBrush(hex).Color);
         };
-        colorMenu.Items.Add(custom);
-        palette.Click+=(sender,args)=>{custom.Text=ColorHex(board.Ink);colorMenu.PlacementTarget=palette;colorMenu.IsOpen=true;custom.Focus();custom.SelectAll();};
-        var size=StudioButton("",()=>{});size.Width=24;size.Height=size.MinHeight=22;size.Padding=new Thickness(1);size.Margin=new Thickness(1,0,0,1);
-        size.ToolTip=L("Толщина кисти","Brush size");AutomationProperties.SetName(size,(string)size.ToolTip);colors.Children.Add(MarkWidgetMoveRole(size,IndexedMoveRole("widget-action-",23)));
-        var sizeMenu=new ContextMenu();
-        foreach(byte width in new byte[]{2,4,7,12,18,24}){
-            byte choice=width;var item=new MenuItem{Header=width+" px"};
-            item.Click+=(sender,args)=>{board.Width=choice;if(board.Tool==DrawingTool.Pencil)board.Tool=DrawingTool.Brush;if(sync!=null)sync();};sizeMenu.Items.Add(item);
-        }
-        size.Click+=(sender,args)=>{sizeMenu.PlacementTarget=size;sizeMenu.IsOpen=true;};
-        var clear=DrawingButton(actions,L("Очистить доску (можно отменить)","Clear board (can undo)"),"M3,5 L13,5 M6,5 L6,3 10,3 10,5 M4,5 L5,14 11,14 12,5 M7,7 L7,12 M9,7 L9,12",()=>{
+        custom.KeyDown+=(sender,args)=>{if(args.Key==Key.Enter&&NormalizeColorInput(custom.Text)!=null){colorPopup.IsOpen=false;args.Handled=true;}};
+        palette.Click+=(sender,args)=>{
+            if(colorPopup.IsOpen){colorPopup.IsOpen=false;return;}
+            custom.Text=ColorHex(board.Ink);
+            if(colorFields.Children.Count==0){
+                colorFields.Children.Add(custom);StudioColorPicker(colorFields,custom,()=>colorPopup.IsOpen=false,()=>FrozenTone(board.Ink));
+            }
+            colorPopup.IsOpen=true;
+        };
+        palette.Unloaded+=(s,e)=>colorPopup.IsOpen=false;
+
+        var actionGrid=new UniformGrid{Columns=2,Rows=2,Width=43,Height=38};actions.Children.Add(actionGrid);
+        var undo=DrawingButton(actionGrid,L("Отменить","Undo"),"M6,3 L2,7 6,11 M2,7 L10,7 Q14,7 14,11 L14,13",()=>history(false),DrawingRibbonText);
+        var redo=DrawingButton(actionGrid,L("Повторить","Redo"),"M10,3 L14,7 10,11 M14,7 L6,7 Q2,7 2,11 L2,13",()=>history(true),DrawingRibbonText);
+        undo.Name="DrawingUndo";redo.Name="DrawingRedo";
+        MarkWidgetMoveRole(undo,IndexedMoveRole("widget-action-",11));MarkWidgetMoveRole(redo,IndexedMoveRole("widget-action-",12));
+        var clear=DrawingButton(actionGrid,L("Очистить доску (можно отменить)","Clear board (can undo)"),"M3,5 L13,5 M6,5 L6,3 10,3 10,5 M4,5 L5,14 11,14 12,5 M7,7 L7,12 M9,7 L9,12",()=>{
             canvas.Finish();if(board.Marks.Length==0)return;board.Commit(board.Marks,new DrawingMark[0]);canvas.InvalidateVisual();save();if(sync!=null)sync();
-        });
-        MarkWidgetMoveRole(clear,IndexedMoveRole("widget-action-",13));
+        },DrawingRibbonText);
+        clear.Name="DrawingClear";MarkWidgetMoveRole(clear,IndexedMoveRole("widget-action-",13));
         canvas.Picked=()=>{if(sync!=null)sync();};
         canvas.NeedsText=()=>{textInput.Focus();announce(L("Сначала впиши надпись под инструментами.","Type your label under the tools first."));};
         sync=()=>{
-            foreach(var pair in traced)pair.Value.Background=ColorBrush(board.Tool==pair.Key?"#366481":"#283749");
+            foreach(var entry in traced)DrawingSelected(entry.Value,board.Tool==entry.Key);
+            DrawingSelected(shapeButton,shapeIcons.ContainsKey(board.Tool));
+            var shapeGlyph=(System.Windows.Shapes.Path)((StackPanel)shapeButton.Content).Children[0];
+            string selectedShape=shapeIcons[board.LastShape];
+            if(!Equals(shapeGlyph.Tag,selectedShape)){shapeGlyph.Data=Geometry.Parse(selectedShape);shapeGlyph.Tag=selectedShape;}
+            brushLabel.Text=board.Width.ToString(UiCulture);
+            foreach(var item in brushMenu.Items.OfType<MenuItem>())item.IsChecked=item.Name=="DrawingBrushSize"+board.Width;
+            foreach(var item in shapeMenu.Items.OfType<MenuItem>())item.IsChecked=item.Name=="DrawingTool"+board.LastShape;
+            current.Background=FrozenTone(board.Ink);lastColor.Background=FrozenTone(board.PreviousInk);
             canvas.Cursor=board.Tool==DrawingTool.Text?Cursors.IBeam:board.Tool==DrawingTool.Eraser?Cursors.Arrow:Cursors.Cross;
             textInput.Visibility=ShowIf(board.Tool==DrawingTool.Text);
             undo.IsEnabled=board.CanUndo;redo.IsEnabled=board.CanRedo;clear.IsEnabled=board.Marks.Length>0;
             for(int i=0;i<swatches.Count;i++){
                 bool selected=board.Ink==DrawingColors[i];
-                swatches[i].BorderBrush=selected?Brushes.White:ColorBrush("#668E9FB7");
-                swatches[i].BorderThickness=new Thickness(selected?2:1);
+                swatches[i].BorderBrush=selected?DrawingRibbonFocus:DrawingRibbonLine;
+                swatches[i].BorderThickness=new Thickness(selected?1.5:1);
             }
-            palette.BorderBrush=new SolidColorBrush(board.Ink);palette.BorderThickness=new Thickness(1);size.Content=board.Width.ToString();
         };
         sync();canvas.Changed=()=>{save();sync();};
         grid.PreviewKeyDown+=(sender,args)=>{
@@ -509,15 +592,64 @@ public partial class Desk {
         grid.Name="DrawingRibbonGrid";
         return frame;
     }
-    static WrapPanel DrawingRibbonGroup(WrapPanel ribbon,string heading){
-        var section=new StackPanel{Margin=new Thickness(0,0,5,3)};
-        section.Children.Add(new TextBlock{Text=heading,FontSize=8,Foreground=ColorBrush("#A6C0CFDD"),Margin=new Thickness(1,0,0,1),
-            IsHitTestVisible=false});
-        var controls=new WrapPanel();section.Children.Add(controls);ribbon.Children.Add(section);return controls;
+    static Border DrawingRibbonSection(WrapPanel ribbon,string name,string heading,bool first,StackPanel content){
+        var section=new Grid();section.RowDefinitions.Add(new RowDefinition{Height=new GridLength(39)});
+        section.RowDefinitions.Add(new RowDefinition{Height=new GridLength(13)});
+        section.Children.Add(content);
+        var label=new TextBlock{Text=heading,FontSize=8.5,Foreground=DrawingRibbonText,HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+        Grid.SetRow(label,1);section.Children.Add(label);
+        var wrap=new Border{Name=name,Child=section,Padding=new Thickness(5,0,5,0),
+            BorderBrush=DrawingRibbonLine,BorderThickness=new Thickness(first?0:1,0,0,0),Margin=new Thickness(0,0,0,1)};
+        ribbon.Children.Add(wrap);
+        return wrap;
     }
-    static Button DrawingButton(WrapPanel tools,string caption,string geometry,Action action){
-        var button=StudioButton("",action);Glyph(button,caption,geometry);button.Width=19;button.Height=button.MinHeight=22;
-        button.Padding=new Thickness(2);button.Margin=new Thickness(0,0,1,1);tools.Children.Add(button);return button;
+    static StackPanel DrawingRibbonGroup(WrapPanel ribbon,string name,string heading,bool first=false){
+        var content=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+        DrawingRibbonSection(ribbon,name,heading,first,content);
+        return content;
+    }
+    static Button DrawingControl(Panel host,string name,string caption,double width,double height,Action action){
+        var button=new Button{Name=name,Template=DrawingFlatButton,Background=Brushes.Transparent,Foreground=DrawingRibbonText,
+            BorderBrush=Brushes.Transparent,BorderThickness=new Thickness(1),Padding=new Thickness(0),Width=width,Height=height,
+            ToolTip=caption,Cursor=Cursors.Hand};
+        AutomationProperties.SetName(button,caption);button.Click+=(s,e)=>action();host.Children.Add(button);return button;
+    }
+    static System.Windows.Shapes.Path DrawingGlyph(string geometry,Brush ink,double size){
+        var shape=new System.Windows.Shapes.Path{Data=Geometry.Parse(geometry),Stroke=ink,Width=size,Height=size,
+            Stretch=Stretch.Uniform,StrokeThickness=1.35,StrokeLineJoin=PenLineJoin.Round,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,HorizontalAlignment=HorizontalAlignment.Center};
+        return shape;
+    }
+    static Button DrawingButton(Panel host,string caption,string geometry,Action action,Brush ink){
+        var b=DrawingControl(host,"",caption,21,19,action);
+        b.Content=DrawingGlyph(geometry,ink,13);return b;
+    }
+    static Button DrawingDropButton(Panel host,string name,string caption,string geometry,double width){
+        var b=DrawingControl(host,name,caption,width,36,()=>{});
+        var icons=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        icons.Children.Add(DrawingGlyph(geometry,DrawingRibbonText,15));
+        var extras=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,3,0,0)};
+        extras.Children.Add(DrawingGlyph("M1,3 L5,7 9,3",DrawingRibbonText,6));
+        icons.Children.Add(extras);b.Content=icons;
+        return b;
+    }
+    static ContextMenu DrawingPanelMenu(Button anchor,string name){
+        var menu=new ContextMenu{Name=name,PlacementTarget=anchor,Placement=PlacementMode.Bottom,
+            Background=DrawingRibbonFill,Foreground=DrawingRibbonText,BorderBrush=DrawingRibbonLine};
+        anchor.ContextMenu=menu;
+        anchor.Click+=(s,e)=>menu.IsOpen=!menu.IsOpen;
+        return menu;
+    }
+    static MenuItem DrawingMenuItem(ContextMenu menu,string caption,string geometry,Action click){
+        var item=new MenuItem{Header=caption,Foreground=DrawingRibbonText,Icon=DrawingGlyph(geometry,DrawingRibbonText,14),
+            Background=DrawingRibbonFill,IsCheckable=true};
+        item.Click+=(s,e)=>click();menu.Items.Add(item);return item;
+    }
+    static void DrawingSelected(Button button,bool selected){
+        button.Background=selected?DrawingRibbonSelected:Brushes.Transparent;
+        button.BorderBrush=selected?DrawingRibbonFocus:Brushes.Transparent;
+        AutomationProperties.SetItemStatus(button,selected?L("Выбрано","Selected"):"");
     }
     void CheckSlot12Drawing(){
         var demo=DemoDrawing();
@@ -576,15 +708,45 @@ public partial class Desk {
         var preview=Slot12Preview(DrawingKind,draft);
         var outer=(Border)preview;
         var inside=DraftPreviewNodes(outer).ToArray();
-        CheckStudio(inside.Any(x=>x.Name=="DrawingToolbar")&&inside.Single(x=>x.Name=="DrawingToolbarDivider").Visibility==Visibility.Visible&&
-            inside.OfType<Button>().Count(x=>x.Name.StartsWith("DrawingTool",StringComparison.Ordinal))==11,
-            "Ribbon, tools and separator share the drawing board frame");
+        var visibleTools=inside.OfType<Button>().Where(x=>x.Name.StartsWith("DrawingTool",StringComparison.Ordinal)).ToArray();
+        var shapesButton=inside.OfType<Button>().Single(x=>x.Name=="DrawingShapeMenuButton");
+        var brushButton=inside.OfType<Button>().Single(x=>x.Name=="DrawingToolBrush");
+        CheckStudio(inside.Single(x=>x.Name=="DrawingRibbonSurface").IsDescendantOf(outer)&&
+            inside.Single(x=>x.Name=="DrawingToolbarDivider").Visibility==Visibility.Visible&&
+            inside.OfType<Border>().Count(x=>x.Name.StartsWith("DrawingGroup",StringComparison.Ordinal))==5&&
+            visibleTools.Length==5&&shapesButton.ContextMenu.Items.Count==6&&brushButton.ContextMenu.Items.Count==6&&
+            inside.OfType<Button>().Count(x=>x.Name.StartsWith("DrawingSwatch",StringComparison.Ordinal))==20,
+            "Paint-style flat ribbon keeps all tools, shapes and brushes, plus an expanded color palette");
+        var selectedBefore=brushButton.BorderBrush;
+        ((MenuItem)shapesButton.ContextMenu.Items[2]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        CheckStudio(selectedBefore==DrawingRibbonFocus&&brushButton.BorderBrush==Brushes.Transparent&&
+            shapesButton.BorderBrush==DrawingRibbonFocus&&((MenuItem)shapesButton.ContextMenu.Items[2]).IsChecked,
+            "Shape dropdown selects the real tool and shows it as selected");
+        ((MenuItem)brushButton.ContextMenu.Items[4]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        CheckStudio(brushButton.BorderBrush==DrawingRibbonFocus&&((MenuItem)brushButton.ContextMenu.Items[4]).IsChecked,
+            "Brush dropdown switches back and remembers the chosen width");
+        var inkMarker=(Border)inside.Single(x=>x.Name=="DrawingCurrentColor");
+        inside.OfType<Button>().Single(x=>x.Name=="DrawingSwatch3").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(((SolidColorBrush)inkMarker.Background).Color==DrawingColors[3],"Clicking a palette chip sets the current paint color");
+        inside.OfType<Button>().Single(x=>x.Name=="DrawingPreviousColor").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(((SolidColorBrush)inkMarker.Background).Color==Colors.White,"Previous color chip swaps the real brush color");
         var settings=new StackPanel();DrawingBoardOptions(settings,draft,null);
         settings.Children.OfType<CheckBox>().Single(x=>x.Name=="DrawingToolbarDividerToggle").IsChecked=false;
         var clean=Slot12Preview(DrawingKind,draft.Draft());
         CheckStudio(((Grid)((Border)clean).Child).Children.OfType<Border>().Single(x=>x.Name=="DrawingToolbarDivider").Visibility==Visibility.Collapsed,
             "Editor can remove the ribbon divider and preserve the setting");
-        preview.Measure(new Size(330,164));preview.Arrange(new Rect(0,0,330,164));preview.UpdateLayout();
+        Action<double> sizeRibbon=width=>{
+            preview.Measure(new Size(width,176));preview.Arrange(new Rect(0,0,width,176));preview.UpdateLayout();
+        };
+        var groups=inside.OfType<Border>().Where(x=>x.Name.StartsWith("DrawingGroup",StringComparison.Ordinal)).ToArray();
+        sizeRibbon(402);
+        CheckStudio(groups.Select(x=>Math.Round(x.TranslatePoint(new Point(),preview).Y)).Distinct().Count()==1,
+            "The default drawing ribbon fits one continuous Paint-style row");
+        sizeRibbon(240);
+        CheckStudio(groups.Select(x=>Math.Round(x.TranslatePoint(new Point(),preview).Y)).Distinct().Count()>1&&
+            groups.All(x=>x.TranslatePoint(new Point(x.ActualWidth,0),preview).X<=240),
+            "Narrow widgets wrap complete groups rather than clipping controls");
+        sizeRibbon(330);
         var picture=new RenderTargetBitmap(330,164,96,96,PixelFormats.Pbgra32);picture.Render(preview);
         var pixels=new byte[330*164*4];picture.CopyPixels(pixels,330*4,0);
         bool hasInk=false;

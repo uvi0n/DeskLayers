@@ -155,6 +155,12 @@ public partial class Desk {
         double clockPreviewWidth=Double.NaN,clockPreviewHeight=Double.NaN;
         Thickness previewPadding=new Thickness(16);
         var body=new StackPanel{Width=IsMedia(id)?300:255};
+        if(kind==DrawingKind){
+            var starting=StudioStartingSize(id);
+            double width=draft.Width>0?draft.Width:starting.Width;
+            double height=draft.Height>0?draft.Height:starting.Height;
+            body.Width=Bound((width-40)/ResponsiveTileZoom(id,draft,width,height,false),180,880);
+        }
         if(kind=="music"){
             string playLayout=MusicLayoutKey(draft);
             if(playLayout=="triptych")body.Width=Bound(draft.Width>0?draft.Width-32:608,280,760);
