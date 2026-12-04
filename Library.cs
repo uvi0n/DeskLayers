@@ -222,6 +222,7 @@ public partial class Desk {
         RenderMonth();RefreshBlocks();
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length==2&&args[0]=="--desktop-icons-smoke"){RunDesktopIconPreviewSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--desktop-zone-smoke"){RunNativeZoneSmoke(args[1]);return;}
         englishSelfTest=args.Length==2&&args[0]=="--redesign-self-test-en";
         IsDesignSelfTest=englishSelfTest||args.Length==2&&args[0]=="--redesign-self-test";

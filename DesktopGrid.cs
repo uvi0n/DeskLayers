@@ -444,6 +444,23 @@ public partial class Desk {
         var expand=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapExpand");
         var toolsPanel=StudioTestChildren(studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopMapAdvancedTools");
         var tools=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapToolsToggle");
+        var iconToggle=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapIconsToggle");
+        var icons=StudioTestChildren(studioContent).OfType<Canvas>().Single(x=>x.Name=="DesktopMapIconsLayer");
+        CheckStudio(icons.Visibility==Visibility.Collapsed&&!icons.IsHitTestVisible&&icons.Children.Count==0,
+            "Desktop icons default to off and cannot intercept pointer events");
+        iconToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(icons.Visibility==Visibility.Visible&&icons.Children.OfType<TextBlock>().Any(x=>x.Text=="Example folder")&&
+            icons.Children.OfType<Image>().Any(x=>x.Source!=null),"Toggling the icon layer paints synthetic icon assets and display names");
+        iconToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckStudio(icons.Visibility==Visibility.Collapsed&&icons.Children.Count==0,"Hiding icons disposes all rendered icon and name elements");
+        var desktopIconArea=new Rect(-1920,-1080,4480,2520);
+        var iconMap=DesktopIconMapBounds(desktopIconArea,new Size(896,504),new Rect(-1420,-580,48,48));
+        CheckStudio(Math.Abs(iconMap.X-100)<.01&&Math.Abs(iconMap.Y-100)<.01&&Math.Abs(iconMap.Width-9.6)<.01,
+            "Desktop icon geometry accounts for negative monitor offsets and map resizing");
+        var aboveIcons=new Button();var belowIcons=new Button();var passiveIconLayer=new Canvas();
+        SetDesktopPreviewLayerOrder(passiveIconLayer,new[]{aboveIcons,belowIcons},button=>button==belowIcons);
+        CheckStudio(Panel.GetZIndex(belowIcons)<Panel.GetZIndex(passiveIconLayer)&&Panel.GetZIndex(passiveIconLayer)<Panel.GetZIndex(aboveIcons),
+            "Icon preview layer is over under-icons panels and under normal widgets");
         var apply=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapApply");
         var discard=StudioTestChildren(studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapDiscard");
         CheckStudio(toolsPanel.Visibility==Visibility.Collapsed&&apply.Visibility==ShowIf(DesktopDraftCount()>0)&&discard.Visibility==apply.Visibility,
