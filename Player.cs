@@ -113,7 +113,7 @@ public partial class Desk {
         var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
         CheckBox fitMini=null;
         if(kind=="music"){
-            var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());if(!presetMode)AddMusicAppearanceCopy(layoutPanel,id,draft);box.Children.Add(layoutPanel);
+            var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());if(!presetMode)AddMusicAppearanceCopy(layoutPanel,id,draft);AddMusicInactiveOptions(layoutPanel,draft);box.Children.Add(layoutPanel);
             var coverPanel=new StackPanel{Tag="music-cover"};AddMusicCoverOptions(coverPanel,draft,()=>redraw());box.Children.Add(coverPanel);
         }
         var sizing=new StackPanel{Tag="widget-size"};box.Children.Add(sizing);
@@ -269,20 +269,21 @@ public partial class Desk {
             previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
             RefreshMusicVisualizer(pos,null);
             progress.Stop();duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);
-            playerName.Text="";PaintTime();PaintVolume(null);RefreshMusicScenery();return;
+            playerName.Text="";RefreshMusicInactivity();PaintTime();PaintVolume(null);RefreshMusicScenery();return;
         }
         try{
-            var info=sourceSession.GetPlaybackInfo();var c=info.Controls;var t=sourceSession.GetTimelineProperties();
+            var info=sourceSession.GetPlaybackInfo();
+            playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            var c=info.Controls;var t=sourceSession.GetTimelineProperties();
             string source=sourceSession.SourceAppUserModelId;
             string label=Path.GetFileNameWithoutExtension(source.Split('!')[0].Split('_')[0]);
-            playing=info.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             canSeek=c.IsPlaybackPositionEnabled;toggle.IsEnabled=playing?c.IsPauseEnabled:c.IsPlayEnabled;
             previous.IsEnabled=c.IsPreviousEnabled;next.IsEnabled=c.IsNextEnabled;
             label=String.IsNullOrEmpty(label)?source:label;if(playerName.Text!=label)playerName.Text=label;
             position=t.Position-t.StartTime;duration=t.EndTime-t.StartTime;sampled=t.LastUpdatedTime;speed=info.PlaybackRate??1;
             TransportIcons();
         }catch(Exception){ }
-        PaintTime();
+        RefreshMusicInactivity();PaintTime();
         var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics&&!AnyReplicaLyrics(false)?1000:LyricStyle(pos)=="karaoke"||ReplicaFastLyrics()?90:160);
         if(progress.Interval!=refresh)progress.Interval=refresh;
         bool needsProgress=playing&&!WidgetsSuppressed&&(pos.Visible&&(pos.Time||pos.TrackBar||pos.StudioLyrics)||ReplicaMusicNeedsProgress());
