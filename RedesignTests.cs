@@ -581,6 +581,8 @@ public partial class Desk {
             CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
             d.CheckLyricPresentation();
             d.CheckBufferedTrackHandoff();d.CheckMusicInactivity();CheckTrackCreditMatching();
+            d.CheckCanvasTextFreePlacement();
+            log.Add("PASS canvas text reaches every edge, preserves legacy positions and saves independent placements");
             var catalogueWithoutMoveParts=new List<string>();
             foreach(string catalogueId in ids.Concat(d.slot12Cards.Keys).Distinct(StringComparer.Ordinal)){
                 var draft=d.p.Layout[catalogueId].Draft();

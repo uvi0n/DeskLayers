@@ -14,6 +14,42 @@ public partial class Desk {
     static bool IsCanvasDecoration(string id){
         var kind=WidgetKind(id);return kind==CanvasPanelId||kind==CanvasTextId;
     }
+    void CheckCanvasTextFreePlacement(){
+        foreach(var id in new[]{CanvasPanelId,CanvasTextId}){
+            var draft=p.Layout[id].Draft();
+            draft.Width=342;draft.Height=184;
+            draft.Extra.Values["canvas-heading"]="Pinned shortcuts";
+            draft.Extra.Values["canvas-caption"]="Two lines\nunder the heading";
+            draft.Extra.Values["canvas-text"]="Free text";
+            draft.Look.ElementPositions.Clear();
+            var view=DraftPreview(id,draft,true,true,true);
+            view.Measure(new Size(500,400));view.Arrange(new Rect(view.DesiredSize));view.UpdateLayout();
+            var state=InspectorPartSurface(view);
+            var first=state.Parts.Single(x=>x.Role==(id==CanvasPanelId?"canvas-heading":"canvas-text"));
+            Rect natural;double sx,sy;
+            CheckStudio(state.Geometry(first,out natural,out sx,out sy),"Canvas text has a movable layout box");
+            var padded=state.Usable();var full=state.Usable(first.Role,true);
+            CheckStudio(full.Top==0&&full.Left==0&&padded.Top>full.Top,"Canvas drag includes the area above the former padding");
+            draft.Look.ElementPositions[first.Role]=new WidgetPartPosition{X=0,Y=0};
+            state.Apply();
+            CheckStudio(Math.Abs(natural.Top+(first.Offset==null?0:first.Offset.Y*sy)-padded.Top)<.05,"Legacy saved position stays padded");
+            draft.Look.ElementPositions[first.Role]=WidgetPartDraggedTo(full,natural.Size,new Point(2,-28),7,true);
+            if(id==CanvasPanelId)draft.Look.ElementPositions["canvas-caption"]=new WidgetPartPosition{X=1,Y=1,FullFrame=true};
+            state.Apply();
+            CheckStudio(Math.Abs(natural.Top+first.Offset.Y*sy)<.05&&Math.Abs(natural.Left+first.Offset.X*sx)<.05,
+                "Dragging above the label reaches the top left of the actual editor preview");
+            var near=WidgetPartDraggedTo(full,natural.Size,new Point(3,3),0,true);
+            CheckStudio(near.X>0&&near.Y>0,"Free dragging without snapping does not skip near-edge pixels");
+            var saved=json.Deserialize<Placement>(json.Serialize(draft.Draft())).Draft();
+            CheckStudio(saved.Look.ElementPositions[first.Role].FullFrame,"Full-frame positioning survives saving and reopening");
+            if(id==CanvasPanelId){
+                var second=state.Parts.Single(x=>x.Role=="canvas-caption");
+                CheckStudio(state.Geometry(second,out natural,out sx,out sy)&&
+                    Math.Abs(natural.Bottom+second.Offset.Y*sy-full.Bottom)<.05,
+                    "The subtitle can stay at the bottom while the heading moves to the top");
+            }
+        }
+    }
     void RegisterSlot12CanvasWidgets(Dictionary<string,Slot12Card> cards){
         AddSlot12Daily(cards,CanvasPanelId,"Панель рабочего стола","Desktop panel","▱",
             "Подложка с любым фоном, рамкой и подписями","A desktop backdrop with optional heading, caption and outline",342,184,

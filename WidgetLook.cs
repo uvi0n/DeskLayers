@@ -661,6 +661,7 @@ public partial class Desk {
 
 public sealed class WidgetPartPosition {
     public double X,Y;
+    public bool FullFrame;
 }
 
 public partial class Desk {
@@ -714,6 +715,9 @@ public partial class Desk {
                 IsMedia(kind)?role=="media-content":(widget=="custom"||widget.StartsWith("block-",StringComparison.Ordinal))&&(role=="builder-content"||role=="builder-legacy"||role.StartsWith("widget-row-",StringComparison.Ordinal));
         }
     }
+    static bool UsesFullFrameMove(string role){
+        return role=="canvas-heading"||role=="canvas-caption"||role=="canvas-text";
+    }
     static bool ValidPartPosition(WidgetPartPosition value){
         return value!=null&&value.X>=0&&value.X<=1&&value.Y>=0&&value.Y<=1;
     }
@@ -721,7 +725,7 @@ public partial class Desk {
         var copy=new Dictionary<string,WidgetPartPosition>(StringComparer.Ordinal);
         if(settings!=null)foreach(var entry in settings){
             if(IsSupportedMoveRole(entry.Key)&&ValidPartPosition(entry.Value))
-                copy.Add(entry.Key,new WidgetPartPosition{X=entry.Value.X,Y=entry.Value.Y});
+                copy.Add(entry.Key,new WidgetPartPosition{X=entry.Value.X,Y=entry.Value.Y,FullFrame=entry.Value.FullFrame&&UsesFullFrameMove(entry.Key)});
             if(copy.Count==128)break;
         }
         return copy;
@@ -804,7 +808,10 @@ public partial class Desk {
             bool changed=false;foreach(var old in previous.Values)changed|=old.Move(0,0);
             return changed;
         }
-        internal Rect Usable(){
+        internal Rect Usable(string role=null,bool fullFrame=false){
+            // Preserve the padded coordinate space of existing designs. Newly
+            // moved canvas text uses the whole panel, including its padding.
+            if(fullFrame&&UsesFullFrameMove(role))return new Rect(Surface.RenderSize);
             var border=Surface as Border;
             var margin=border==null?new Thickness(0):new Thickness(border.Padding.Left+border.BorderThickness.Left,border.Padding.Top+border.BorderThickness.Top,
                 border.Padding.Right+border.BorderThickness.Right,border.Padding.Bottom+border.BorderThickness.Bottom);
@@ -867,7 +874,6 @@ public partial class Desk {
             if(applying)return;
             applying=true;
             try{
-                var area=Usable();
                 var saved=Placement.Look==null?null:Placement.Look.ElementPositions;
                 bool changed=RefreshLiveBindings(saved);
                 RefreshClips(saved);
@@ -878,7 +884,7 @@ public partial class Desk {
                     if(!ValidPartPosition(target)){changed|=part.Move(0,0);continue;}
                     Rect natural;double sx,sy;
                     if(Geometry(part,out natural,out sx,out sy)){
-                        var point=WidgetPartLeftTop(area,natural.Size,target);
+                        var point=WidgetPartLeftTop(Usable(part.Role,target.FullFrame),natural.Size,target);
                         changed|=part.Move((point.X-natural.X)/sx,(point.Y-natural.Y)/sy);
                     }
                 }
@@ -895,8 +901,8 @@ public partial class Desk {
         var snapped=new[]{0.0,space*.5,space}.OrderBy(x=>Math.Abs(x-raw)).First();
         return Math.Abs(snapped-raw)<=threshold?snapped/space:Math.Max(0,Math.Min(1,raw/space));
     }
-    static WidgetPartPosition WidgetPartDraggedTo(Rect area,Size element,Point desired,double threshold){
-        return new WidgetPartPosition{X=WidgetPartSnap(desired.X-area.Left,area.Width-element.Width,threshold),
+    static WidgetPartPosition WidgetPartDraggedTo(Rect area,Size element,Point desired,double threshold,bool fullFrame=false){
+        return new WidgetPartPosition{FullFrame=fullFrame,X=WidgetPartSnap(desired.X-area.Left,area.Width-element.Width,threshold),
             Y=WidgetPartSnap(desired.Y-area.Top,area.Height-element.Height,threshold)};
     }
     static WidgetPartSurface PositionWidgetPart(FrameworkElement surface,Placement pos,FrameworkElement node,string role){
@@ -989,7 +995,10 @@ public partial class Desk {
                 moving=true;state.Dragged=part;preview.Cursor=Cursors.SizeAll;
             }
             var at=args.GetPosition(state.Surface);
-            state.DragPosition=WidgetPartDraggedTo(state.Usable(),natural.Size,new Point(at.X-anchor.X,at.Y-anchor.Y),7);
+            bool fullFrame=UsesFullFrameMove(part.Role);
+            double snap=(Keyboard.Modifiers&ModifierKeys.Alt)!=0?0:7;
+            state.DragPosition=WidgetPartDraggedTo(state.Usable(part.Role,fullFrame),natural.Size,
+                new Point(at.X-anchor.X,at.Y-anchor.Y),snap,fullFrame);
             state.Track();
             args.Handled=true;
         };
