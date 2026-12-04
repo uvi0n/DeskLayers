@@ -27,16 +27,18 @@ public partial class Desk {
     static string MusicInactiveFallback(Placement pos){
         return MusicInactiveOption(pos,IdleMusicFallbackKey)=="clock"?"clock":"weather";
     }
-    static string IdleMusicMode(Placement pos,bool playing){
-        if(playing)return "keep";
+    static string IdleMusicMode(Placement pos,bool playerAvailable){
+        if(playerAvailable)return "keep";
         var choice=MusicInactiveBehavior(pos);
         return choice=="replace"?MusicInactiveFallback(pos):choice;
     }
+    // presentedMedia survives the short metadata handoff when Windows swaps sessions between tracks.
+    bool MusicPlayerAvailable { get { return session!=null||presentedMedia!=null; } }
     bool TileHiddenByMusicIdle(string id,Placement pos){
-        return WidgetKind(id)=="music"&&IdleMusicMode(pos,playing)=="hide";
+        return WidgetKind(id)=="music"&&IdleMusicMode(pos,MusicPlayerAvailable)=="hide";
     }
     bool IdleMusicUses(string kind){
-        if(playing||WidgetsSuppressed)return false;
+        if(MusicPlayerAvailable||WidgetsSuppressed)return false;
         foreach(var id in idleMusicViews.Keys){
             Placement pos;
             if(p.Layout.TryGetValue(id,out pos)&&pos!=null&&pos.Visible&&IdleMusicMode(pos,false)==kind)return true;
@@ -50,12 +52,12 @@ public partial class Desk {
     }
 
     void AddMusicInactiveOptions(StackPanel host,Placement draft){
-        host.Children.Add(StudioTitle(L("Когда музыка не играет","When music is not playing"),14));
+        host.Children.Add(StudioTitle(L("Когда нет плеера","When no media player is open"),14));
         var mode=new ComboBox{Name="MusicIdleBehavior",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{
             L("Оставить плеер","Keep the player"),L("Скрыть виджет","Hide the widget"),L("Показать другой виджет","Show another widget")}};
         var fallbackLabel=GuideText(L("Что показать вместо плеера","Show instead of the player"),11,StudioMuted);
         var fallback=new ComboBox{Name="MusicIdleFallback",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{L("Погода","Weather"),L("Часы","Clock")}};
-        System.Windows.Automation.AutomationProperties.SetName(mode,L("Когда музыка не играет","When music is not playing"));
+        System.Windows.Automation.AutomationProperties.SetName(mode,L("Когда нет плеера","When no media player is open"));
         System.Windows.Automation.AutomationProperties.SetName(fallback,L("Что показать вместо плеера","Show instead of the player"));
         var current=MusicInactiveBehavior(draft);mode.SelectedIndex=current=="hide"?1:current=="replace"?2:0;
         fallback.SelectedIndex=MusicInactiveFallback(draft)=="clock"?1:0;
@@ -68,8 +70,8 @@ public partial class Desk {
         };
         fallback.SelectionChanged+=(sender,args)=>{if(fallback.SelectedIndex>=0)draft.Extra.Values[IdleMusicFallbackKey]=fallback.SelectedIndex==1?"clock":"weather";};
         host.Children.Add(mode);host.Children.Add(fallbackLabel);host.Children.Add(fallback);
-        host.Children.Add(GuideText(L("Работает и на паузе, и когда плеер закрыт. Музыка вернётся в то же место, когда начнётся воспроизведение.",
-            "Applies when paused or no player is open. Music returns to the same spot when playback resumes."),11,StudioMuted));
+        host.Children.Add(GuideText(L("Пауза не скрывает виджет. Скрытие или замена сработает только без подключённого плеера.",
+            "Pausing keeps the music widget visible. It hides or changes only while no player is connected."),11,StudioMuted));
         update();
     }
     void RegisterIdleMusicView(string id,Window window,Border frame,StackPanel player){
@@ -120,8 +122,8 @@ public partial class Desk {
             if(p.Layout.TryGetValue(pair.Key,out pos)&&pos!=null&&pos.Visible)PaintIdleMusicReadout(pair.Value,pos);
         }
     }
-    bool ApplyIdleMusicAppearance(string id,IdleMusicView view,Placement pos,bool isPlaying){
-        string next=IdleMusicMode(pos,isPlaying);
+    bool ApplyIdleMusicAppearance(string id,IdleMusicView view,Placement pos,bool playerAvailable){
+        string next=IdleMusicMode(pos,playerAvailable);
         if(view.Mode==next)return false;
         bool readoutActive=view.Readout!=null;
         view.Mode=next;
@@ -143,7 +145,7 @@ public partial class Desk {
         foreach(var pair in idleMusicViews.ToArray()){
             Placement pos;if(!p.Layout.TryGetValue(pair.Key,out pos)||pos==null)continue;
             var view=pair.Value;
-            bool changed=!WidgetsSuppressed&&ApplyIdleMusicAppearance(pair.Key,view,pos,playing);
+            bool changed=!WidgetsSuppressed&&ApplyIdleMusicAppearance(pair.Key,view,pos,MusicPlayerAvailable);
             bool show=pos.Visible&&!WidgetsSuppressed&&view.Mode!="hide";
             if(show&&!view.Window.IsVisible)view.Window.Show();
             else if(!show&&view.Window.IsVisible)view.Window.Hide();
@@ -152,12 +154,17 @@ public partial class Desk {
         if(requireTimedReadout&&updateReadouts)Tick();
     }
     void CheckMusicInactivity(){
+        var paused=new object();var active=new object();Func<object,bool> isPlaying=x=>ReferenceEquals(x,active);
+        CheckStudio(ReferenceEquals(PickMusicSession<object>(null,new[]{paused},isPlaying),paused)&&
+            ReferenceEquals(PickMusicSession(paused,new[]{paused,active},isPlaying),active)&&
+            PickMusicSession<object>(null,new object[0],isPlaying)==null,
+            "A registered paused session keeps the widget even without a current Windows session");
         var pos=p.Layout["music"];var original=pos.Extra;
         try{
             pos.Extra=new Slot12Options();
             CheckStudio(IdleMusicMode(pos,false)=="keep","Old profiles keep showing their music widget");
             pos.Extra.Values[IdleMusicModeKey]="hide";
-            CheckStudio(IdleMusicMode(pos,false)=="hide"&&IdleMusicMode(pos,true)=="keep","Pause can hide the player; playback restores it");
+            CheckStudio(IdleMusicMode(pos,false)=="hide"&&IdleMusicMode(pos,true)=="keep","A missing source can hide the widget; a connected player stays even while paused");
             pos.Extra.Values[IdleMusicModeKey]="replace";pos.Extra.Values[IdleMusicFallbackKey]="clock";
             var retained=json.Deserialize<Placement>(json.Serialize(pos.Draft()));
             CheckStudio(IdleMusicMode(retained,false)=="clock"&&IdleMusicMode(retained,true)=="keep","Per-widget replacement survives serialization");
@@ -173,7 +180,7 @@ public partial class Desk {
                 CheckStudio(ApplyIdleMusicAppearance("music",view,pos,false)&&view.Readout==view.Frame.Child&&
                     view.Primary.Text==p.Forecast&&view.Glyph!=null,"Production idle view swaps the live card, using real weather data and glyph");
                 CheckStudio(ApplyIdleMusicAppearance("music",view,pos,true)&&view.Frame.Child==view.Player&&view.Readout==null,
-                    "Playback restores the exact original player and settings without moving the card");
+                    "A connected (even paused) player restores the original widget without moving it");
             }finally{p.Forecast=previousForecast;}
         }finally{pos.Extra=original;}
     }
