@@ -48,17 +48,17 @@ public partial class Desk {
             fold=new System.Windows.Shapes.Path{Data=Geometry.Parse("M0,0 L12,0 12,12 Z"),Width=12,Height=12,Margin=new Thickness(3,0,0,0),VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};
             DockPanel.SetDock(fold,Dock.Right);head.Children.Add(fold);
             tray=new StackPanel{Margin=new Thickness(0,0,0,5)};head.Children.Add(tray);
-            formatting=new WrapPanel();tray.Children.Add(formatting);
-            modes=new WrapPanel{Margin=new Thickness(0,4,0,0)};if(WidgetKind(id)=="sketchnote")tray.Children.Add(modes);
+            formatting=new WrapPanel();tray.Children.Add(MarkWidgetMoveRole(formatting,"note-toolbar"));
+            modes=new WrapPanel{Margin=new Thickness(0,4,0,0)};if(WidgetKind(id)=="sketchnote")tray.Children.Add(MarkWidgetMoveRole(modes,"note-modes"));
             feedback=new TextBlock{FontSize=11,TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed};DockPanel.SetDock(feedback,Dock.Bottom);root.Children.Add(feedback);
             sheet=new Grid{ClipToBounds=true};root.Children.Add(sheet);
             rich=new RichTextBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),IsUndoEnabled=true,UndoLimit=120,AcceptsTab=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,FontSize=16,Padding=new Thickness(1,2,1,1)};
             rich.Document.PagePadding=new Thickness(0);rich.Document.Resources.Add(typeof(Paragraph),new Style(typeof(Paragraph)){Setters={new Setter(Block.MarginProperty,new Thickness(0,0,0,4))}});
             rich.Language=XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.Name);
-            AutomationProperties.SetName(rich,L("Текст заметки","Note text"));rich.SpellCheck.IsEnabled=true;sheet.Children.Add(rich);
+            AutomationProperties.SetName(rich,L("Текст заметки","Note text"));rich.SpellCheck.IsEnabled=true;sheet.Children.Add(MarkWidgetMoveRole(rich,"note-text"));
             if(WidgetKind(id)=="sketchnote"){
                 canvas=new InkCanvas{Background=Brushes.Transparent,DefaultDrawingAttributes=new DrawingAttributes{Color=Color.FromRgb(98,128,217),Width=3,Height=3,FitToCurve=true}};
-                sheet.Children.Add(canvas);
+                sheet.Children.Add(MarkWidgetMoveRole(canvas,"note-ink"));
                 string[] name={L("Текст","Text"),L("Перо","Pen"),L("Ластик","Eraser")};
                 for(int i=0;i<name.Length;i++){int index=i;var button=NoteTool(name[i],name[i],()=>SetMode(index));button.FontSize=12;button.MinWidth=45;modeButtons.Add(button);tools.Add(button);modes.Children.Add(button);}
             }

@@ -48,13 +48,13 @@ public partial class Desk {
     Brush DailyInk(Placement p,string role="text"){return WidgetBrush(p,role,ThemeWidgetInk(p));}
     Brush DailyAccent(Placement p,string role="accent"){return WidgetBrush(p,role,ThemeWidgetAccent(p));}
     void DailyHeading(StackPanel panel,string title,Placement p){
-        var label=StudioTitle(title,15);label.Foreground=DailyInk(p,"heading");panel.Children.Add(label);
+        var label=StudioTitle(title,15);label.Foreground=DailyInk(p,"heading");panel.Children.Add(MarkWidgetMoveRole(label,"widget-heading"));
     }
     TextBlock DailyCaption(StackPanel panel,string title,Placement p){
-        var label=Label(title,11,DailyInk(p));label.Opacity=.70;label.TextWrapping=TextWrapping.Wrap;panel.Children.Add(label);return label;
+        var label=Label(title,11,DailyInk(p));label.Opacity=.70;label.TextWrapping=TextWrapping.Wrap;panel.Children.Add(MarkWidgetMoveRole(label,"widget-caption"));return label;
     }
     TextBlock DailyMetric(StackPanel panel,string text,int size,Placement p){
-        var label=StudioTitle(text,size);label.Foreground=DailyAccent(p);panel.Children.Add(label);return label;
+        var label=StudioTitle(text,size);label.Foreground=DailyAccent(p);panel.Children.Add(MarkWidgetMoveRole(label,"widget-metric"));return label;
     }
     void DailyTime(StackPanel panel,Placement p,bool demo,TimeSpan interval,Action draw){
         if(demo||IsDesignPreview||IsDesignSelfTest){draw();return;}
@@ -145,11 +145,12 @@ public partial class Desk {
             int start=DailyHour(DailyValue(p,"quiet-start"),22),end=DailyHour(DailyValue(p,"quiet-end"),7);
             foreach(var city in cities){
                 var local=TimeZoneInfo.ConvertTime(now,city.Zone);
+                int slot=rows.Children.Count;
                 var row=new DockPanel();rows.Children.Add(row);
                 var value=StudioTitle(local.ToString("HH:mm",UiCulture),14);
                 var quiet=DailyQuiet(local.Hour,start,end);value.Foreground=quiet?DailyInk(p):DailyAccent(p);
-                DockPanel.SetDock(value,Dock.Right);row.Children.Add(value);
-                var caption=Label(city.Name+(quiet?L(" · Тихие часы"," · Quiet hours"):""),12,DailyInk(p));caption.Margin=new Thickness(0,4,8,2);row.Children.Add(caption);
+                DockPanel.SetDock(value,Dock.Right);row.Children.Add(MarkWidgetMoveRole(value,IndexedMoveRole("widget-value-",slot)));
+                var caption=Label(city.Name+(quiet?L(" · Тихие часы"," · Quiet hours"):""),12,DailyInk(p));caption.Margin=new Thickness(0,4,8,2);row.Children.Add(MarkWidgetMoveRole(caption,IndexedMoveRole("widget-label-",slot)));
                 var day=local.Date.Subtract(now.ToLocalTime().Date).Days;
                 value.ToolTip=local.ToString("ddd, dd MMM",UiCulture)+(day!=0?" ("+(day>0?"+":"")+day.ToString(UiCulture)+")":"");
             }
@@ -195,7 +196,7 @@ public partial class Desk {
             var choose=new ComboBox{ItemsSource=names,SelectedIndex=selected,MinHeight=27,Margin=new Thickness(0,3,0,3)};
             AutomationProperties.SetName(choose,L("Выбрать привычку","Choose a habit"));
             choose.SelectionChanged+=(sender,args)=>{if(choose.SelectedIndex>=0&&choose.SelectedIndex!=selected){selected=choose.SelectedIndex;draw();}};
-            panel.Children.Add(choose);
+            panel.Children.Add(MarkWidgetMoveRole(choose,"widget-input"));
             var first=new DateTime(month.Year,month.Month,1);
             var nav=new DockPanel();panel.Children.Add(nav);
             var newer=StudioButton("›",()=>{month=month.AddMonths(1);draw();});
@@ -205,9 +206,9 @@ public partial class Desk {
             foreach(var button in new[]{newer,older}){button.MinHeight=22;button.Padding=new Thickness(7,0,7,0);}
             AutomationProperties.SetName(newer,L("Следующий месяц","Next month"));
             AutomationProperties.SetName(older,L("Предыдущий месяц","Previous month"));
-            DockPanel.SetDock(newer,Dock.Right);DockPanel.SetDock(older,Dock.Left);nav.Children.Add(newer);nav.Children.Add(older);
+            DockPanel.SetDock(newer,Dock.Right);DockPanel.SetDock(older,Dock.Left);nav.Children.Add(MarkWidgetMoveRole(newer,"widget-primary"));nav.Children.Add(MarkWidgetMoveRole(older,"widget-secondary"));
             var caption=Label(month.ToString("MMMM yyyy",UiCulture),11,DailyInk(p));
-            caption.TextAlignment=TextAlignment.Center;nav.Children.Add(caption);
+            caption.TextAlignment=TextAlignment.Center;nav.Children.Add(MarkWidgetMoveRole(caption,"widget-label"));
             var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=7,Margin=new Thickness(0,4,0,0)};
             for(int i=0;i<7;i++){
                 var weekday=Label(new DateTime(2024,1,1).AddDays(i).ToString("ddd",UiCulture),10,DailyInk(p));
@@ -230,7 +231,7 @@ public partial class Desk {
                 AutomationProperties.SetName(btn,(string)btn.ToolTip+(marked?L(" · Отмечено"," · Checked"):""));
                 grid.Children.Add(btn);
             }
-            panel.Children.Add(grid);
+            panel.Children.Add(MarkWidgetMoveRole(grid,"widget-grid"));
         };
         // Refresh across midnight without replacing controls on every time tick.
         DateTime last=DateTime.MinValue;
@@ -256,6 +257,7 @@ public partial class Desk {
         var fixture=L("Приветствие|Привет! Спасибо за обратную связь.\nМой проект|https://github.com/uvi0n/Slot","Greeting|Hi! Thanks for the feedback.\nMy project|https://github.com/uvi0n/Slot");
         var pairs=DailyPairs(DailyValue(p,"snippets",demo?fixture:""),6,900);
         var notice=Label("",11,DailyAccent(p));
+        int snipSlot=0;
         foreach(var entry in pairs){
             var snippet=entry;var row=new DockPanel{Margin=new Thickness(0,3,0,2)};
             var btn=StudioButton(L("Копировать","Copy"),()=>{
@@ -264,10 +266,10 @@ public partial class Desk {
                 catch(System.Runtime.InteropServices.ExternalException){notice.Text=L("Буфер обмена занят","Clipboard is busy");}
             });
             AutomationProperties.SetName(btn,L("Копировать: ","Copy: ")+snippet.Name);
-            btn.MinHeight=26;btn.Padding=new Thickness(8,3,8,3);DockPanel.SetDock(btn,Dock.Right);row.Children.Add(btn);
-            row.Children.Add(Label(snippet.Name,12,DailyInk(p)));host.Children.Add(row);
+            btn.MinHeight=26;btn.Padding=new Thickness(8,3,8,3);DockPanel.SetDock(btn,Dock.Right);row.Children.Add(MarkWidgetMoveRole(btn,IndexedMoveRole("widget-action-",snipSlot)));
+            row.Children.Add(MarkWidgetMoveRole(Label(snippet.Name,12,DailyInk(p)),IndexedMoveRole("widget-label-",snipSlot++)));host.Children.Add(row);
         }
-        host.Children.Add(notice);
+        host.Children.Add(MarkWidgetMoveRole(notice,"widget-status"));
         if(pairs.Length==0)DailyCaption(host,L("Добавь записи в настройках","Add snippets in settings"),p);
     }
     void DailySnippetsOptions(StackPanel h,Placement p,Action r){
@@ -305,6 +307,7 @@ public partial class Desk {
         var fixture=L("Репозиторий Slot|https://github.com/uvi0n/Slot","Slot repository|https://github.com/uvi0n/Slot");
         var actions=DailyPairs(DailyValue(p,"actions",demo?fixture:""),6,500);
         var notices=Label("",11,DailyInk(p));
+        int actionSlot=0;
         foreach(var entry in actions){
             var action=entry;
             var button=StudioButton("↗  "+action.Name,()=>{
@@ -316,9 +319,9 @@ public partial class Desk {
                 catch(InvalidOperationException){notices.Text=L("Не удалось открыть","Could not open");}
             });
             button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Left;
-            button.MinHeight=27;host.Children.Add(button);
+            button.MinHeight=27;host.Children.Add(MarkWidgetMoveRole(button,IndexedMoveRole("widget-action-",actionSlot++)));
         }
-        host.Children.Add(notices);
+        host.Children.Add(MarkWidgetMoveRole(notices,"widget-status"));
         if(actions.Length==0)DailyCaption(host,L("Добавь ссылки и папки в настройках","Add links and folders in settings"),p);
     }
     void DailyQuickOptions(StackPanel h,Placement p,Action r){

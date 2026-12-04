@@ -201,19 +201,19 @@ public partial class Desk {
     }
     void BuildSlot12Mic(StackPanel host,Placement pos,bool preview){
         var heading=Slot12SystemText(pos,L("Микрофон","Microphone"),16,"heading",preview);
-        heading.FontWeight=FontWeights.SemiBold;host.Children.Add(heading);
-        var detail=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(detail);
-        var state=Slot12SystemText(pos,"",16,"accent",preview);host.Children.Add(state);
+        heading.FontWeight=FontWeights.SemiBold;host.Children.Add(MarkWidgetMoveRole(heading,"widget-heading"));
+        var detail=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(MarkWidgetMoveRole(detail,"widget-caption"));
+        var state=Slot12SystemText(pos,"",16,"accent",preview);host.Children.Add(MarkWidgetMoveRole(state,"widget-metric"));
         var rail=new ProgressBar{Minimum=0,Maximum=100,Height=5,Foreground=ThemeWidgetAccent(pos),Margin=new Thickness(0,5,0,6)};
-        AutomationProperties.SetName(rail,L("Уровень сигнала","Signal level"));host.Children.Add(rail);
+        AutomationProperties.SetName(rail,L("Уровень сигнала","Signal level"));host.Children.Add(MarkWidgetMoveRole(rail,"widget-meter"));
         var controls=new WrapPanel();host.Children.Add(controls);
         Slot12Audio.MicSnapshot current=null;
-        var status=Slot12SystemText(pos,"",10,"text");host.Children.Add(status);
+        var status=Slot12SystemText(pos,"",10,"text");host.Children.Add(MarkWidgetMoveRole(status,"widget-status"));
         var toggle=StudioButton(L("Отключить","Mute"),()=>{
             if(preview||current==null)return;
             Slot12WriteAudio(true,current.Id,null,null,!current.Muted,host,success=>status.Text=success?"":L("Устройство сменилось или недоступно.","Device changed or is unavailable."));
         });
-        toggle.Name="Slot12MicrophoneToggle";controls.Children.Add(toggle);
+        toggle.Name="Slot12MicrophoneToggle";controls.Children.Add(MarkWidgetMoveRole(toggle,"widget-action"));
         if(!preview)controls.Children.Add(StudioButton(L("Звук Windows","Sound settings"),Slot12OpenSoundSettings));
         bool initialized=false,meterShown=false;
         Action<Slot12Audio.MicSnapshot> render=data=>{
@@ -266,9 +266,10 @@ public partial class Desk {
         public DispatcherTimer Commit;
     }
     Slot12MixerControl Slot12MixerRow(StackPanel list,Panel owner,Placement pos,bool preview,Action<bool> showResult){
+        int slot=list.Children.Count;
         var view=new Slot12MixerControl();
         var group=new StackPanel{Margin=new Thickness(0,1,0,4)};
-        view.Name=Slot12SystemText(pos,"",12,"text",preview);group.Children.Add(view.Name);
+        view.Name=Slot12SystemText(pos,"",12,"text",preview);group.Children.Add(MarkWidgetMoveRole(view.Name,IndexedMoveRole("widget-label-",slot)));
         var row=new DockPanel();group.Children.Add(row);
         var slider=VolumeControl(0,ThemeWidgetAccent(pos));
         slider.Width=Double.NaN;slider.Margin=new Thickness(0,0,7,0);slider.IsEnabled=!preview;row.LastChildFill=true;
@@ -278,7 +279,7 @@ public partial class Desk {
             Slot12WriteAudio(false,view.Endpoint,view.Data,null,!view.Data.Muted,owner,showResult);
         });
         mute.MinHeight=25;mute.Padding=new Thickness(6,1,6,1);mute.Margin=new Thickness(0);mute.IsEnabled=!preview;
-        DockPanel.SetDock(mute,Dock.Right);row.Children.Add(mute);row.Children.Add(slider);
+        DockPanel.SetDock(mute,Dock.Right);row.Children.Add(MarkWidgetMoveRole(mute,IndexedMoveRole("widget-action-",slot)));row.Children.Add(MarkWidgetMoveRole(slider,IndexedMoveRole("widget-value-",slot)));
         Action commit=()=>{
             box.Commit.Stop();
             if(!preview&&!box.Painting&&!box.Dragging&&view.Data!=null)
@@ -297,12 +298,12 @@ public partial class Desk {
     }
     void BuildSlot12Mixer(StackPanel host,Placement pos,bool preview){
         var headline=Slot12SystemText(pos,L("Микшер звука","Audio mixer"),16,"heading",preview);
-        headline.FontWeight=FontWeights.SemiBold;host.Children.Add(headline);
-        var output=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(output);
+        headline.FontWeight=FontWeights.SemiBold;host.Children.Add(MarkWidgetMoveRole(headline,"widget-heading"));
+        var output=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(MarkWidgetMoveRole(output,"widget-caption"));
         var list=new StackPanel();
         var scroll=new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=185};
         host.Children.Add(scroll);
-        var status=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(status);
+        var status=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(MarkWidgetMoveRole(status,"widget-status"));
         if(!preview)host.Children.Add(StudioButton(L("Выход звука · Windows","Audio output · Windows"),Slot12OpenSoundSettings));
         var visible=new List<Slot12MixerControl>();
         Action<bool> showResult=success=>status.Text=success?"":L("Эта сессия или устройство уже недоступны.","That session or device is no longer available.");
@@ -489,13 +490,13 @@ public partial class Desk {
     }
     void BuildSlot12Disk(StackPanel host,Placement pos,bool preview){
         var headline=Slot12SystemText(pos,L("Место на диске","Disk space"),16,"heading",preview);
-        headline.FontWeight=FontWeights.SemiBold;host.Children.Add(headline);
-        var size=Slot12SystemText(pos,"",23,"accent",preview);host.Children.Add(size);
-        var delta=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(delta);
+        headline.FontWeight=FontWeights.SemiBold;host.Children.Add(MarkWidgetMoveRole(headline,"widget-heading"));
+        var size=Slot12SystemText(pos,"",23,"accent",preview);host.Children.Add(MarkWidgetMoveRole(size,"widget-metric"));
+        var delta=Slot12SystemText(pos,"",11,"text",preview);host.Children.Add(MarkWidgetMoveRole(delta,"widget-caption"));
         var graph=new Polyline{Stroke=ThemeWidgetAccent(pos),StrokeThickness=2,StrokeLineJoin=PenLineJoin.Round};
         var area=new Canvas{Width=260,Height=33,ClipToBounds=true};
         area.Children.Add(graph);
-        host.Children.Add(new Viewbox{Child=area,Stretch=Stretch.Uniform,MaxHeight=37,Margin=new Thickness(0,2,0,0)});
+        host.Children.Add(MarkWidgetMoveRole(new Viewbox{Child=area,Stretch=Stretch.Uniform,MaxHeight=37,Margin=new Thickness(0,2,0,0)},"widget-graphic"));
         Action render=()=>{
             var key=Slot12DiskRoot(pos);
             const long GiB=1024L*1024*1024;

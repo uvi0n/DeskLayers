@@ -464,9 +464,9 @@ public partial class Desk {
             var bar=new DockPanel{Margin=new Thickness(0,2,0,4)};host.Children.Add(bar);
             foreach(var d in new[]{-1,1}){
                 int delta=d;var b=NoteTool(d<0?"‹":"›",d<0?L("Предыдущий месяц","Previous month"):L("Следующий месяц","Next month"),navigate==null?(Action)null:()=>navigate(delta));
-                b.Background=Brushes.Transparent;b.Foreground=ink;b.FontSize=21;DockPanel.SetDock(b,d<0?Dock.Left:Dock.Right);bar.Children.Add(b);
+                b.Background=Brushes.Transparent;b.Foreground=ink;b.FontSize=21;DockPanel.SetDock(b,d<0?Dock.Left:Dock.Right);bar.Children.Add(MarkWidgetMoveRole(b,d<0?"calendar-nav-back":"calendar-nav-forward"));
             }
-            var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;caption.FontFamily=WidgetElementFont(look,"month-nav",WidgetTheme(look)=="Pixel Arcade"?"Consolas":"Segoe UI");bar.Children.Add(navigate==null?MarkDraftRole(caption,"month-nav accent"):caption);
+            var caption=Label(month.ToString("MMMM yyyy",widgetRussian),14,WidgetBrush(look,"month-nav",accent));caption.HorizontalAlignment=HorizontalAlignment.Center;caption.VerticalAlignment=VerticalAlignment.Center;caption.FontFamily=WidgetElementFont(look,"month-nav",WidgetTheme(look)=="Pixel Arcade"?"Consolas":"Segoe UI");bar.Children.Add(MarkWidgetMoveRole(navigate==null?MarkDraftRole(caption,"month-nav accent"):caption,"month-nav"));
         }
         var grid=new UniformGrid{Columns=7};host.Children.Add(grid);var start=month.AddDays(-(((int)month.DayOfWeek+(monday?6:0))%7));
         string fallback=WidgetTheme(look)=="Pixel Arcade"?"Consolas":"Segoe UI";
@@ -488,7 +488,7 @@ public partial class Desk {
             bool isToday=!heading&&d.Date==today.Date;
             if(isToday){PaintCalendarTodayMarker(cell,look);t.FontWeight=FontWeights.Bold;}
             string markerRole=isToday&&CalendarTodayMarkerMode(look.Look)!="none"?" calendar-today-marker":"";
-            grid.Children.Add(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")+markerRole):cell);
+            grid.Children.Add(MarkWidgetMoveRole(navigate==null?MarkDraftRole(cell,heading?"weekdays accent":role+" days "+(isWeekend&&weekends?"accent":"text")+markerRole):cell,IndexedMoveRole("calendar-cell-",i)));
         }
         return host;
     }
@@ -497,7 +497,7 @@ public partial class Desk {
         if(IsBuilder(id)){blockPanels[id]=stack;return;}
     }
     void RefreshBlocks(){foreach(var e in blockPanels){if(PaintStudioWidget(e.Key,e.Value))continue;string[] rows;if(!p.Blocks.TryGetValue(e.Key,out rows))rows=new[]{L("Текст:Мой виджет","Текст:My widget"),"Время"};var now=DateTime.Now;
-        if(e.Value.Children.Count!=rows.Length){e.Value.Children.Clear();foreach(var row in rows)e.Value.Children.Add(Label("",18,pale));}
+        if(e.Value.Children.Count!=rows.Length){e.Value.Children.Clear();for(int i=0;i<rows.Length;i++)e.Value.Children.Add(MarkWidgetMoveRole(Label("",18,pale),IndexedMoveRole("widget-row-",i)));}
         for(int i=0;i<rows.Length;i++){string row=rows[i];((TextBlock)e.Value.Children[i]).Text=row=="Время"?now.ToString("HH:mm"):row=="Дата"?now.ToString("D",UiCulture):row=="Погода"?p.City+" "+p.Forecast:row=="Трек"?status:row=="Линия"?"────────":row.StartsWith("Текст:")?row.Substring(6):row;}}}
     public class WidgetFile {public string Name;public string[] Blocks;public StudioBlock[] Layout;}
     void Builder(string id){if(editor!=null)editor.Close();StudioBuilder(id);}

@@ -23,7 +23,7 @@ public partial class Desk {
     static bool DraftMatchesRole(FrameworkElement node,string key){
         var roles=DraftRole(node).Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
         if(key=="unified-ink")return roles.Length>0&&!roles.Contains("border")&&!roles.Contains("note-ink");
-        return roles.Contains(key);
+        return roles.Contains(key)||ReadWidgetMoveRole(node)==key;
     }
     sealed class DraftColorOverlay : FrameworkElement {
         readonly FrameworkElement preview;
@@ -178,9 +178,6 @@ public partial class Desk {
                 if(node.Name=="MarketCurrencyCode")MarkDraftRole(node,"market-code accent");
                 else if(node.Name=="MarketCellAmount")MarkDraftRole(node,"market-value text");
             }
-            var header=marketPreview.Children.OfType<TextBlock>().ToArray();
-            if(header.Length>0)MarkDraftRole(header[0],"heading text");
-            if(header.Length>1)MarkDraftRole(header[1],"market-status accent");
         }
         else if(IsMedia(id)){
             var media=MediaSurface(id,300,draft);body.Children.Add(MarkDraftRole(media,"media-content"));
@@ -229,6 +226,12 @@ public partial class Desk {
             if(WidgetPart(draft,"note-toolbar")){var row=new WrapPanel();foreach(string mark in new[]{"↶","↷","B","I","U","☷","⋯"}){
                 var button=NoteTool(mark,mark,null);button.Foreground=noteInk;button.Background=Brushes.Transparent;button.IsHitTestVisible=false;row.Children.Add(button);}
                 body.Children.Add(MarkDraftRole(row,"note-toolbar"));}
+            if(kind=="sketchnote"){
+                var modes=new WrapPanel();
+                foreach(var name in new[]{L("Текст","Text"),L("Перо","Pen"),L("Ластик","Eraser")})
+                    modes.Children.Add(NoteTool(name,name,null));
+                body.Children.Add(MarkWidgetMoveRole(modes,"note-modes"));
+            }
             if(WidgetPart(draft,"note-text"))body.Children.Add(MarkDraftRole(Label(L("На сегодня\n\n□  Завершить макет","Today\n\n□  Finish the mockup"),18,noteInk),"note-text text"));
             if(kind=="sketchnote"&&WidgetPart(draft,"note-ink"))body.Children.Add(MarkDraftRole(new System.Windows.Shapes.Path{
                 Data=Geometry.Parse("M2,18 Q15,1 30,12 T66,10 T112,12"),Stroke=WidgetBrush(draft,"note-ink",ColorBrush("#6280D9")),StrokeThickness=2,Margin=new Thickness(2,3,0,0)},"note-ink"));
@@ -237,7 +240,11 @@ public partial class Desk {
             body.Width=420;var layout=StudioLayoutView(p.StudioBlocks[id],draft);body.Children.Add(MarkDraftRole(layout,"content"));
             foreach(var cell in layout.Children.OfType<Border>())if(cell.Child is TextBlock||cell.Child is System.Windows.Shapes.Ellipse||cell.Child is Border)MarkDraftRole((FrameworkElement)cell.Child,"content text");
         }
-        else if(blockPanels.ContainsKey(id))foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(MarkDraftRole(Label(t.Text,t.FontSize,ink),"text"));
+        else if(blockPanels.ContainsKey(id)){
+            int slot=0;
+            foreach(var t in blockPanels[id].Children.OfType<TextBlock>())body.Children.Add(
+                MarkWidgetMoveRole(MarkDraftRole(Label(t.Text,t.FontSize,ink),"text"),IndexedMoveRole("widget-row-",slot++)));
+        }
         double scale=draft.Scale>0?draft.Scale:p.Scale;
         if(draft.Width>0&&draft.Height>0){
             double zoom=ResponsiveTileZoom(id,draft,draft.Width,draft.Height,false);

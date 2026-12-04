@@ -319,11 +319,11 @@ public partial class Desk {
     Canvas StudioLayoutView(StudioBlock[] blocks,Placement placement=null,bool interactive=false){
         var canvas=new Canvas{Width=420,Height=280,ClipToBounds=true};
         bool compact=BuilderCompact(placement);
-        foreach(var source in blocks){
-            if(source==null||source.LayerHidden)continue;
+        for(int i=0;i<blocks.Length;i++){
+            var source=blocks[i];if(source==null||source.LayerHidden)continue;
             var block=compact&&source.Compact!=null?ProjectBuilderBlock(source,true):source;
             var cell=new Border{Child=StudioBlockElement(block,placement,interactive),Width=block.Width,Height=block.Height,Tag=block,ClipToBounds=true};
-            Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(cell);
+            Canvas.SetLeft(cell,block.X);Canvas.SetTop(cell,block.Y);canvas.Children.Add(MarkWidgetMoveRole(cell,IndexedMoveRole("widget-row-",i)));
         }
         return canvas;
     }

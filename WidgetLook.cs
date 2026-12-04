@@ -666,17 +666,52 @@ public sealed class WidgetPartPosition {
 public partial class Desk {
     static readonly HashSet<string> draggablePartRoles=new HashSet<string>(StringComparer.Ordinal){
         "time","weekday","date","weather-icon","city","temperature","updated","zone","heading",
-        "title","artist","player-name","album-art","timeline","player-controls","player-volume","waves","lyrics-block"
+        "title","artist","player-name","album-art","timeline","player-controls","player-volume","waves","lyrics-block",
+        "month-nav","calendar-nav-back","calendar-nav-forward","calendar-agenda-heading","calendar-agenda-empty",
+        "note-toolbar","note-modes","note-text","note-ink","media-content","builder-content","builder-legacy",
+        "canvas-heading","canvas-caption","canvas-text",
+        "widget-heading","widget-caption","widget-metric","widget-rows","widget-status","widget-graphic",
+        "widget-controls","widget-meter","widget-list","widget-primary","widget-secondary","widget-action",
+        "widget-navigation","widget-grid","widget-progress","widget-footer","widget-input","widget-label"
     };
+    static readonly string[] indexedMoveRoles={
+        "calendar-cell-","agenda-date-","agenda-title-","widget-row-","widget-label-","widget-value-","widget-action-","widget-detail-"
+    };
+    static bool IsSupportedMoveRole(string role){
+        if(String.IsNullOrEmpty(role)||role.Length>32)return false;
+        if(draggablePartRoles.Contains(role))return true;
+        foreach(var prefix in indexedMoveRoles)if(role.StartsWith(prefix,StringComparison.Ordinal)){
+            string suffix=role.Substring(prefix.Length);int index;
+            return Int32.TryParse(suffix,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out index)&&
+                index>=0&&index<64&&suffix==index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return false;
+    }
+    static string IndexedMoveRole(string prefix,int i){return prefix+i.ToString(System.Globalization.CultureInfo.InvariantCulture);}
+    static readonly DependencyProperty WidgetMoveRoleProperty=DependencyProperty.RegisterAttached(
+        "WidgetMoveRole",typeof(string),typeof(Desk),new PropertyMetadata(""));
+    public static T MarkWidgetMoveRole<T>(T node,string role) where T:FrameworkElement {
+        if(node!=null)node.SetValue(WidgetMoveRoleProperty,role);
+        return node;
+    }
+    static string ReadWidgetMoveRole(FrameworkElement node){
+        string marked=(string)node.GetValue(WidgetMoveRoleProperty);
+        return marked.Length>0?marked:DraftRole(node).Split(' ')[0];
+    }
     static bool WidgetPartCanMove(string kind,string role){
-        if(!draggablePartRoles.Contains(role))return false;
-        switch(WidgetKind(kind)){
+        if(!IsSupportedMoveRole(role))return false;
+        string widget=WidgetKind(kind);
+        if(Slot12ValidId(widget))return role.StartsWith("widget-",StringComparison.Ordinal)||role.StartsWith("canvas-",StringComparison.Ordinal);
+        switch(widget){
             case "clock":return role=="time"||role=="weekday"||role=="date";
             case "weather":return role=="weather-icon"||role=="city"||role=="temperature"||role=="updated"||role=="zone";
-            case "calendar":return role=="heading";
+            case "calendar":return role=="heading"||role=="month-nav"||role.StartsWith("calendar-",StringComparison.Ordinal)||role.StartsWith("agenda-",StringComparison.Ordinal);
             case "music":return role=="title"||role=="artist"||role=="player-name"||role=="album-art"||
                 role=="timeline"||role=="player-controls"||role=="player-volume"||role=="waves"||role=="lyrics-block";
-            default:return false;
+            case "markets":case "pulse":case "launcher":case "tasks":case "battery":case "network":
+                return role.StartsWith("widget-",StringComparison.Ordinal);
+            default:return IsNote(kind)?role.StartsWith("note-",StringComparison.Ordinal):
+                IsMedia(kind)?role=="media-content":(widget=="custom"||widget.StartsWith("block-",StringComparison.Ordinal))&&(role=="builder-content"||role=="builder-legacy"||role.StartsWith("widget-row-",StringComparison.Ordinal));
         }
     }
     static bool ValidPartPosition(WidgetPartPosition value){
@@ -684,9 +719,10 @@ public partial class Desk {
     }
     internal static Dictionary<string,WidgetPartPosition> CopyWidgetPartPositions(Dictionary<string,WidgetPartPosition> settings){
         var copy=new Dictionary<string,WidgetPartPosition>(StringComparer.Ordinal);
-        if(settings!=null)foreach(var role in draggablePartRoles){
-            WidgetPartPosition value;
-            if(settings.TryGetValue(role,out value)&&ValidPartPosition(value))copy.Add(role,new WidgetPartPosition{X=value.X,Y=value.Y});
+        if(settings!=null)foreach(var entry in settings){
+            if(IsSupportedMoveRole(entry.Key)&&ValidPartPosition(entry.Value))
+                copy.Add(entry.Key,new WidgetPartPosition{X=entry.Value.X,Y=entry.Value.Y});
+            if(copy.Count==128)break;
         }
         return copy;
     }
@@ -697,23 +733,30 @@ public partial class Desk {
         internal readonly string Role;
         internal TranslateTransform Offset;
         internal WidgetPartBinding(FrameworkElement node,string role){Node=node;Role=role;}
-        internal void Move(double x,double y){
+        internal bool Move(double x,double y){
             if(Offset==null){
-                if(Math.Abs(x)<.01&&Math.Abs(y)<.01)return;
+                if(Math.Abs(x)<.01&&Math.Abs(y)<.01)return false;
                 Offset=new TranslateTransform();
                 var transforms=new TransformGroup();
                 transforms.Children.Add(Node.RenderTransform??Transform.Identity);
                 transforms.Children.Add(Offset);
                 Node.RenderTransform=transforms;
             }
-            if(Math.Abs(Offset.X-x)>.01)Offset.X=x;
-            if(Math.Abs(Offset.Y-y)>.01)Offset.Y=y;
+            bool changeX=Math.Abs(Offset.X-x)>.01,changeY=Math.Abs(Offset.Y-y)>.01;
+            if(changeX)Offset.X=x;
+            if(changeY)Offset.Y=y;
+            return changeX||changeY;
         }
     }
     sealed class WidgetPartSurface {
         internal readonly FrameworkElement Surface;
         internal readonly List<WidgetPartBinding> Parts=new List<WidgetPartBinding>();
         internal Placement Placement;
+        internal string LiveKind;
+        internal Action LivePositionChanged;
+        internal bool LiveNeedsRebind;
+        Dictionary<string,WidgetPartPosition> liveLocations;
+        int liveLocationCount,liveLastScan,liveMissing;
         internal WidgetPartBinding Dragged;
         internal WidgetPartPosition DragPosition;
         bool listening,applying;
@@ -725,7 +768,8 @@ public partial class Desk {
         }
         internal void Track(){
             var saved=Placement.Look==null?null:Placement.Look.ElementPositions;
-            bool active=Dragged!=null||saved!=null&&Parts.Any(x=>saved.ContainsKey(x.Role));
+            bool active=Dragged!=null||saved!=null&&(LiveKind==null?Parts.Any(x=>saved.ContainsKey(x.Role)):
+                saved.Keys.Any(role=>WidgetPartCanMove(LiveKind,role)));
             if(active!=listening){
                 if(active)Surface.LayoutUpdated+=Update;
                 else Surface.LayoutUpdated-=Update;
@@ -734,6 +778,32 @@ public partial class Desk {
             Apply();
         }
         void Update(object sender,EventArgs args){Apply();}
+        bool RefreshLiveBindings(Dictionary<string,WidgetPartPosition> saved){
+            if(LiveKind==null)return false;
+            int count=saved==null?0:saved.Count;
+            int now=Environment.TickCount;
+            bool contentsChanged=false;
+            foreach(var part in Parts)if(part.Node.Visibility!=Visibility.Visible||!part.Node.IsDescendantOf(Surface)||
+                saved==null||!saved.ContainsKey(part.Role)){contentsChanged=true;break;}
+            if(!LiveNeedsRebind&&ReferenceEquals(liveLocations,saved)&&liveLocationCount==count&&!contentsChanged&&
+               (liveMissing==0||unchecked(now-liveLastScan)<500))return false;
+            LiveNeedsRebind=false;liveLocations=saved;liveLocationCount=count;liveLastScan=now;
+            var previous=Parts.ToDictionary(x=>x.Role,StringComparer.Ordinal);
+            Parts.Clear();
+            if(saved!=null&&saved.Count>0)foreach(var node in DraftPreviewNodes(Surface)){
+                var role=ReadWidgetMoveRole(node);
+                WidgetPartPosition target;
+                if(!WidgetPartCanMove(LiveKind,role)||!saved.TryGetValue(role,out target)||!ValidPartPosition(target)||
+                    Parts.Any(part=>part.Role==role))continue;
+                WidgetPartBinding old;
+                if(previous.TryGetValue(role,out old)&&ReferenceEquals(old.Node,node)){
+                    Parts.Add(old);previous.Remove(role);
+                }else Parts.Add(new WidgetPartBinding(node,role));
+            }
+            liveMissing=saved==null?0:saved.Keys.Count(role=>WidgetPartCanMove(LiveKind,role))-Parts.Count;
+            bool changed=false;foreach(var old in previous.Values)changed|=old.Move(0,0);
+            return changed;
+        }
         internal Rect Usable(){
             var border=Surface as Border;
             var margin=border==null?new Thickness(0):new Thickness(border.Padding.Left+border.BorderThickness.Left,border.Padding.Top+border.BorderThickness.Top,
@@ -755,7 +825,7 @@ public partial class Desk {
                 if(sx<=.001||sy<=.001)return false;
                 var box=new Rect(node.RenderSize);
                 var text=node as TextBlock;
-                if(text!=null&&text.TextWrapping==TextWrapping.NoWrap&&text.Text.IndexOf('\n')<0&&!String.IsNullOrEmpty(text.Text)){
+                if(text!=null&&text.Text.IndexOf('\n')<0&&!String.IsNullOrEmpty(text.Text)){
                     var formatted=new FormattedText(text.Text,UiCulture,text.FlowDirection,
                         new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,Brushes.Transparent,
                         VisualTreeHelper.GetDpi(text).PixelsPerDip);
@@ -799,18 +869,20 @@ public partial class Desk {
             try{
                 var area=Usable();
                 var saved=Placement.Look==null?null:Placement.Look.ElementPositions;
+                bool changed=RefreshLiveBindings(saved);
                 RefreshClips(saved);
                 foreach(var part in Parts){
                     WidgetPartPosition target=null;
                     if(ReferenceEquals(Dragged,part))target=DragPosition;
                     else if(saved!=null)saved.TryGetValue(part.Role,out target);
-                    if(!ValidPartPosition(target)){part.Move(0,0);continue;}
+                    if(!ValidPartPosition(target)){changed|=part.Move(0,0);continue;}
                     Rect natural;double sx,sy;
                     if(Geometry(part,out natural,out sx,out sy)){
                         var point=WidgetPartLeftTop(area,natural.Size,target);
-                        part.Move((point.X-natural.X)/sx,(point.Y-natural.Y)/sy);
+                        changed|=part.Move((point.X-natural.X)/sx,(point.Y-natural.Y)/sy);
                     }
                 }
+                if(changed&&LivePositionChanged!=null)LivePositionChanged();
             }finally{applying=false;}
         }
     }
@@ -841,41 +913,68 @@ public partial class Desk {
     static void PositionWidgetParts(FrameworkElement surface,Placement pos,params FrameworkElement[] nodes){
         for(int i=0;i<nodes.Length;i++){
             var node=nodes[i];
-            if(node!=null)PositionWidgetPart(surface,pos,node,DraftRole(node).Split(' ')[0]);
+            if(node!=null)PositionWidgetPart(surface,pos,node,ReadWidgetMoveRole(node));
         }
         var state=surface.GetValue(WidgetPartSurfaceProperty) as WidgetPartSurface;
         if(state!=null)state.Track();
     }
     static void BindDraftWidgetParts(string kind,FrameworkElement surface,Placement draft){
-        var parts=DraftPreviewNodes(surface).Where(x=>WidgetPartCanMove(kind,DraftRole(x).Split(' ')[0]))
-            .GroupBy(x=>DraftRole(x).Split(' ')[0]).Select(group=>group.First()).ToArray();
+        var parts=DraftPreviewNodes(surface).Where(x=>WidgetPartCanMove(kind,ReadWidgetMoveRole(x)))
+            .GroupBy(ReadWidgetMoveRole,StringComparer.Ordinal).Select(group=>group.First()).ToArray();
         if(parts.Length==0)return;
         surface.ClipToBounds=true;
         PositionWidgetParts(surface,draft,parts);
+    }
+    static void BindLiveWidgetParts(string id,FrameworkElement surface,Placement placement,Action moved=null){
+        var kind=WidgetKind(id);
+        if(kind=="music"||kind=="weather"||kind=="clock"||!draggablePartRoles.Any(role=>WidgetPartCanMove(id,role)))return;
+        if(placement.Look==null||placement.Look.ElementPositions==null||placement.Look.ElementPositions.Count==0){
+            var previous=surface.GetValue(WidgetPartSurfaceProperty) as WidgetPartSurface;
+            if(previous!=null&&previous.LiveKind!=null){previous.Placement=placement;previous.LiveNeedsRebind=true;previous.Track();}
+            return;
+        }
+        var state=PositionWidgetPart(surface,placement,null,null);
+        state.LiveKind=kind;
+        state.LivePositionChanged=moved;state.LiveNeedsRebind=true;
+        surface.ClipToBounds=true;
+        state.Track();
+    }
+    static WidgetPartBinding WidgetPartAt(WidgetPartSurface state,Point at){
+        if(state==null)return null;
+        WidgetPartBinding best=null;double least=Double.PositiveInfinity;
+        foreach(var entry in state.Parts){
+            var t=entry.Node as TextBlock;
+            if(t!=null&&String.IsNullOrWhiteSpace(t.Text))continue;
+            Rect box;double sx,sy;
+            if(!state.Geometry(entry,out box,out sx,out sy))continue;
+            if(entry.Offset!=null)box.Offset(entry.Offset.X*sx,entry.Offset.Y*sy);
+            if(!box.Contains(at)||box.Width*box.Height>least)continue;
+            best=entry;least=box.Width*box.Height;
+        }
+        return best;
     }
     static WidgetPartSurface InspectorPartSurface(FrameworkElement view){
         return view==null?null:DraftPreviewNodes(view).Select(x=>x.GetValue(WidgetPartSurfaceProperty) as WidgetPartSurface).FirstOrDefault(x=>x!=null);
     }
     void BindInspectorPartDrag(ContentControl preview,Action<string> activate){
         WidgetPartSurface state=null;WidgetPartBinding part=null;
-        Point press=new Point(),anchor=new Point();bool moving=false;
+        Point press=new Point(),anchor=new Point();bool moving=false;string pickedRole=null;
         Action cancel=()=>{
             if(state!=null){state.Dragged=null;state.DragPosition=null;state.Track();}
-            state=null;part=null;moving=false;preview.Cursor=Cursors.Hand;
+            state=null;part=null;moving=false;pickedRole=null;preview.Cursor=Cursors.Hand;
             if(preview.IsMouseCaptured)preview.ReleaseMouseCapture();
         };
         preview.PreviewMouseLeftButtonDown+=(sender,args)=>{
             var view=preview.Content as FrameworkElement;
             var role=DraftPickRoleAt(view,args.GetPosition(preview),preview);
-            if(role==null)return;
-            args.Handled=true;
             state=InspectorPartSurface(view);
-            string draggableRole=role=="timestamps"?"timeline":role=="lyrics"||role=="lyrics-next"?"lyrics-block":role;
-            part=state==null?null:state.Parts.FirstOrDefault(x=>x.Role==draggableRole);
+            part=state==null?null:WidgetPartAt(state,args.GetPosition(state.Surface));
+            if(role==null&&part==null)return;
+            args.Handled=true;pickedRole=role;
             if(part==null){state=null;activate(role);return;}
             press=args.GetPosition(preview);
             Rect natural;double sx,sy;
-            if(!state.Geometry(part,out natural,out sx,out sy)||!preview.CaptureMouse()){state=null;part=null;activate(role);return;}
+            if(!state.Geometry(part,out natural,out sx,out sy)||!preview.CaptureMouse()){state=null;part=null;if(role!=null)activate(role);return;}
             var at=args.GetPosition(state.Surface);
             anchor=new Point(at.X-natural.X-(part.Offset==null?0:part.Offset.X*sx),at.Y-natural.Y-(part.Offset==null?0:part.Offset.Y*sy));
         };
@@ -897,11 +996,14 @@ public partial class Desk {
         preview.PreviewMouseLeftButtonUp+=(sender,args)=>{
             if(part==null||state==null)return;
             args.Handled=true;
-            var role=part.Role=="lyrics-block"?"lyrics":part.Role;
+            var moveRole=part.Role;
+            var role=pickedRole??(moveRole=="lyrics-block"?"lyrics":moveRole);
             if(moving&&ValidPartPosition(state.DragPosition)){
                 var look=state.Placement.Look;
                 if(look.ElementPositions==null)look.ElementPositions=new Dictionary<string,WidgetPartPosition>();
-                look.ElementPositions[role]=state.DragPosition;
+                look.ElementPositions[moveRole]=state.DragPosition;
+                if(moveRole=="lyrics-block")look.ElementPositions.Remove("lyrics");
+                if(role=="background"||role=="text"||role=="accent"||moveRole.StartsWith("calendar-cell-",StringComparison.Ordinal))role=moveRole;
             }
             cancel();
             activate(role);
@@ -932,6 +1034,30 @@ public partial class Desk {
         var back=json.Deserialize<Placement>(json.Serialize(test));
         CheckStudio(back.Look.ElementPositions["time"].X==1&&back.Look.ElementPositions["time"].Y==1,
             "Widget element locations survive profile serialization");
+        var liveDraft=new Placement();liveDraft.Look.ElementPositions["widget-heading"]=new WidgetPartPosition{X=1,Y=1};
+        var contents=new StackPanel();var head=MarkWidgetMoveRole(Label("Disk free space",18,Brushes.White),"widget-heading");
+        contents.Children.Add(head);
+        var liveFixture=new Border{Child=contents,Width=310,Height=180,Padding=new Thickness(12)};
+        liveFixture.Measure(new Size(310,180));liveFixture.Arrange(new Rect(0,0,310,180));liveFixture.UpdateLayout();
+        BindLiveWidgetParts("s12-disks",liveFixture,liveDraft);
+        var dynamicState=InspectorPartSurface(liveFixture);
+        CheckStudio(dynamicState!=null&&dynamicState.Parts.Count==1&&head.RenderTransform is TransformGroup,
+            "Live elements get saved coordinates using the same semantic key as their preview");
+        var nextHead=MarkWidgetMoveRole(Label("New disk reading",18,Brushes.White),"widget-heading");
+        contents.Children.Clear();contents.Children.Add(nextHead);liveFixture.UpdateLayout();dynamicState.Apply();
+        CheckStudio(dynamicState.Parts.Count==1&&ReferenceEquals(dynamicState.Parts[0].Node,nextHead)&&nextHead.RenderTransform is TransformGroup,
+            "A refreshed widget applies saved coordinates to new content rather than retaining stale controls");
+        var calendarDraft=p.Layout["calendar"].Draft();
+        calendarDraft.Look.CalendarView="month";calendarDraft.Look.Parts["weekdays"]=true;
+        calendarDraft.Look.ElementPositions["calendar-cell-18"]=new WidgetPartPosition{X=1,Y=1};
+        var calendarView=DraftPreview("calendar",calendarDraft,true,true,true);
+        calendarView.Measure(new Size(430,470));calendarView.Arrange(new Rect(calendarView.DesiredSize));calendarView.UpdateLayout();
+        var calendarState=InspectorPartSurface(calendarView);calendarState.Apply();
+        CheckStudio(calendarState.Parts.Count(x=>x.Role.StartsWith("calendar-cell-",StringComparison.Ordinal))==49&&
+            calendarState.Parts.Single(x=>x.Role=="calendar-cell-18").Offset!=null&&
+            calendarState.Parts.Single(x=>x.Role=="calendar-cell-19").Offset==null&&
+            CopyWidgetPartPositions(calendarDraft.Look.ElementPositions).ContainsKey("calendar-cell-18"),
+            "A single calendar cell can move without moving another cell and survives saving");
         var music=p.Layout["music"].Draft();
         music.Title=music.Artist=music.Art=music.Player=music.Controls=music.TrackBar=music.Volume=true;
         music.Look.PlayerLayout="classic";music.Look.VolumeAlignment="right";music.StudioLyrics=true;

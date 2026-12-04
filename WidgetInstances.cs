@@ -334,7 +334,7 @@ public partial class Desk {
         }
         if(kind=="network"){BuildNetworkHealthWidget(body,pos);return true;}
         if(kind=="pulse"){
-            var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(heading);
+            var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(MarkWidgetMoveRole(heading,"widget-heading"));
             var rows=new PulseRow[PulseMetricCount];for(int i=0;i<rows.Length;i++)rows[i]=NewPulseRow(body,i);
             replicaReadouts[id]=()=>PaintPulseRows(pos,heading,rows);return true;
         }
@@ -600,12 +600,12 @@ public partial class Desk {
         readonly Button add,undo;
         TodayTaskItem removed;int removedIndex;
         internal TaskReplica(Desk owner,StackPanel body,Placement placement){
-            desk=owner;pos=placement;heading=StudioTitle("",17);body.Children.Add(heading);
-            progressText=Label("",11,StudioText);body.Children.Add(progressText);body.Children.Add(progress);
+            desk=owner;pos=placement;heading=StudioTitle("",17);body.Children.Add(MarkWidgetMoveRole(heading,"widget-heading"));
+            progressText=Label("",11,StudioText);body.Children.Add(MarkWidgetMoveRole(progressText,"widget-caption"));body.Children.Add(MarkWidgetMoveRole(progress,"widget-progress"));
             var input=new DockPanel{Margin=new Thickness(0,5,0,6)};
             add=StudioButton("＋",Add,true);add.Name="TodayTasksAdd";add.Padding=new Thickness(8,3,8,3);
             AutomationLabel(add,L("Добавить задачу","Add a task"));DockPanel.SetDock(add,Dock.Right);input.Children.Add(add);
-            AutomationLabel(entry,L("Новая задача","New task"));input.Children.Add(entry);body.Children.Add(input);
+            AutomationLabel(entry,L("Новая задача","New task"));input.Children.Add(entry);body.Children.Add(MarkWidgetMoveRole(input,"widget-input"));
             entry.TextChanged+=(sender,args)=>PaintInput();
             entry.KeyDown+=(sender,args)=>{if(args.Key==Key.Enter){Add();args.Handled=true;}};
             body.Children.Add(new ScrollViewer{Content=rows,MaxHeight=165,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
@@ -661,7 +661,7 @@ public partial class Desk {
                     desk.StyleTodayTaskRow(field,pos,item);PaintProgress();desk.TodayTasksMutated();
                     if(done&&!TodayTaskSettings(pos).ShowCompleted)Paint();
                 };
-                mark.Checked+=(sender,args)=>toggle();mark.Unchecked+=(sender,args)=>toggle();rows.Children.Add(row);
+                mark.Checked+=(sender,args)=>toggle();mark.Unchecked+=(sender,args)=>toggle();rows.Children.Add(MarkWidgetMoveRole(row,IndexedMoveRole("widget-row-",rows.Children.Count)));
             }
         }
     }
@@ -685,14 +685,14 @@ public partial class Desk {
             desk=owner;window=tile;pos=settingsValue;
             var header=new DockPanel{Margin=new Thickness(0,0,0,5)};
             settings=StudioButton("⚙",()=>{if(chart!=null)ClosePlot();else desk.EditWidget(instance);});
-            AutomationLabel(settings,L("Настроить курсы валют","Customize exchange rates"));DockPanel.SetDock(settings,Dock.Right);header.Children.Add(settings);
+            AutomationLabel(settings,L("Настроить курсы валют","Customize exchange rates"));DockPanel.SetDock(settings,Dock.Right);header.Children.Add(MarkWidgetMoveRole(settings,"widget-action-0"));
             expand=StudioButton("↗",ExpandPlot);AutomationLabel(expand,L("Открыть большой график","Open larger chart"));
-            expand.Visibility=Visibility.Collapsed;DockPanel.SetDock(expand,Dock.Right);header.Children.Add(expand);
+            expand.Visibility=Visibility.Collapsed;DockPanel.SetDock(expand,Dock.Right);header.Children.Add(MarkWidgetMoveRole(expand,"widget-action-2"));
             refresh=StudioButton("↻",()=>desk.RequestMarketRefresh(true));AutomationLabel(refresh,L("Обновить котировки","Refresh rates"));
-            DockPanel.SetDock(refresh,Dock.Right);header.Children.Add(refresh);
-            heading=StudioTitle("",16);heading.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(heading);body.Children.Add(header);
+            DockPanel.SetDock(refresh,Dock.Right);header.Children.Add(MarkWidgetMoveRole(refresh,"widget-action-1"));
+            heading=StudioTitle("",16);heading.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(MarkWidgetMoveRole(heading,"widget-heading"));body.Children.Add(header);
             list.Children.Add(cells);
-            status=Label("",10,StudioMuted);status.TextWrapping=TextWrapping.Wrap;list.Children.Add(status);body.Children.Add(list);
+            status=Label("",10,StudioMuted);status.TextWrapping=TextWrapping.Wrap;list.Children.Add(MarkWidgetMoveRole(status,"widget-status"));body.Children.Add(list);
             body.Children.Add(detail);
             window.SizeChanged+=(sender,args)=>FitPlot();
             window.IsVisibleChanged+=(sender,args)=>{if(!window.IsVisible)ClosePlot();};
