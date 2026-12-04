@@ -72,7 +72,7 @@ public partial class Desk {
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){
         var pos=p.Layout[id];pos.Visible=!pos.Visible;
-        if(pos.Visible){if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
+        if(pos.Visible){if(!IsDesignSelfTest&&!WidgetsSuppressed&&!TileHiddenByMusicIdle(id,pos))tiles[id].Show();} else {if(IsNote(id))notes[id].Flush();tiles[id].Hide();}
         Sync(id);Filter();Save();Tick();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
     }
     static Size ResponsiveTileBaseline(string id,Placement pos){
@@ -181,7 +181,7 @@ public partial class Desk {
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(id,w,shell,pos);
         MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
-        tiles[id]=w;RefreshWidgetPointerSurface(id,w,pos);w.SourceInitialized+=(sender,args)=>RefreshWidgetPointerSurface(id,w,pos);WireTile(w);WatchZoneWindow(id,w);
+        tiles[id]=w;RefreshWidgetPointerSurface(id,w,pos);w.SourceInitialized+=(sender,args)=>RefreshWidgetPointerSurface(id,w,pos);WireTile(w);WatchZoneWindow(id,w);RegisterIdleMusicView(id,w,shell,stack);
     }
     void ApplyTheme(){
         ApplyAppPalette();section.Foreground=StudioText;Background=StudioBase;

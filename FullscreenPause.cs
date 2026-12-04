@@ -116,8 +116,9 @@ public partial class Desk {
     }
     void UpdateSuppressedWindows(){
         if(IsDesignSelfTest)return;
+        RefreshMusicInactivity(false);
         foreach(var entry in tiles){
-            if(!WidgetsSuppressed&&p.Layout[entry.Key].Visible){if(!entry.Value.IsVisible)entry.Value.Show();}
+            if(!WidgetsSuppressed&&p.Layout[entry.Key].Visible&&!TileHiddenByMusicIdle(entry.Key,p.Layout[entry.Key])){if(!entry.Value.IsVisible)entry.Value.Show();}
             else if(entry.Value.IsVisible){
                 if(IsNote(entry.Key))notes[entry.Key].Flush();
                 entry.Value.Hide();

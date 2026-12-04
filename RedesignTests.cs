@@ -562,7 +562,7 @@ public partial class Desk {
             CheckStudio(ReadTimedLyrics("[00:99]invalid").Length==0&&TimedIndex(synced,20)==3&&synced[3].Text=="","Invalid timestamp and blank line");
             CheckStudio(LyricsServiceUrl("Sound & Light","A B","Demo",62).Contains("Sound%20%26%20Light"),"Lyrics query encoding");
             d.CheckLyricPresentation();
-            d.CheckBufferedTrackHandoff();
+            d.CheckBufferedTrackHandoff();d.CheckMusicInactivity();
             d.CheckMusicCoverRadius();
             d.CheckMusicLayoutPresets();
             d.CheckMusicWaves(Path.GetDirectoryName(Path.GetFullPath(path)));

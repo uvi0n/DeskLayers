@@ -278,7 +278,7 @@ public partial class Desk : Window {
         PaintMusicArtwork();PaintReplicaMusic(CurrentMediaSeconds());
         if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();
         if(updatePlayback){UpdatePlayer();return;}
-        RefreshMusicScenery();
+        RefreshMusicInactivity();RefreshMusicScenery();
         if(!readingTrack){RenderStudioLyrics(CurrentMediaSeconds());CheckAutoLyrics();}
     }
 
@@ -381,10 +381,10 @@ public partial class Desk : Window {
         finally{marketRefreshRunning=false;if(!fullscreenPaused&&!work.IsCancellationRequested)RefreshMarketViews();else nextMarketRefresh=DateTime.MinValue;}
     }
     void Tick() {
-        minute.Stop(); if(WidgetsSuppressed)return; UpdateClock(); UpdateExtras(); if(WidgetKindOnDesktop("weather") && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
+        minute.Stop(); if(WidgetsSuppressed)return; UpdateClock(); UpdateExtras(); if((WidgetKindOnDesktop("weather")||IdleMusicUses("weather")) && p.City.Length>0 && DateTime.UtcNow>=retry && (!p.WeatherConditionChecked||(DateTime.UtcNow-p.Updated).TotalMinutes>=30)) FetchWeather();
         if(HasMarketsOnDesktop())RequestMarketRefresh();
         RefreshSystemWidgetDemand();
-        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && WidgetKind(pair.Key)!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
+        minute.Interval=TimeSpan.FromMilliseconds(60010-DateTime.Now.TimeOfDay.TotalMilliseconds%60000); if(IdleMusicUses("weather")||IdleMusicUses("clock")||p.Layout.Any(pair=>tiles.ContainsKey(pair.Key) && WidgetKind(pair.Key)!="music" && !IsNote(pair.Key) && pair.Value.Visible)) minute.Start();
     }
     async void FetchWeather() {
         if(fetching||IsDesignSelfTest||fullscreenPaused)return;fetching=true;int id=locationRequest;var work=BackgroundWorkToken;
