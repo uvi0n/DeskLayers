@@ -29,6 +29,179 @@ public partial class Desk {
     HaloPalette displayedHalo,sampledHalo=new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
     BitmapSource seenCover;
     DispatcherTimer deferMissingHalo;
+
+    const string CoverPaletteFlag="music-cover-palette";
+    BitmapSource currentPaletteArt;
+    Color? currentPaletteColor;
+    DispatcherTimer coverPaletteSettle;
+    readonly CoverCardTint primaryCoverCardTint=new CoverCardTint();
+    Brush primaryAlbumFill;
+    bool mainHadCoverPalette;
+    static bool UsesCoverPalette(Placement pos){
+        bool enabled;
+        return pos!=null&&pos.Look!=null&&pos.Look.Parts!=null&&pos.Look.Parts.TryGetValue(CoverPaletteFlag,out enabled)&&enabled;
+    }
+    static bool CoverPaletteMayTint(Placement pos,string theme){
+        return UsesCoverPalette(pos)&&WidgetThemeBackgroundActive(pos)&&theme!="Pixel Arcade"&&WidgetColor(pos,"background")==null;
+    }
+    static Color CoverBaseColor(Color original,Color cover){
+        return HaloMix(original,cover,.25);
+    }
+    static Color CoverAccentColor(Color cover,Color original,Color contrastAgainst){
+        return ReadableWidgetTone(HaloMix(cover,original,.22),contrastAgainst);
+    }
+    Brush ResolveCoverInk(Placement pos,string theme,Brush fallback,bool accent){
+        var ink=fallback as SolidColorBrush;
+        if(!UsesCoverPalette(pos)||ink==null)return fallback;
+        var selected=currentPaletteColor??(art==null?(Color?)null:PreviewAlbumColor(art));
+        if(!selected.HasValue)return fallback;
+        var source=selected.Value;
+        Color bg;
+        if(CoverPaletteMayTint(pos,theme))bg=CoverBaseColor(ColorBrush(Palette(theme).WidgetTop).Color,source);
+        else if(pos.Material=="Сплошной цвет")bg=ColorBrush(WidgetColor(pos,"background")??"#222931").Color;
+        else if(pos.Material=="Стекло"||pos.Material=="Пиксель")bg=ColorBrush("#253345").Color;
+        else if(WidgetThemeBackgroundActive(pos))bg=ColorBrush(WidgetColor(pos,"background")??Palette(theme).WidgetTop).Color;
+        else return accent?new SolidColorBrush(HaloMix(ink.Color,source,.28)):fallback; // Keep main ink and transparency intact.
+        var color=accent?CoverAccentColor(source,ink.Color,bg):ReadableWidgetTone(ink.Color,bg);
+        return new SolidColorBrush(color);
+    }
+    sealed class CoverCardTint {
+        readonly SolidColorBrush brush=new SolidColorBrush();
+        Color? target;
+        internal Brush Resolve(Placement pos,string theme,Brush background,Color? cover,bool animate){
+            if(!cover.HasValue||!CoverPaletteMayTint(pos,theme)){Reset();return background;}
+            var fill=background as SolidColorBrush;
+            if(fill==null){Reset();return background;}
+            var next=CoverBaseColor(fill.Color,cover.Value);
+            brush.Opacity=fill.Opacity;
+            if(target==next)return brush;
+            var old=brush.Color;bool had=target.HasValue;target=next;
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,null);brush.Color=next;
+            if(had&&animate&&old!=next)brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(old,next,TimeSpan.FromMilliseconds(240)){FillBehavior=FillBehavior.Stop},HandoffBehavior.SnapshotAndReplace);
+            return brush;
+        }
+        void Reset(){
+            if(!target.HasValue)return;
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,null);target=null;
+        }
+    }
+    bool CoverLookCanAnimate(Window window){
+        return !IsDesignSelfTest&&p.StudioMotion&&SystemParameters.ClientAreaAnimation&&!WidgetsSuppressed&&window!=null&&window.IsVisible;
+    }
+    void StopCoverPaletteSettle(){if(coverPaletteSettle!=null)coverPaletteSettle.Stop();}
+    void WaitForCoverPalette(){
+        if(IsDesignSelfTest)return;
+        if(coverPaletteSettle==null){
+            coverPaletteSettle=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(900)};
+            coverPaletteSettle.Tick+=(s,e)=>{coverPaletteSettle.Stop();RefreshMusicScenery(true);};
+        }
+        if(!coverPaletteSettle.IsEnabled)coverPaletteSettle.Start();
+    }
+    bool RefreshCoverPaletteSource(bool missingExpired){
+        if(!UsesCoverPalette(p.Layout["music"])&&!replicaMusic.Values.Any(view=>UsesCoverPalette(view.Pos))){
+            StopCoverPaletteSettle();currentPaletteArt=null;currentPaletteColor=null;return false;
+        }
+        if(art==null&&currentPaletteArt!=null&&presentedMedia!=null&&!missingExpired&&!IsDesignSelfTest&&!WidgetsSuppressed){
+            WaitForCoverPalette();return false;
+        }
+        StopCoverPaletteSettle();
+        if(Object.ReferenceEquals(art,currentPaletteArt))return false;
+        currentPaletteArt=art;
+        currentPaletteColor=art==null?(Color?)null:VisualTone(art,new Rect(0,0,1,1),Colors.SlateGray);
+        return true;
+    }
+    void RefreshMainCoverAppearance(Placement pos,Window window,bool themeChanged){
+        bool wanted=UsesCoverPalette(pos);
+        bool applied=wanted&&currentPaletteColor.HasValue;
+        var next=primaryCoverCardTint.Resolve(pos,WidgetTheme(pos),musicBase,wanted?currentPaletteColor:null,CoverLookCanAnimate(window));
+        if(!ReferenceEquals(next,primaryAlbumFill)){primaryAlbumFill=next;musicCombined=null;}
+        if(window!=null&&title!=null&&(applied||mainHadCoverPalette)&&
+            (themeChanged||applied!=mainHadCoverPalette)){
+            // Repaint roles, not the widget tree. Explicit role/unified colors still win.
+            var ink=WidgetBrush(pos,"text",ThemeWidgetInk(pos));var accent=ThemeWidgetAccent(pos);
+            ApplySpecificLook("music",window,musicLight,pos,ink,accent);
+            if(liveWave!=null)liveWave.SetLook(pos,ink,accent);
+            foreach(var hud in DraftPreviewNodes(musicLight).OfType<TriptychHud>())hud.UpdateInk(ink,accent);
+        }
+        mainHadCoverPalette=applied;
+    }
+    void CheckCoverPaletteMode(){
+        var fixture=new Placement();
+        CheckStudio(!UsesCoverPalette(fixture),"Cover styling is opt-in");
+        fixture.Look.Parts[CoverPaletteFlag]=true;
+        var restored=json.Deserialize<Placement>(json.Serialize(fixture.Draft()));
+        CheckStudio(UsesCoverPalette(restored)&&CoverPaletteMayTint(restored,"Sage"),"Music cover mode survives saving and duplication");
+        var a=Color.FromRgb(204,45,33);var b=Color.FromRgb(23,87,222);
+        var baseColor=Color.FromRgb(26,35,47);var tint=new CoverCardTint();
+        var original=new SolidColorBrush(baseColor);
+        var red=(SolidColorBrush)tint.Resolve(fixture,"Sage",original,a,false);
+        var old=red.Color;
+        var blue=(SolidColorBrush)tint.Resolve(fixture,"Sage",original,b,true);
+        CheckStudio(ReferenceEquals(red,blue)&&old!=CoverBaseColor(baseColor,b)&&blue.HasAnimatedProperties&&
+            WidgetColorContrast(CoverAccentColor(b,Colors.White,CoverBaseColor(baseColor,b)),CoverBaseColor(baseColor,b))>=4.5,
+            "Track colors transition without replacing the brush, and accent contrast stays readable");
+        fixture.Look.Colors["background"]="#123456";
+        CheckStudio(ReferenceEquals(tint.Resolve(fixture,"Sage",original,b,false),original),"Manual background keeps priority");
+        fixture.Look.Colors.Remove("background");fixture.Material="Прозрачно";
+        CheckStudio(ReferenceEquals(tint.Resolve(fixture,"Sage",Brushes.Transparent,b,false),Brushes.Transparent),"Cover mode preserves transparent material");
+        fixture.Material=null;fixture.Look.Colors["unified-ink"]="#ABCDEF";
+        var saved=currentPaletteColor;currentPaletteColor=b;
+        try{
+            CheckStudio(((SolidColorBrush)ThemeWidgetAccent(fixture)).Color==ColorBrush("#ABCDEF").Color,"Custom text and accent overrides keep priority");
+        }finally{currentPaletteColor=saved;}
+    }
+    BitmapSource previewPaletteArt;
+    Color cachedPreviewPalette;
+    Color PreviewAlbumColor(BitmapSource image){
+        if(ReferenceEquals(image,currentPaletteArt)&&currentPaletteColor.HasValue)return currentPaletteColor.Value;
+        if(!ReferenceEquals(image,previewPaletteArt)){previewPaletteArt=image;cachedPreviewPalette=VisualTone(image,new Rect(0,0,1,1),Colors.SlateGray);}
+        return cachedPreviewPalette;
+    }
+
+    static BitmapSource AlbumPaletteProofArtwork(bool warm){
+        var visual=new DrawingVisual();
+        Color start=warm?Color.FromRgb(251,119,82):Color.FromRgb(47,113,225);
+        Color end=warm?Color.FromRgb(125,40,82):Color.FromRgb(32,42,106);
+        using(var dc=visual.RenderOpen()){
+            dc.DrawRectangle(new LinearGradientBrush(start,end,53),null,new Rect(0,0,96,96));
+            var shape=new SolidColorBrush(Color.FromArgb(190,245,242,219));
+            dc.DrawEllipse(shape,null,new Point(63,28),12,12);
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(155,20,19,37)),null,Geometry.Parse("M0,70 L27,39 54,65 73,47 96,69 96,96 0,96 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(180,21,24,46)),null,Geometry.Parse("M0,83 L32,65 52,80 72,69 96,81 96,96 0,96 Z"));
+        }
+        var bitmap=new RenderTargetBitmap(96,96,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);bitmap.Freeze();return bitmap;
+    }
+    void SaveAlbumPaletteProof(string path){
+        var oldArt=art;var oldTitle=status;var oldArtist=performer;var oldTone=currentPaletteColor;
+        try{
+            currentPaletteColor=null;status="Night Drive";performer="Slot Sessions";
+            var root=new StackPanel{Background=ColorBrush("#11161F"),Width=1032,Height=348};
+            var title=Caption("Цвет по обложке",26,ColorBrush("#F1F5F9"),true);title.Margin=new Thickness(25,21,0,4);root.Children.Add(title);
+            var subtitle=Caption("Предпросмотр плеера Slot",13,ColorBrush("#AAB9C9"),false);subtitle.Margin=new Thickness(25,0,0,19);root.Children.Add(subtitle);
+            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(18,0,12,0)};root.Children.Add(row);
+            var settings=new Placement{Theme="Midnight",StudioMusicArt=false,StudioMusicGlow=false,StudioLyrics=false,Art=true,Title=true,Artist=true,TrackBar=true,Volume=false,Controls=true,Player=false};
+            Brush first=null,second=null,third=null;
+            for(int i=0;i<3;i++){
+                art=AlbumPaletteProofArtwork(i!=2);
+                settings.Look.Parts[CoverPaletteFlag]=i!=0;
+                var render=(Border)DraftPreview("music",settings.Draft(),true,true,true);
+                render.Width=315;
+                var text=i==0?"Выкл.":i==1?"Вкл. · тёплая обложка":"Вкл. · холодная обложка";
+                var stack=new StackPanel{Margin=new Thickness(7,0,7,0)};
+                var caption=Caption(text,14,ColorBrush("#D0DCE7"),true);
+                caption.Margin=new Thickness(2,0,0,9);stack.Children.Add(caption);stack.Children.Add(render);row.Children.Add(stack);
+                if(i==0)first=render.Background;else if(i==1)second=render.Background;else third=render.Background;
+            }
+            CheckStudio(new[]{first,second,third}.OfType<SolidColorBrush>().Select(b=>b.Color).Distinct().Count()==3,
+                "Production music preview changes frame color only when opted in and distinguishes two covers");
+            root.Measure(new Size(1032,348));root.Arrange(new Rect(0,0,1032,348));root.UpdateLayout();
+            var img=new RenderTargetBitmap(1032,348,96,96,PixelFormats.Pbgra32);img.Render(root);
+            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(img));
+            using(var output=File.Create(path))png.Save(output);
+            GC.KeepAlive(root);
+        }finally{art=oldArt;status=oldTitle;performer=oldArtist;currentPaletteColor=oldTone;}
+    }
     static Color VisualTone(BitmapSource image,Rect crop,Color fallback){
         if(image==null)return fallback;
         try{
@@ -73,7 +246,7 @@ public partial class Desk {
         }
     }
     void ResetMusicBase(Brush background){
-        musicBase=background;musicCombined=null;
+        musicBase=background;primaryAlbumFill=null;musicCombined=null;
     }
     static Brush FullCardGlow(Brush background,params Brush[] glows){
         var group=new DrawingGroup();using(var dc=group.Open()){
@@ -177,13 +350,19 @@ public partial class Desk {
         }
         if(musicHalo!=null&&brightHaloAnimated)SetBrightHaloPulse(musicHalo,false);
         musicHalo=null;musicCombined=null;hasAmbientColor=false;visualAnimated=false;brightHaloAnimated=false;
-        if(!Object.ReferenceEquals(musicLight.Background,musicBase))musicLight.Background=musicBase??StudioNeutral;
+        var fill=primaryAlbumFill??musicBase;
+        if(!Object.ReferenceEquals(musicLight.Background,fill))musicLight.Background=fill??StudioNeutral;
     }
-    void RefreshMusicScenery(){
-        foreach(var copy in replicaMusic.Values)copy.SyncCoverPulse();
+    void RefreshMusicScenery(){RefreshMusicScenery(false);}
+    void RefreshMusicScenery(bool missingCoverExpired){
+        if(quitting)return;
+        bool changed=RefreshCoverPaletteSource(missingCoverExpired);
+        foreach(var copy in replicaMusic.Values){if(changed)copy.RefreshCoverAppearance(true);copy.SyncCoverPulse();}
         if(musicLight==null)return;
         var pos=p.Layout["music"];Window tile;
-        bool shown=!WidgetsSuppressed&&pos.Visible&&tiles.TryGetValue("music",out tile)&&tile.IsVisible;
+        tiles.TryGetValue("music",out tile);
+        RefreshMainCoverAppearance(pos,tile,changed);
+        bool shown=!WidgetsSuppressed&&pos.Visible&&tile!=null&&tile.IsVisible;
         if(!shown||!AllowMusicGlow(pos)){ReleaseMusicHalo();return;}
         if(art!=null||!pos.StudioMusicArt){StopMissingHaloWait();missingHaloSourceExpired=false;}
         if(pos.StudioMusicArt&&!Object.ReferenceEquals(art,seenCover)){
@@ -215,7 +394,7 @@ public partial class Desk {
         }
         if(pulse!=brightHaloAnimated){SetBrightHaloPulse(musicHalo,pulse);brightHaloAnimated=pulse;}
         visualAnimated=animate;
-        if(musicCombined==null)musicCombined=FullCardGlow(musicBase,musicHalo.Main,musicHalo.Edge);
+        if(musicCombined==null)musicCombined=FullCardGlow(primaryAlbumFill??musicBase,musicHalo.Main,musicHalo.Edge);
         if(!Object.ReferenceEquals(musicLight.Background,musicCombined))musicLight.Background=musicCombined;
     }
     void CheckAmbientHalo(){
@@ -330,6 +509,12 @@ public partial class Desk {
         CheckStudio(MusicCoverRoundPercent(restored)==61,"Artwork roundness persists");
     }
     void StudioMusicOptions(StackPanel box,Placement draft,Action redraw){
+        box.Children.Add(StudioTitle(L("Цвета плеера","Player colors"),16));
+        var trackPalette=Option(box,L("Цвета по обложке трека","Match track cover colors"),UsesCoverPalette(draft));
+        trackPalette.Name="MusicCoverPalette";
+        trackPalette.ToolTip=L("Меняет акценты и цвет фона темы при смене обложки. Ручные цвета и выбранный материал сохраняются.","Updates accents and tints the theme background when cover art changes. Explicit colors and materials are kept.");
+        Action setPalette=()=>{draft.Look.Parts[CoverPaletteFlag]=trackPalette.IsChecked==true;redraw();};
+        trackPalette.Checked+=(s,e)=>setPalette();trackPalette.Unchecked+=(s,e)=>setPalette();
         box.Children.Add(StudioTitle(L("Подсветка плеера","Player glow"),16));
         box.Children.Add(Label(L("Свет в цвет обложки. На сплошном и прозрачном фоне подсветка отключена.","Match the album art. Glow is off on solid and transparent backgrounds."),12,StudioMuted));
         var artColor=Option(box,L("Свет в цвет обложки","Use album art colors"),draft.StudioMusicArt);
@@ -350,7 +535,11 @@ public partial class Desk {
         foreach(var c in new[]{artColor,animation,bright}){c.Checked+=(s,e)=>flags();c.Unchecked+=(s,e)=>flags();}
         strength.ValueChanged+=(s,e)=>flags();
     }
-    static void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
+    void MusicSceneryPreview(Border frame,StackPanel foreground,Placement draft,BitmapSource image){
+        if(UsesCoverPalette(draft)&&image!=null&&CoverPaletteMayTint(draft,WidgetTheme(draft))){
+            var fill=frame.Background as SolidColorBrush;
+            if(fill!=null)frame.Background=new SolidColorBrush(CoverBaseColor(fill.Color,PreviewAlbumColor(image))){Opacity=fill.Opacity};
+        }
         if(!AllowMusicGlow(draft))return;
         var palette=draft.StudioMusicArt?SampleHaloPalette(image):new HaloPalette(DefaultHaloColor,DefaultHaloEdge);
         var halo=new LiveHalo();SetHaloPalette(halo,palette,MusicCoverGlowAmount(draft),false,IsBrightCoverGlow(draft)&&draft.StudioMusicArt);

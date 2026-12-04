@@ -630,7 +630,7 @@ public partial class Desk {
             log.Add("PASS named presets, duplicate name guard and safe restore");
             d.CheckDesktopGrid();CheckDesktopMapScaledVisual();log.Add("PASS clock pixels match desktop at custom scales below and above 100%");
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
-            d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckIndependentThemeAndMaterial();
+            d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckCoverPaletteMode();d.SaveAlbumPaletteProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"music-cover-colors.png"));d.CheckIndependentThemeAndMaterial();
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);

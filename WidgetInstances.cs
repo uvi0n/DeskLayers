@@ -427,6 +427,7 @@ public partial class Desk {
         readonly LyricView lyrics=new LyricView();
         readonly System.Windows.Shapes.Path speaker;
         Brush ink,accent,transportInk,baseFill;
+        readonly CoverCardTint cardTint=new CoverCardTint();
         BitmapSource lastArt;string layout,slot,volumeDock,sourcePosition,lastLine;
         RadialGradientBrush coverGlow;
         bool coverPulseMoving;
@@ -463,12 +464,28 @@ public partial class Desk {
             try{var times=item.GetTimelineProperties();await item.TryChangePlaybackPositionAsync(times.StartTime.Ticks+(long)((times.EndTime-times.StartTime).Ticks*fraction));}
             catch(Exception){}desk.UpdatePlayer();
         }
-        internal void Apply(){
+        void ApplyCoverRoles(){
             var pos=Pos;
             ink=WidgetBrush(pos,"text",desk.ThemeWidgetInk(pos));accent=desk.ThemeWidgetAccent(pos);transportInk=WidgetBrush(pos,"transport",ink);
             title.Foreground=WidgetBrush(pos,"title",ink);artist.Foreground=WidgetBrush(pos,"artist",accent);
             source.Foreground=WidgetBrush(pos,"player-name",accent);
             seek.Foreground=elapsed.Foreground=total.Foreground=WidgetBrush(pos,"timeline",accent);speaker.Stroke=volumeSlider.Foreground=transportInk;
+            if(wave!=null)wave.SetLook(pos,ink,accent);
+            lyrics.SetLook(pos,ink,accent);teaser.Foreground=WidgetBrush(pos,"lyrics-next",accent);
+            foreach(var hud in columns.Children.OfType<TriptychHud>())hud.UpdateInk(ink,accent);
+        }
+        internal void RefreshCoverAppearance(bool updateRoles){
+            var pos=Pos;
+            var fill=cardTint.Resolve(pos,desk.WidgetTheme(pos),baseFill,desk.currentPaletteColor,desk.CoverLookCanAnimate(window));
+            if(updateRoles&&UsesCoverPalette(pos))ApplyCoverRoles();
+            if(!ReferenceEquals(lastArt,desk.art)||!ReferenceEquals(frame.Background,fill)&&!AllowMusicGlow(pos)||updateRoles&&UsesCoverPalette(pos)){
+                lastArt=desk.art;ReleaseCopyGlow();
+                frame.Background=AllowMusicGlow(pos)&&lastArt!=null?FrostMusicCopy(fill,lastArt,pos,out coverGlow):fill;
+            }
+        }
+        internal void Apply(){
+            var pos=Pos;
+            ApplyCoverRoles();
             volume.HorizontalAlignment=VolumeRowPlacement(pos);SetMusicVolumeSize(volumeSlider,pos);mute.Width=IsInlineMusicVolume(pos)&&pos.Controls?25:Double.NaN;
             var key=MusicLayoutKey(pos);var waveSlot=MusicWaveSlot(pos);
             var dock=IsInlineMusicVolume(pos)&&pos.Controls&&pos.Volume?VolumeAlignmentKey(pos):null;
@@ -485,7 +502,7 @@ public partial class Desk {
             SetMusicControlMargins(pos,timeline,buttons);
             if(wave!=null)wave.SetLook(pos,ink,accent);
             lyrics.SetDivider(ShowMusicLyricsDivider(pos));lyrics.SetLook(pos,ink,accent);teaser.Foreground=WidgetBrush(pos,"lyrics-next",accent);previousLyric=-1;
-            baseFill=frame.Background;lastArt=null;ReleaseCopyGlow();
+            baseFill=frame.Background;lastArt=null;ReleaseCopyGlow();RefreshCoverAppearance(true);
             Paint(desk.CurrentMediaSeconds());desk.SyncCurrentWaves();
         }
         internal void Paint(double seconds){
@@ -495,10 +512,7 @@ public partial class Desk {
             source.Text=desk.playerName==null?"":desk.playerName.Text;
             title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);source.Visibility=ShowIf(pos.Player);
             cover.Visibility=ShowIf(pos.Art);cover.Source=(ImageSource)desk.art??neutralMusicCover.Value;
-            if(!ReferenceEquals(lastArt,desk.art)||!ReferenceEquals(frame.Background,baseFill)&&!AllowMusicGlow(pos)){
-                lastArt=desk.art;ReleaseCopyGlow();
-                frame.Background=AllowMusicGlow(pos)&&lastArt!=null?FrostMusicCopy(baseFill,lastArt,pos,out coverGlow):baseFill;
-            }
+            RefreshCoverAppearance(false);
             SyncCoverPulse();
             var controlStyle=TransportStyle(pos);
             Symbol(previous,L("Предыдущий трек","Previous track"),prevGeometry,false,controlStyle,transportInk,pos);
