@@ -631,6 +631,7 @@ public partial class Desk {
             d.CheckDesktopGrid();CheckDesktopMapScaledVisual();log.Add("PASS clock pixels match desktop at custom scales below and above 100%");
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
             d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckCoverPaletteMode();d.SaveAlbumPaletteProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"music-cover-colors.png"));d.CheckIndependentThemeAndMaterial();d.CheckAdaptiveWallpaperGeometry();d.SaveAdaptiveWallpaperFixture(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"38-adaptive-wallpaper.png"));
+            d.SaveDesktopPanelGlassProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"desktop-panel-glass.png"));
             d.ShowStudioPlacements();measure();capture("21-wallpaper-map");
             d.CheckWallpaperLibrary();
             var wallpaperStill=DesktopWallpaperInstall.RenderStaticArt(WallpaperCardBrush(FindWallpaperCard("moon")),320,180);
@@ -689,7 +690,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.16","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.17","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

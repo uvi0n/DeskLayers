@@ -386,7 +386,7 @@ public partial class Desk {
         double width=Bound(window.Width/scaledW,.01,1-x),height=Bound(window.Height/scaledH,.01,1-y);
         return new Rect(x,y,width,height);
     }
-    static Brush FrostedWallpaper(Placement draft,Window window){
+    static Brush GlassWallpaperBrush(Placement draft,Window window,double opacity){
         var source=SoftWallpaper(window!=null&&!IsDesignSelfTest);
         Rect crop;
         if(window!=null){
@@ -395,7 +395,10 @@ public partial class Desk {
             double height=Math.Max(window.MinHeight,double.IsNaN(window.Height)?window.ActualHeight:Math.Max(window.Height,window.ActualHeight));
             crop=GlassCrop(bounds,new Rect(draft.X,draft.Y,Math.Max(width,1),Math.Max(height,1)),new Size(source.PixelWidth,source.PixelHeight));
         }else crop=new Rect(.22,.2,.56,.58);
-        var image=new ImageBrush(source){Viewbox=crop,ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Stretch=Stretch.Fill,Opacity=.38};
+        return new ImageBrush(source){Viewbox=crop,ViewboxUnits=BrushMappingMode.RelativeToBoundingBox,Stretch=Stretch.Fill,Opacity=opacity};
+    }
+    static Brush FrostedWallpaper(Placement draft,Window window){
+        var image=GlassWallpaperBrush(draft,window,.38);
         var gloss=new LinearGradientBrush(ColorBrush("#AD425364").Color,ColorBrush("#E4192430").Color,69);
         var drawing=new DrawingGroup();using(var dc=drawing.Open()){
             var rect=new Rect(0,0,1,1);dc.DrawRectangle(image,null,rect);dc.DrawRectangle(gloss,null,rect);
@@ -410,7 +413,10 @@ public partial class Desk {
             if(!tile.IsVisible||WidgetsSuppressed)return;
             if(UsesAdaptiveWallpaper(model)){
                 if(CaptureAdaptiveWallpaper(model,tile)){ApplyWidgetTheme(id,tile);RefreshWidgetThemeReadouts();}
-            }else if(model.Material=="Стекло"){StudioMaterial(frame,model,tile);ApplyCustomFrame(frame,model);}
+            }else if(model.Material=="Стекло"){
+                StudioMaterial(frame,model,tile);ApplyCustomFrame(frame,model);ApplyCanvasDecorationFrame(WidgetKind(id),frame,model,tile);
+                if(WidgetKind(id)==CanvasPanelId)InvalidateZonePanel(tile);
+            }
         };
         Action queue=()=>{if(model.Material=="Стекло"||UsesAdaptiveWallpaper(model)){rest.Stop();rest.Start();}};
         tile.LocationChanged+=(s,e)=>queue();tile.SizeChanged+=(s,e)=>queue();
