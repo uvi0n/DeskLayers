@@ -743,6 +743,10 @@ public partial class Desk {
         if(license==2&&!i.License.StartsWith("CC BY",StringComparison.OrdinalIgnoreCase))return false;
         return color==null||i.Color==null||i.Color==color;
     }
+    static int CountVisibleSlotWallResults(IEnumerable<SlotWallGridItem> rows){
+        // IsVisible also reflects whether WPF has loaded the tab; here only filtering matters.
+        return rows.Count(row=>row.Card.Visibility==Visibility.Visible);
+    }
     FrameworkElement BuildSlot12WallpaperCatalog(bool favoritesOnly,bool downloadsOnly){
         var page=new DockPanel{Name="SlotOnlineWallpaperCatalog",Margin=new Thickness(10)};
         var head=new StackPanel{Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(head,Dock.Top);page.Children.Add(head);
@@ -795,7 +799,10 @@ public partial class Desk {
         var color=select(new[]{L("Любой цвет","Any color"),L("Тёмные","Dark"),L("Тёплые","Warm"),L("Холодные","Cool"),L("Зелёные","Green"),L("Нейтральные","Neutral")});
         var sort=select(new[]{L("По совпадению","Most relevant"),L("Сначала крупнее","Largest first")});
         string[] colors={null,"dark","warm","cool","green","neutral"};
-        var status=GuideText("",12,StudioMuted);head.Children.Add(status);
+        var statusLine=new DockPanel{Margin=new Thickness(0,3,0,3)};head.Children.Add(statusLine);
+        var visibleCount=GuideText("",12,StudioMuted);visibleCount.Name="WallpaperVisibleCount";
+        visibleCount.Visibility=Visibility.Collapsed;DockPanel.SetDock(visibleCount,Dock.Right);statusLine.Children.Add(visibleCount);
+        var status=GuideText("",12,StudioMuted);statusLine.Children.Add(status);
         var tiles=new WrapPanel{Name="WallpaperResultCards"};var resultFlow=new StackPanel{Name="WallpaperResultsFlow"};resultFlow.Children.Add(tiles);
         var scroll=new ScrollViewer{Content=resultFlow,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var results=new Grid();results.Children.Add(scroll);page.Children.Add(results);
@@ -829,7 +836,23 @@ public partial class Desk {
         var more=StudioButton(L("Ещё обои","More wallpapers"),()=>{var task=run(true);GC.KeepAlive(task);});
         more.Name="WallpaperMoreAtEnd";more.IsEnabled=false;more.Visibility=Visibility.Collapsed;
         more.HorizontalAlignment=HorizontalAlignment.Center;more.Margin=new Thickness(0,8,0,12);resultFlow.Children.Add(more);
-        status.Margin=new Thickness(0,3,0,3);
+        Action syncResultState=()=>{
+            int visible=CountVisibleSlotWallResults(rows);
+            int total=localSection?(downloadsOnly?downloads.Count:favorites.Count):items.Count;
+            visibleCount.Visibility=ShowIf(total>0);
+            visibleCount.Text=total==0?"":L("Показано: ","Showing: ")+visible+L(" из "," of ")+total;
+            if(visible>0||searching){showEmpty("","");return;}
+            if(total>0){
+                showEmpty(L("Ничего не подходит","No matching wallpapers"),
+                    more.IsEnabled?L("Сними фильтр или нажми «Ещё обои».","Clear a filter or click More wallpapers."):
+                    L("Сними фильтр или измени запрос.","Clear a filter or change your search."));
+            }else if(downloadsOnly)showEmpty(L("Пока ничего не скачано","No downloads yet"),L("Нажми «Скачать» или «Применить» на обоях Wikimedia.","Click Download or Apply on a Wikimedia wallpaper."));
+            else if(favoritesOnly)showEmpty(L("Избранное пока пусто","No favorites found"),L("Сохраняй понравившиеся обои сердечком в результатах поиска.","Save wallpapers with the heart button in search results."));
+            else if(SlotWallQueryText(input.Text).Length==0)showEmpty(L("Что ищем?","What are you looking for?"),L("Попробуй «зимний вайб», «ночь в Токио» или напиши свою тему.","Try “winter vibes”, “Tokyo at night”, or type any topic."));
+            else showEmpty(L("Обои не найдены","No wallpapers found"),more.IsEnabled?
+                L("Попробуй «Ещё обои» или измени запрос.","Try More wallpapers or change your search."):
+                L("Попробуй расширить запрос или поискать на другом сайте.","Try a broader query or another site."));
+        };
         var loading=new ProgressBar{Name="WallpaperLoading",IsIndeterminate=true,Height=3,Foreground=StudioMint,Background=StudioEdge,
             Visibility=Visibility.Collapsed,Margin=new Thickness(0,1,0,5)};
         head.Children.Add(loading);
@@ -936,6 +959,7 @@ public partial class Desk {
                     currentRow.BindPreview();
                     currentRow.Card.Visibility=SlotWallMatches(source,resolution.SelectedIndex,aspect.SelectedIndex,license.SelectedIndex,colors[Math.Max(0,color.SelectedIndex)])?Visibility.Visible:Visibility.Collapsed;
                 }
+                syncResultState();
                 thumbnailHistory.Enqueue(source);
                 while(thumbnailHistory.Count>SlotWallCachedPreviews){
                     var old=thumbnailHistory.Dequeue();
@@ -958,13 +982,6 @@ public partial class Desk {
             tiles.Children.Clear();rows.Clear();
             var filtered=items.Where(i=>SlotWallMatches(i,Math.Max(0,resolution.SelectedIndex),Math.Max(0,aspect.SelectedIndex),Math.Max(0,license.SelectedIndex),colors[Math.Max(0,color.SelectedIndex)]));
             if(sort.SelectedIndex==1)filtered=filtered.OrderByDescending(item=>(long)item.Width*item.Height);
-            showEmpty("","");
-            if(!filtered.Any()){
-                if(downloadsOnly)showEmpty(L("Пока ничего не скачано","No downloads yet"),L("Нажми «Скачать» или «Применить» на обоях Wikimedia.","Click Download or Apply on a Wikimedia wallpaper."));
-                else if(favoritesOnly)showEmpty(L("Избранное пока пусто","No favorites found"),L("Сохраняй понравившиеся обои сердечком в результатах поиска.","Save wallpapers with the heart button in search results."));
-                else if(SlotWallQueryText(input.Text).Length==0)showEmpty(L("Что ищем?","What are you looking for?"),L("Попробуй «зимний вайб», «ночь в Токио» или напиши свою тему.","Try “winter vibes”, “Tokyo at night”, or type any topic."));
-                else showEmpty(L("Обои не найдены","No wallpapers found"),L("Попробуй расширить запрос, снять фильтр или поискать на другом сайте.","Try a broader query, remove a filter, or try another site."));
-            }
             foreach(var entry in filtered){
                 var item=CatalogCropVariant(entry,!localSection&&aspect.SelectedIndex==1);
                 var body=new StackPanel();var picture=new Grid{Height=132,Background=StudioRail,ClipToBounds=true};
@@ -1023,6 +1040,7 @@ public partial class Desk {
                 var row=new SlotWallGridItem{PreviewItem=entry,Card=card,Image=img,Alt=alt};row.BindPreview();rows.Add(row);
                 card.Loaded+=(s,e)=>loadVisible();
             }
+            syncResultState();
         };
         run=async append=>{
             if(searching||fullscreenPaused)return;
@@ -1045,7 +1063,7 @@ public partial class Desk {
             var token=current.Token;
             last=signature;searching=true;input.IsReadOnly=true;
             resolution.IsEnabled=search.IsEnabled=more.IsEnabled=false;
-            if(!append){tiles.Children.Clear();rows.Clear();showEmpty("","");}
+            if(!append){tiles.Children.Clear();rows.Clear();syncResultState();}
             status.Text=L("Ищу обои…","Searching for wallpapers…");loading.Visibility=Visibility.Visible;
             var external=(moreExternal&&items.Count<SlotWallMaxResults)?SearchSlotOpenverse(query,size,otherPage,token):null;
             bool failedCommons=false,failedExternal=false;
@@ -1098,8 +1116,7 @@ public partial class Desk {
             var unavailable=failedCommons&&failedExternal?L("Источники не ответили.","Sources did not respond."):
                 failedCommons?L("Wikimedia не ответила.","Wikimedia did not respond."):
                 failedExternal?L("Openverse не ответил.","Openverse did not respond."):"";
-            status.Text=(items.Count==0?"":L("Показано: ","Showing: ")+tiles.Children.Count+" · ")+unavailable;
-            status.Text=status.Text.TrimEnd(' ','·');
+            status.Text=unavailable;
         };
         input.KeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){startSearch();e.Handled=true;}};
         input.TextChanged+=(s,e)=>{
@@ -1107,9 +1124,7 @@ public partial class Desk {
             if(localSection||SlotWallQueryText(input.Text).Length==0)startSearch();
         };
         resolution.SelectionChanged+=(s,e)=>startSearch();
-        Action refilter=()=>{
-            paint();if(!searching&&!localSection&&items.Count>0)status.Text=L("Показано: ","Showing: ")+tiles.Children.Count;
-        };
+        Action refilter=()=>paint();
         aspect.SelectionChanged+=(s,e)=>{wideSearch=aspect.SelectedIndex==1||aspect.SelectedIndex==6;refilter();};
         foreach(var selector in new[]{license,color,sort})selector.SelectionChanged+=(s,e)=>refilter();
         page.Loaded+=async (s,e)=>{if(!IsDesignSelfTest&&!IsDesignPreview){await loadActive();if(!searching&&!applying)paint();}};
@@ -1204,6 +1219,13 @@ public partial class Desk {
         sourceFixture.Display=null;repaintedRow.BindPreview();
         CheckStudio(!repaintedRow.Started&&repaintedRow.Image.Source==null&&repaintedRow.Alt.Visibility==Visibility.Visible,
             "An evicted wallpaper preview releases the image and can be loaded again");
+        originalRow.Card=new Border();repaintedRow.Card=new Border();
+        var countFixture=new[]{originalRow,repaintedRow};
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==2,"Detected results count even before the tab is loaded");
+        repaintedRow.Card.Visibility=Visibility.Collapsed;
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==1,"A late color filter removes the hidden card from the visible count");
+        originalRow.Card.Visibility=Visibility.Collapsed;
+        CheckStudio(CountVisibleSlotWallResults(countFixture)==0,"The last hidden card triggers the no-match state");
         using(var cancelled=new CancellationTokenSource()){
             cancelled.Cancel();bool skipped=false;
             try{DecodeSlotWallThumbnail(previewBytes,cancelled.Token);}catch(OperationCanceledException){skipped=true;}
