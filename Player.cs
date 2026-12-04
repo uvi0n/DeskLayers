@@ -315,7 +315,7 @@ public partial class Desk {
         bool needsProgress=playing&&!WidgetsSuppressed&&(pos.Visible&&(pos.Time||pos.TrackBar||pos.StudioLyrics)||ReplicaMusicNeedsProgress());
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
-        RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();
+        RefreshMusicVisualizer(pos,sourceSession.SourceAppUserModelId);ReadVolumeControl();RefreshMusicScenery();CheckAutoLyrics();QueueTrackCredits();
     }
     void PaintTime(){
         double seconds=CurrentMediaSeconds();

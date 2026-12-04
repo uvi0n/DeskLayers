@@ -508,7 +508,7 @@ public partial class Desk {
         internal void Paint(double seconds){
             var pos=Pos;
             if(!pos.Visible&&!IsDesignSelfTest)return;
-            title.Text=desk.status;artist.Text=desk.performer;
+            title.Text=desk.status;artist.Text=desk.DisplayedTrackArtist();
             source.Text=desk.playerName==null?"":desk.playerName.Text;
             title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);source.Visibility=ShowIf(pos.Player);
             cover.Visibility=ShowIf(pos.Art);cover.Source=(ImageSource)desk.art??neutralMusicCover.Value;
