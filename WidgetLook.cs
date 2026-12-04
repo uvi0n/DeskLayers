@@ -749,7 +749,30 @@ public partial class Desk {
         internal readonly FrameworkElement Node;
         internal readonly string Role;
         internal TranslateTransform Offset;
+        string measuredText;
+        FontFamily measuredFamily;
+        FontStyle measuredStyle;
+        FontWeight measuredWeight;
+        FontStretch measuredStretch;
+        FlowDirection measuredFlow;
+        System.Globalization.CultureInfo measuredCulture;
+        double measuredSize,measuredDpi,measuredWidth;
         internal WidgetPartBinding(FrameworkElement node,string role){Node=node;Role=role;}
+        internal double SingleLineWidth(TextBlock text){
+            double dpi=VisualTreeHelper.GetDpi(text).PixelsPerDip;
+            var culture=UiCulture;
+            if(measuredText!=text.Text||measuredSize!=text.FontSize||measuredDpi!=dpi||measuredFlow!=text.FlowDirection||
+                !Equals(measuredFamily,text.FontFamily)||measuredStyle!=text.FontStyle||measuredWeight!=text.FontWeight||
+                measuredStretch!=text.FontStretch||!Equals(measuredCulture,culture)){
+                var font=new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch);
+                var layout=new FormattedText(text.Text,culture,text.FlowDirection,font,text.FontSize,Brushes.Transparent,dpi);
+                measuredWidth=layout.WidthIncludingTrailingWhitespace;
+                measuredText=text.Text;measuredSize=text.FontSize;measuredDpi=dpi;measuredFlow=text.FlowDirection;
+                measuredFamily=text.FontFamily;measuredStyle=text.FontStyle;measuredWeight=text.FontWeight;
+                measuredStretch=text.FontStretch;measuredCulture=culture;
+            }
+            return measuredWidth+text.Padding.Left+text.Padding.Right;
+        }
         internal bool Move(double x,double y){
             if(Offset==null){
                 if(Math.Abs(x)<.01&&Math.Abs(y)<.01)return false;
@@ -846,10 +869,7 @@ public partial class Desk {
                 var box=new Rect(node.RenderSize);
                 var text=node as TextBlock;
                 if(text!=null&&text.Text.IndexOf('\n')<0&&!String.IsNullOrEmpty(text.Text)){
-                    var formatted=new FormattedText(text.Text,UiCulture,text.FlowDirection,
-                        new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,Brushes.Transparent,
-                        VisualTreeHelper.GetDpi(text).PixelsPerDip);
-                    double width=Math.Min(box.Width,formatted.WidthIncludingTrailingWhitespace+text.Padding.Left+text.Padding.Right);
+                    double width=Math.Min(box.Width,part.SingleLineWidth(text));
                     if(width>0){
                         box.X=text.TextAlignment==TextAlignment.Center?(box.Width-width)/2:text.TextAlignment==TextAlignment.Right?box.Width-width:0;
                         box.Width=width;
@@ -911,8 +931,11 @@ public partial class Desk {
     }
     static double WidgetPartSnap(double raw,double space,double threshold){
         if(space<=0)return 0;
-        var snapped=new[]{0.0,space*.5,space}.OrderBy(x=>Math.Abs(x-raw)).First();
-        return Math.Abs(snapped-raw)<=threshold?snapped/space:Math.Max(0,Math.Min(1,raw/space));
+        double chosen=0,distance=Math.Abs(raw),middle=space*.5,middleDistance=Math.Abs(raw-middle);
+        if(middleDistance<distance){chosen=middle;distance=middleDistance;}
+        double endDistance=Math.Abs(raw-space);
+        if(endDistance<distance){chosen=space;distance=endDistance;}
+        return distance<=threshold?chosen/space:Math.Max(0,Math.Min(1,raw/space));
     }
     static WidgetPartPosition WidgetPartDraggedTo(Rect area,Size element,Point desired,double threshold,bool fullFrame=false,bool outside=false){
         double x=desired.X-area.Left,y=desired.Y-area.Top;
@@ -1037,6 +1060,16 @@ public partial class Desk {
         preview.Unloaded+=(sender,args)=>{if(part!=null)cancel();};
     }
     void CheckWidgetPartPositions(){
+        var label=new TextBlock{Text="Slot",FontSize=14};
+        var measure=new WidgetPartBinding(label,"canvas-text");
+        double initialWidth=measure.SingleLineWidth(label);
+        CheckStudio(initialWidth>0&&measure.SingleLineWidth(label)==initialWidth,"Text drag reuses an unchanged width");
+        label.Padding=new Thickness(9,0,9,0);
+        CheckStudio(Math.Abs(measure.SingleLineWidth(label)-initialWidth-18)<.01,"Drag geometry always uses current padding");
+        label.FontSize=28;
+        var large=measure.SingleLineWidth(label);
+        label.Text="A wider Slot text";
+        CheckStudio(large>initialWidth+18&&measure.SingleLineWidth(label)>large,"Text and font changes invalidate cached drag geometry");
         var area=new Rect(10,12,200,100);var size=new Size(60,40);
         var snap=WidgetPartDraggedTo(area,size,new Point(146,43),7);
         CheckStudio(snap.X==1&&snap.Y==.5&&WidgetPartLeftTop(area,size,snap)==new Point(150,42),

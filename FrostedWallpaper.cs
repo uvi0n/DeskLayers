@@ -113,15 +113,19 @@ public partial class Desk {
     static AdaptiveDisplayImage AdaptiveDisplayFor(Rect bounds,AdaptiveDisplayImage[] displays){
         if(displays.Length==0)return null;
         if(bounds.IsEmpty)return displays.FirstOrDefault(d=>d.Display.Bounds.Contains(new Point(0,0)))??displays[0];
-        return displays.OrderByDescending(d=>{
-            var overlap=Rect.Intersect(bounds,d.Display.Bounds);
-            return overlap.IsEmpty?0:overlap.Width*overlap.Height;
-        }).ThenBy(d=>{
-            var r=d.Display.Bounds;
-            double x=bounds.X+bounds.Width/2-Bound(bounds.X+bounds.Width/2,r.Left,r.Right);
-            double y=bounds.Y+bounds.Height/2-Bound(bounds.Y+bounds.Height/2,r.Top,r.Bottom);
-            return x*x+y*y;
-        }).First();
+        AdaptiveDisplayImage best=null;
+        double bestArea=-1,bestDist=Double.PositiveInfinity;
+        double cx=bounds.X+bounds.Width/2,cy=bounds.Y+bounds.Height/2;
+        foreach(var display in displays){
+            var r=display.Display.Bounds;
+            var overlap=Rect.Intersect(bounds,r);
+            double area=overlap.IsEmpty?0:overlap.Width*overlap.Height;
+            if(area<bestArea)continue;
+            double x=cx-Bound(cx,r.Left,r.Right),y=cy-Bound(cy,r.Top,r.Bottom);
+            double distance=x*x+y*y;
+            if(area>bestArea||distance<bestDist){best=display;bestArea=area;bestDist=distance;}
+        }
+        return best;
     }
     static Color AdaptiveWallpaperPixel(AdaptiveImage image,Rect screen,Point pixel,int position,Color solid){
         if(image==null)return solid;
@@ -155,13 +159,16 @@ public partial class Desk {
     }
     static readonly ConditionalWeakTable<Placement,PanelGlassScene> panelGlassScenes=new ConditionalWeakTable<Placement,PanelGlassScene>();
     static AdaptiveImage panelGlassPreviewImage;
+    static readonly Brush[] panelGlassPreviewFills=new Brush[11];
     static Brush DesktopPanelGlassPreview(int blur){
+        var cached=panelGlassPreviewFills[blur];
+        if(cached!=null)return cached;
         if(panelGlassPreviewImage==null){
             var bitmap=NeutralWallpaperImage();
             panelGlassPreviewImage=new AdaptiveImage(bitmap,bitmap.PixelWidth,bitmap.PixelHeight);
         }
         var canvas=new Rect(0,0,800,450);
-        return CreatePanelGlassBackdrop(panelGlassPreviewImage,canvas,new Rect(175,89,450,260),4,NeutralAdaptive,blur).Item1;
+        return panelGlassPreviewFills[blur]=CreatePanelGlassBackdrop(panelGlassPreviewImage,canvas,new Rect(175,89,450,260),4,NeutralAdaptive,blur).Item1;
     }
     static Tuple<Brush,Color> CreatePanelGlassBackdrop(AdaptiveImage input,Rect screen,Rect area,int position,Color solid,int blur=2){
         if(blur==0)return Tuple.Create((Brush)Brushes.Transparent,solid);
@@ -417,7 +424,47 @@ public partial class Desk {
         BitmapSource reduced=scale<1?(BitmapSource)new TransformedBitmap(input,new ScaleTransform(scale,scale)):input;
         var src=new FormatConvertedBitmap(reduced,PixelFormats.Bgra32,null,0);
         int width=src.PixelWidth,height=src.PixelHeight,stride=width*4;
-        var a=new byte[stride*height];var b=new byte[a.Length];src.CopyPixels(a,stride,0);
+        var a=new byte[stride*height];src.CopyPixels(a,stride,0);
+        BlurWallpaperPixels(a,width,height,radius);
+        var result=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,a,stride);result.Freeze();return result;
+    }
+    static void BlurWallpaperPixels(byte[] a,int width,int height,int radius){
+        if(radius<=0)return;
+        int stride=width*4,divisor=radius*2+1;
+        var b=new byte[a.Length];var columnSums=new int[stride];
+        // Sliding sums preserve edge clamping and the exact truncation after every
+        // axis. The work no longer scales with radius for each output pixel.
+        for(int pass=0;pass<2;pass++){
+            for(int y=0;y<height;y++){
+                int row=y*stride;
+                int s0=(radius+1)*a[row],s1=(radius+1)*a[row+1],s2=(radius+1)*a[row+2],s3=(radius+1)*a[row+3];
+                for(int d=1;d<=radius;d++){
+                    int i=row+Math.Min(width-1,d)*4;
+                    s0+=a[i];s1+=a[i+1];s2+=a[i+2];s3+=a[i+3];
+                }
+                for(int x=0;x<width;x++){
+                    int i=row+x*4;
+                    b[i]=(byte)(s0/divisor);b[i+1]=(byte)(s1/divisor);b[i+2]=(byte)(s2/divisor);b[i+3]=(byte)(s3/divisor);
+                    int exit=row+Math.Max(0,x-radius)*4,enter=row+Math.Min(width-1,x+radius+1)*4;
+                    s0+=a[enter]-a[exit];s1+=a[enter+1]-a[exit+1];s2+=a[enter+2]-a[exit+2];s3+=a[enter+3]-a[exit+3];
+                }
+            }
+            for(int i=0;i<stride;i++)columnSums[i]=(radius+1)*b[i];
+            for(int d=1;d<=radius;d++){
+                int row=Math.Min(height-1,d)*stride;
+                for(int i=0;i<stride;i++)columnSums[i]+=b[row+i];
+            }
+            for(int y=0;y<height;y++){
+                int row=y*stride,exit=Math.Max(0,y-radius)*stride,enter=Math.Min(height-1,y+radius+1)*stride;
+                for(int i=0;i<stride;i++){
+                    int sum=columnSums[i];a[row+i]=(byte)(sum/divisor);
+                    columnSums[i]=sum+b[enter+i]-b[exit+i];
+                }
+            }
+        }
+    }
+    static void ReferenceWallpaperBlur(byte[] a,int width,int height,int radius){
+        int stride=width*4;var b=new byte[a.Length];
         for(int pass=0;pass<2;pass++){
             for(int y=0;y<height;y++)for(int x=0;x<width;x++)for(int c=0;c<4;c++){
                 int sum=0;for(int d=-radius;d<=radius;d++)sum+=a[y*stride+Math.Max(0,Math.Min(width-1,x+d))*4+c];
@@ -428,7 +475,38 @@ public partial class Desk {
                 a[y*stride+x*4+c]=(byte)(sum/(2*radius+1));
             }
         }
-        var result=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,a,stride);result.Freeze();return result;
+    }
+    static string CheckWallpaperBlurPerformance(){
+        var rng=new Random(3107);
+        foreach(var shape in new[]{new Size(1,1),new Size(1,37),new Size(56,1),new Size(19,5),new Size(144,81),new Size(82,144)}){
+            int w=(int)shape.Width,h=(int)shape.Height;
+            for(int radius=0;radius<=10;radius++){
+                var pixels=new byte[w*h*4];rng.NextBytes(pixels);var expected=(byte[])pixels.Clone();
+                ReferenceWallpaperBlur(expected,w,h,radius);BlurWallpaperPixels(pixels,w,h,radius);
+                CheckStudio(expected.SequenceEqual(pixels),"Blur is bit-for-bit unchanged at every radius and in one-pixel and narrow images");
+            }
+        }
+        var warm=new byte[144*81*4];rng.NextBytes(warm);
+        Func<Action<byte[],int,int,int>,double> bench=work=>{
+            var buffer=new byte[warm.Length];
+            work(buffer,144,81,4);
+            var results=new double[3];
+            for(int trial=0;trial<results.Length;trial++){
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                for(int run=0;run<16;run++){
+                    Buffer.BlockCopy(warm,0,buffer,0,warm.Length);
+                    work(buffer,144,81,run%2==0?4:10);
+                }
+                results[trial]=watch.Elapsed.TotalMilliseconds/16;
+            }
+            Array.Sort(results);return results[1];
+        };
+        double old=bench(ReferenceWallpaperBlur), optimized=bench(BlurWallpaperPixels);
+        var staticBrush=DesktopPanelGlassPreview(4);
+        CheckStudio(staticBrush.IsFrozen&&ReferenceEquals(staticBrush,DesktopPanelGlassPreview(4))&&
+            !ReferenceEquals(staticBrush,DesktopPanelGlassPreview(10)),"Glass editor caches immutable previews independently for each radius");
+        return String.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "PASS glass blur pixel equivalence, preview cache; 144x81 mix radius 4/10: {0:0.000} ms -> {1:0.000} ms per image",old,optimized);
     }
     static BitmapSource SoftWallpaper(bool tryActual){
         if(tryActual&&DateTime.UtcNow<nextGlassCheck&&(glassWallpaper!=null||glassDemo!=null))return glassWallpaper??glassDemo;

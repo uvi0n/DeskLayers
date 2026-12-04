@@ -623,6 +623,7 @@ public partial class Desk {
                 "Legacy and new Slot binaries can update in-place without replacing unrelated or newer files");
             log.Add("PASS lyric parser, seeking, styles, two colors and karaoke preview");
             log.Add("PASS adaptive wallpaper, album light and brightness controls");
+            log.Add(CheckWallpaperBlurPerformance());
             log.Add("PASS inspector, blurred wallpaper glass and add widget");
             d.ShowStudioPlacements();measure();
             CheckStudio(d.studioSection=="Мои виджеты"&&StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Погода")),"Placement page showing weather");
