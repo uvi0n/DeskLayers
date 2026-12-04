@@ -47,7 +47,7 @@ public partial class Desk {
         foreach(var key in MusicSourcePositions)choice.Items.Add(new ComboBoxItem{Tag=key,Content=MusicSourceCaption(key)});
         choice.SelectedValue=MusicSourcePosition(draft);panel.Children.Add(choice);
         choice.SelectionChanged+=(sender,args)=>{
-            var key=choice.SelectedValue as string;if(key==null)return;
+            var selected=choice.SelectedItem as ComboBoxItem;var key=selected==null?null:selected.Tag as string;if(key==null)return;
             draft.Look.MusicSourcePosition=key;redraw();
         };
     }
