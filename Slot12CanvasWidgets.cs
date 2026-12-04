@@ -118,6 +118,13 @@ public partial class Desk {
     }
     void CanvasDecorationOptions(StackPanel host,Placement pos,bool panel,Action redraw){
         if(panel){
+            var underIcons=Option(host,L("Под значками Windows","Behind Windows icons"),PanelPrefersIconLayer(pos));
+            underIcons.Name="DesktopPanelBehindIcons";
+
+            underIcons.Checked+=delegate{pos.Extra.Flags[CanvasIconsFlag]=true;pos.AlwaysOnTop=false;if(redraw!=null)redraw();};
+            underIcons.Unchecked+=delegate{pos.Extra.Flags[CanvasIconsFlag]=false;if(redraw!=null)redraw();};
+            host.Children.Add(GuideText(L("Значки и папки остаются обычными элементами Windows. Передвигать саму панель удобно в «Моих виджетах».",
+                "Icons and folders stay on the Windows desktop. Move the panel itself in My widgets."),11,StudioMuted));
             DailyField(host,pos,"canvas-heading",L("Заголовок","Heading"),"", "",100,false,redraw);
             DailyField(host,pos,"canvas-caption",L("Подпись","Caption"),L("Оставь оба поля пустыми для чистой подложки.","Leave both fields empty for a blank panel."),"",300,true,redraw);
             var border=Option(host,L("Только рамка, без заливки","Outline only, no fill"),CanvasFlag(pos,CanvasOutlineFlag));border.Name="DesktopPanelOutlineOnly";
@@ -156,11 +163,18 @@ public partial class Desk {
     static void RefreshCanvasDecorationPointer(string id,Window window,Placement pos){
         if(!IsCanvasDecoration(id)||IsDesignSelfTest)return;
         var handle=new WindowInteropHelper(window).Handle;if(handle==IntPtr.Zero)return;
-        int original=GetWindowLong(handle,-20),updated=CanvasExtendedStyle(original,pos.Locked);
+        int original=GetWindowLong(handle,-20),updated=CanvasExtendedStyle(original,pos.Locked||window.Opacity==0);
         if(updated!=original)SetWindowLong(handle,-20,updated);
     }
     void CheckSlot12CanvasWidgets(){
-        var panel=new Placement();var sample=Slot12Preview(CanvasPanelId,panel);
+        var panel=new Placement();
+        CheckStudio(PanelBelowIcons(panel),"Desktop panel defaults under native icons");
+        panel.Extra.Flags[CanvasIconsFlag]=false;
+        CheckStudio(!PanelBelowIcons(panel)&&!PanelBelowIcons(panel.Draft()),"Desktop icon layer can be disabled per panel and survives draft copy");
+        panel.Extra.Flags[CanvasIconsFlag]=true;panel.AlwaysOnTop=true;
+        CheckStudio(!PanelBelowIcons(panel),"Explicit topmost pin overrides icon layer");
+        panel.AlwaysOnTop=false;
+        var sample=Slot12Preview(CanvasPanelId,panel);
         CheckStudio(sample!=null&&!DraftPreviewNodes(sample).OfType<TextBlock>().Any(),"Desktop panel is genuinely empty by default");
         panel.Extra.Values["canvas-heading"]="Pinned shortcuts";panel.Extra.Values["canvas-caption"]="Line one\r\nLine two";
         panel.Extra.Flags[CanvasOutlineFlag]=true;panel.Look.Colors["border"]="#FAB014";
