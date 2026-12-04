@@ -92,26 +92,26 @@ public partial class Desk {
         liveMarketSettings.Padding=new Thickness(0);liveMarketSettings.Margin=new Thickness(3,0,0,0);
         liveMarketSettings.ToolTip=L("Настроить список валют","Edit currency list");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketSettings,liveMarketSettings.ToolTip.ToString());
-        DockPanel.SetDock(liveMarketSettings,Dock.Right);head.Children.Add(liveMarketSettings);
+        DockPanel.SetDock(liveMarketSettings,Dock.Right);head.Children.Add(MarkWidgetMoveRole(liveMarketSettings,"widget-action-0"));
         liveMarketExpand=StudioButton("↗",OpenDetailedMarketChart);liveMarketExpand.Name="MarketChartExpand";
         liveMarketExpand.Width=32;liveMarketExpand.Height=27;liveMarketExpand.MinHeight=25;liveMarketExpand.Padding=new Thickness(0);
         liveMarketExpand.Margin=new Thickness(3,0,0,0);liveMarketExpand.Visibility=Visibility.Collapsed;
         liveMarketExpand.ToolTip=L("Подробнее: открыть большой график","Details: open a larger chart");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketExpand,liveMarketExpand.ToolTip.ToString());
-        DockPanel.SetDock(liveMarketExpand,Dock.Right);head.Children.Add(liveMarketExpand);
+        DockPanel.SetDock(liveMarketExpand,Dock.Right);head.Children.Add(MarkWidgetMoveRole(liveMarketExpand,"widget-action-2"));
         liveMarketRefresh=StudioButton("↻",()=>RequestMarketRefresh(true));
         liveMarketRefresh.Width=26;liveMarketRefresh.Height=26;liveMarketRefresh.MinHeight=24;liveMarketRefresh.Padding=new Thickness(0);liveMarketRefresh.Margin=new Thickness(3,0,0,0);
         liveMarketRefresh.ToolTip=L("Обновить котировки","Refresh rates");
         System.Windows.Automation.AutomationProperties.SetName(liveMarketRefresh,liveMarketRefresh.ToolTip.ToString());
-        DockPanel.SetDock(liveMarketRefresh,Dock.Right);head.Children.Add(liveMarketRefresh);
+        DockPanel.SetDock(liveMarketRefresh,Dock.Right);head.Children.Add(MarkWidgetMoveRole(liveMarketRefresh,"widget-action-1"));
         liveMarketHeader=StudioTitle(L("Курсы валют","Exchange rates"),16);liveMarketHeader.VerticalAlignment=VerticalAlignment.Center;
-        liveMarketHeader.TextTrimming=TextTrimming.CharacterEllipsis;head.Children.Add(liveMarketHeader);host.Children.Add(head);
+        liveMarketHeader.TextTrimming=TextTrimming.CharacterEllipsis;head.Children.Add(MarkWidgetMoveRole(liveMarketHeader,"widget-heading"));host.Children.Add(head);
         liveMarketHome=new StackPanel();host.Children.Add(liveMarketHome);
         liveMarketRows=new System.Windows.Controls.Primitives.UniformGrid{Name="MarketLiveRows",Columns=2};
         var scroll=new ScrollViewer{Content=liveMarketRows,MaxHeight=288,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         liveMarketHome.Children.Add(scroll);
         liveMarketStatus=Label("",10,ThemeWidgetAccent(pos));liveMarketStatus.Name="MarketLiveStatus";liveMarketStatus.TextWrapping=TextWrapping.Wrap;
-        liveMarketStatus.Margin=new Thickness(1,4,1,0);liveMarketHome.Children.Add(liveMarketStatus);
+        liveMarketStatus.Margin=new Thickness(1,4,1,0);liveMarketHome.Children.Add(MarkWidgetMoveRole(liveMarketStatus,"widget-status"));
         liveMarketMode=new ContentControl{Name="MarketInlineMode",Visibility=Visibility.Collapsed,HorizontalContentAlignment=HorizontalAlignment.Stretch};
         host.Children.Add(liveMarketMode);
         host.Loaded+=(sender,args)=>{
@@ -375,11 +375,12 @@ public partial class Desk {
     }
 
     MarketCell NewMarketCell(string code,Placement pos,bool editable,Action<string> edited,Action<string,bool> committed,Action<string> openHistory=null){
+        int slot=Array.IndexOf(MarketCodes(),code);
         var badge=NewMarketBadge(code);
         var label=Label(code,9,WidgetBrush(pos,"market-code",ThemeWidgetAccent(pos)));
         label.Name="MarketCurrencyCode";label.HorizontalAlignment=HorizontalAlignment.Center;label.Margin=new Thickness(0,0,0,0);label.FontWeight=FontWeights.SemiBold;
         var symbol=new StackPanel{Width=29,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
-        badge.Margin=new Thickness(0);symbol.Children.Add(badge);symbol.Children.Add(label);
+        badge.Margin=new Thickness(0);symbol.Children.Add(MarkWidgetMoveRole(badge,IndexedMoveRole("widget-detail-",slot)));symbol.Children.Add(MarkWidgetMoveRole(label,IndexedMoveRole("widget-label-",slot)));
         var line=new DockPanel{LastChildFill=true};
         Button history=null;
         if(editable){
@@ -397,7 +398,7 @@ public partial class Desk {
         amount.MinHeight=30;amount.MaxLength=32;amount.Focusable=editable;
         System.Windows.Automation.AutomationProperties.SetName(amount,L("Сумма в ","Amount in ")+code);
         System.Windows.Automation.AutomationProperties.SetHelpText(amount,L("Измени сумму, чтобы пересчитать остальные валюты.","Edit an amount to convert all other currencies."));
-        line.Children.Add(amount);
+        line.Children.Add(MarkWidgetMoveRole(amount,IndexedMoveRole("widget-value-",slot)));
         var surface=new Border{Tag=code,Child=line,Margin=new Thickness(2,0,2,5),Padding=new Thickness(6,1,3,1),
             BorderBrush=StudioEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Background=ColorBrush("#33141C25")};
         if(editable){
@@ -492,7 +493,16 @@ public partial class Desk {
         string source=ValidMarketCode(options.Source,"USD");
         var body=new StackPanel{Width=255};
         var header=StudioTitle(L("Курсы валют","Exchange rates"),16);
-        header.Foreground=WidgetBrush(draft,"heading",ThemeWidgetInk(draft));body.Children.Add(header);
+        header.Foreground=WidgetBrush(draft,"heading",ThemeWidgetInk(draft));
+        var headingRow=new DockPanel{Margin=new Thickness(0,0,0,8)};
+        foreach(var action in new[]{Tuple.Create("⚙",0),Tuple.Create("↻",1)}){
+            var glyph=Label(action.Item1,13,ThemeWidgetInk(draft));
+            glyph.HorizontalAlignment=HorizontalAlignment.Center;glyph.VerticalAlignment=VerticalAlignment.Center;
+            var control=new Border{Child=glyph,CornerRadius=new CornerRadius(5),Background=StudioPanel,
+                Width=action.Item2==0?32:26,Height=27,Margin=new Thickness(3,0,0,0)};
+            DockPanel.SetDock(control,Dock.Right);headingRow.Children.Add(MarkWidgetMoveRole(control,IndexedMoveRole("widget-action-",action.Item2)));
+        }
+        headingRow.Children.Add(MarkWidgetMoveRole(MarkDraftRole(header,"heading text"),"widget-heading"));body.Children.Add(headingRow);
         var rows=new System.Windows.Controls.Primitives.UniformGrid{Name="MarketPreviewRows",Columns=options.Columns==1?1:2,MaxHeight=240,ClipToBounds=true};
         body.Children.Add(rows);
         foreach(string code in MarketCellCodes(options)){
@@ -501,7 +511,7 @@ public partial class Desk {
         string status=MarketQuoteStatus(options,source);
         if(!String.IsNullOrEmpty(status)){
             var note=Label(status,10,WidgetBrush(draft,"market-status",ThemeWidgetAccent(draft)));
-            note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,4,0,0);body.Children.Add(note);
+            note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,4,0,0);body.Children.Add(MarkWidgetMoveRole(MarkDraftRole(note,"market-status accent"),"widget-status"));
         }
         return body;
     }

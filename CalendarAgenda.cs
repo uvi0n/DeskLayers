@@ -52,21 +52,22 @@ public partial class Desk {
         var stack=new StackPanel{Name="CalendarAgenda"};
         var accent=ThemeWidgetAccent(pos);var ink=ThemeWidgetInk(pos);
         var heading=Label(L("Ближайшие события","Upcoming events"),15,WidgetBrush(pos,"month-nav",accent));
-        heading.FontWeight=FontWeights.SemiBold;heading.Margin=new Thickness(0,1,0,6);stack.Children.Add(preview?MarkDraftRole(heading,"month-nav accent"):heading);
+        heading.FontWeight=FontWeights.SemiBold;heading.Margin=new Thickness(0,1,0,6);stack.Children.Add(MarkWidgetMoveRole(preview?MarkDraftRole(heading,"month-nav accent"):heading,"calendar-agenda-heading"));
         var rows=CalendarUpcomingAgenda(pos,today);
         if(rows.Length==0){
             var empty=Label(L("Нет событий. Добавь их в настройках календаря.","No upcoming events. Add one in calendar settings."),12,WidgetBrush(pos,"text",ink));
-            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.7;stack.Children.Add(preview?MarkDraftRole(empty,"text"):empty);
+            empty.TextWrapping=TextWrapping.Wrap;empty.Opacity=.7;stack.Children.Add(MarkWidgetMoveRole(preview?MarkDraftRole(empty,"text"):empty,"calendar-agenda-empty"));
             return stack;
         }
+        int slot=0;
         foreach(var record in rows){
             var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
             string role=record.IsHoliday?"calendar-holiday":record.Date==today.Date?"calendar-today":"calendar-weekday";
             var date=Label(record.Date==today.Date?L("Сегодня","Today"):record.Date.ToString("d MMM",UiCulture),12,WidgetBrush(pos,role,accent));
             date.FontWeight=FontWeights.SemiBold;date.MinWidth=55;date.Margin=new Thickness(0,0,6,0);
-            DockPanel.SetDock(date,Dock.Left);row.Children.Add(preview?MarkDraftRole(date,role+" accent"):date);
+            DockPanel.SetDock(date,Dock.Left);row.Children.Add(MarkWidgetMoveRole(preview?MarkDraftRole(date,role+" accent"):date,IndexedMoveRole("agenda-date-",slot)));
             var title=Label(CalendarAgendaTitle(record),12,WidgetBrush(pos,"text",ink));
-            title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=title.Text;row.Children.Add(preview?MarkDraftRole(title,"text"):title);
+            title.TextTrimming=TextTrimming.CharacterEllipsis;title.ToolTip=title.Text;row.Children.Add(MarkWidgetMoveRole(preview?MarkDraftRole(title,"text"):title,IndexedMoveRole("agenda-title-",slot++)));
             stack.Children.Add(row);
         }
         return stack;

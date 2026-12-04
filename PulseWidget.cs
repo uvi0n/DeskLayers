@@ -140,7 +140,7 @@ public partial class Desk {
         row.Value.FontWeight=FontWeights.SemiBold;row.Value.MinWidth=53;row.Value.TextAlignment=TextAlignment.Right;
         row.Value.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(row.Label,Dock.Left);DockPanel.SetDock(row.Value,Dock.Right);
-        row.Panel.Children.Add(row.Label);row.Panel.Children.Add(row.Value);row.Panel.Children.Add(row.Gauge);
+        row.Panel.Children.Add(MarkWidgetMoveRole(row.Label,IndexedMoveRole("widget-label-",i)));row.Panel.Children.Add(MarkWidgetMoveRole(row.Value,IndexedMoveRole("widget-value-",i)));row.Panel.Children.Add(MarkWidgetMoveRole(row.Gauge,IndexedMoveRole("widget-detail-",i)));
         owner.Children.Add(row.Panel);
         return row;
     }
@@ -173,14 +173,14 @@ public partial class Desk {
         }
     }
     void BuildPulseWidget(StackPanel host,Placement pos){
-        pulseHeading=StudioTitle(L("Пульс ПК","PC pulse"),16);host.Children.Add(pulseHeading);
+        pulseHeading=StudioTitle(L("Пульс ПК","PC pulse"),16);host.Children.Add(MarkWidgetMoveRole(pulseHeading,"widget-heading"));
         pulseRows=new PulseRow[PulseMetricCount];
         for(int i=0;i<PulseMetricCount;i++)pulseRows[i]=NewPulseRow(host,i);
         PaintPulseWidget(pos);
     }
     void PaintPulseWidget(Placement pos){if(pulseRows!=null)PaintPulseRows(pos,pulseHeading,pulseRows);}
     FrameworkElement PulseWidgetPreview(Placement draft,double?[] sample=null){
-        var body=new StackPanel{Width=235};var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(MarkDraftRole(heading,"heading text"));
+        var body=new StackPanel{Width=235};var heading=StudioTitle(L("Пульс ПК","PC pulse"),16);body.Children.Add(MarkWidgetMoveRole(MarkDraftRole(heading,"heading text"),"widget-heading"));
         var rows=new PulseRow[PulseMetricCount];for(int i=0;i<PulseMetricCount;i++){
             rows[i]=NewPulseRow(body,i);
             MarkDraftRole(rows[i].Label,"text");

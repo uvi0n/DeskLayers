@@ -54,8 +54,9 @@ public partial class Desk {
             Latency=Label("",23,StudioText),Loss=Label("",12,StudioText),Detail=Label("",10,StudioMuted)};
         view.Latency.FontWeight=FontWeights.SemiBold;
         view.Detail.TextTrimming=TextTrimming.CharacterEllipsis;
-        foreach(var pair in new[]{Tuple.Create(view.Title,"heading text"),Tuple.Create(view.Latency,"ping accent"),Tuple.Create(view.Loss,"packet-loss text"),Tuple.Create(view.Detail,"text")})
-            host.Children.Add(example?MarkDraftRole(pair.Item1,pair.Item2):pair.Item1);
+        foreach(var part in new[]{Tuple.Create(view.Title,"heading text","widget-heading"),Tuple.Create(view.Latency,"ping accent","widget-metric"),
+            Tuple.Create(view.Loss,"packet-loss text","widget-secondary"),Tuple.Create(view.Detail,"text","widget-status")})
+            host.Children.Add(MarkWidgetMoveRole(example?MarkDraftRole(part.Item1,part.Item2):part.Item1,part.Item3));
         PaintNetworkHealthPanel(view,example);
         return view;
     }

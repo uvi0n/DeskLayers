@@ -58,9 +58,9 @@ public partial class Desk {
     FrameworkElement Slot12Album(Placement pos,bool example){
         var panel=new DockPanel{LastChildFill=true};
         var captions=new StackPanel{Margin=new Thickness(4,8,4,0)};
-        var caption=StudioTitle("",15);var by=Label("",11,StudioMuted);captions.Children.Add(caption);captions.Children.Add(by);DockPanel.SetDock(captions,Dock.Bottom);panel.Children.Add(captions);
+        var caption=StudioTitle("",15);var by=Label("",11,StudioMuted);captions.Children.Add(MarkWidgetMoveRole(caption,"widget-heading"));captions.Children.Add(MarkWidgetMoveRole(by,"widget-caption"));DockPanel.SetDock(captions,Dock.Bottom);panel.Children.Add(captions);
         var poster=new Image{Stretch=Stretch.UniformToFill,MinHeight=80};
-        var frame=new Border{Child=poster,BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(10),ClipToBounds=true,Background=StudioRail};panel.Children.Add(frame);
+        var frame=new Border{Child=poster,BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(10),ClipToBounds=true,Background=StudioRail};panel.Children.Add(MarkWidgetMoveRole(frame,"widget-graphic"));
         BitmapSource previous=null;Color tint=Slot12ArtTint(null);
         Action draw=()=>{
             var source=example?Sample("Sleeve"):art;
@@ -82,10 +82,10 @@ public partial class Desk {
         var copy=pos.Draft();copy.Look.LyricsStyle="karaoke";return copy;
     }
     FrameworkElement Slot12Karaoke(Placement pos,bool example){
-        if(example){var looks=Slot12KaraokeLook(pos);return LyricPreview(looks,ThemeWidgetInk(looks),ThemeWidgetAccent(looks));}
-        var host=new StackPanel();var label=GuideText("",12,StudioMuted);host.Children.Add(label);
-        var lyrics=new LyricView();host.Children.Add(lyrics);
-        var plain=GuideText("",13,ThemeWidgetInk(pos));var plainScroll=new ScrollViewer{Content=plain,MaxHeight=98,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};host.Children.Add(plainScroll);
+        if(example){var looks=Slot12KaraokeLook(pos);return MarkWidgetMoveRole(LyricPreview(looks,ThemeWidgetInk(looks),ThemeWidgetAccent(looks)),"widget-primary");}
+        var host=new StackPanel();var label=GuideText("",12,StudioMuted);host.Children.Add(MarkWidgetMoveRole(label,"widget-primary"));
+        var lyrics=new LyricView();host.Children.Add(MarkWidgetMoveRole(lyrics,"widget-primary"));
+        var plain=GuideText("",13,ThemeWidgetInk(pos));var plainScroll=new ScrollViewer{Content=plain,MaxHeight=98,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};host.Children.Add(MarkWidgetMoveRole(plainScroll,"widget-primary"));
         int last=-2;string lastText=null,lastKey=null,lastTheme=null;WidgetLook lastLook=null;
         Action draw=()=>{
             var key=CurrentLyricsTrack();var seconds=AdjustedLyricSeconds(pos,CurrentMediaSeconds());
@@ -155,7 +155,7 @@ public partial class Desk {
             view.Kind=kind;view.Phase+=.033;
             if(view.Phase>1500)view.Phase=.3;view.InvalidateVisual();
         },true);
-        return view;
+        return MarkWidgetMoveRole(view,"widget-graphic");
     }
     void Slot12AmbientOptions(StackPanel host,Placement pos,Action redraw){
         var buttons=new WrapPanel();
@@ -200,7 +200,7 @@ public partial class Desk {
         var photo=new Image{Stretch=Stretch.UniformToFill};
         var placeholder=GuideText(L("Выбери папку с фотографиями","Choose a photo folder"),13,ThemeWidgetInk(pos));
         placeholder.HorizontalAlignment=HorizontalAlignment.Center;placeholder.VerticalAlignment=VerticalAlignment.Center;
-        panel.Children.Add(photo);panel.Children.Add(placeholder);
+        panel.Children.Add(MarkWidgetMoveRole(photo,"widget-graphic"));panel.Children.Add(MarkWidgetMoveRole(placeholder,"widget-graphic"));
         if(example){photo.Source=Sample("Mark");photo.Stretch=Stretch.Uniform;placeholder.Visibility=Visibility.Collapsed;return panel;}
         string checkedFolder=null;DateTime checkedDay=DateTime.MinValue;bool pending=false;int skip=0,checkedSkip=-1;
         Action refresh=async ()=>{
