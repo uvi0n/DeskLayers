@@ -632,7 +632,7 @@ public partial class Desk {
         weatherCity.Text=String.IsNullOrEmpty(p.City)?L("Выберите город","Choose a city"):p.City;
         weather.Text=String.IsNullOrEmpty(p.Forecast)?"— °C":p.Forecast;
         weatherUpdated.Text=p.Updated==DateTime.MinValue?"":p.Updated.ToLocalTime().ToString(L("dd.MM HH:mm","dd MMM HH:mm"),UiCulture);
-        weatherZone.Text=p.Zone??"";ApplyWeatherLooks(p.Layout["weather"]);PaintReplicaReadouts("clock");PaintReplicaReadouts("calendar");PaintReplicaReadouts("weather");
+        weatherZone.Text=p.Zone??"";ApplyWeatherLooks(p.Layout["weather"]);PaintReplicaReadouts("clock");PaintReplicaReadouts("calendar");PaintReplicaReadouts("weather");RefreshIdleMusicReadouts();
     }
     static bool FullyClearBackground(Placement pos){return pos.Material=="Прозрачный"||(!String.IsNullOrEmpty(pos.Material)&&pos.Material!="Тема"&&pos.MaterialOpacity<=.001);}
     static void ApplyCustomFrame(Border frame,Placement pos){

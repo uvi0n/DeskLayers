@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+
+public partial class Desk {
+    const string IdleMusicModeKey="music-inactive-mode",IdleMusicFallbackKey="music-inactive-fallback";
+    sealed class IdleMusicView {
+        public Window Window;
+        public Border Frame;
+        public StackPanel Player,Readout;
+        public TextBlock Primary,Secondary,Tertiary;
+        public Image Glyph;
+        public string Mode="keep";
+    }
+    readonly Dictionary<string,IdleMusicView> idleMusicViews=new Dictionary<string,IdleMusicView>(StringComparer.Ordinal);
+
+    static string MusicInactiveOption(Placement pos,string key){
+        string value;
+        return pos!=null&&pos.Extra!=null&&pos.Extra.Values!=null&&pos.Extra.Values.TryGetValue(key,out value)?value:"";
+    }
+    static string MusicInactiveBehavior(Placement pos){
+        var mode=MusicInactiveOption(pos,IdleMusicModeKey);
+        return mode=="hide"||mode=="replace"?mode:"keep";
+    }
+    static string MusicInactiveFallback(Placement pos){
+        return MusicInactiveOption(pos,IdleMusicFallbackKey)=="clock"?"clock":"weather";
+    }
+    static string IdleMusicMode(Placement pos,bool playing){
+        if(playing)return "keep";
+        var choice=MusicInactiveBehavior(pos);
+        return choice=="replace"?MusicInactiveFallback(pos):choice;
+    }
+    bool TileHiddenByMusicIdle(string id,Placement pos){
+        return WidgetKind(id)=="music"&&IdleMusicMode(pos,playing)=="hide";
+    }
+    bool IdleMusicUses(string kind){
+        if(playing||WidgetsSuppressed)return false;
+        foreach(var id in idleMusicViews.Keys){
+            Placement pos;
+            if(p.Layout.TryGetValue(id,out pos)&&pos!=null&&pos.Visible&&IdleMusicMode(pos,false)==kind)return true;
+        }
+        return false;
+    }
+    static void CopyMusicInactiveBehavior(Placement source,Placement target){
+        var mode=MusicInactiveBehavior(source);
+        if(mode!="keep")target.Extra.Values[IdleMusicModeKey]=mode;
+        if(MusicInactiveOption(source,IdleMusicFallbackKey)=="clock")target.Extra.Values[IdleMusicFallbackKey]="clock";
+    }
+
+    void AddMusicInactiveOptions(StackPanel host,Placement draft){
+        host.Children.Add(StudioTitle(L("Когда музыка не играет","When music is not playing"),14));
+        var mode=new ComboBox{Name="MusicIdleBehavior",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{
+            L("Оставить плеер","Keep the player"),L("Скрыть виджет","Hide the widget"),L("Показать другой виджет","Show another widget")}};
+        var fallbackLabel=GuideText(L("Что показать вместо плеера","Show instead of the player"),11,StudioMuted);
+        var fallback=new ComboBox{Name="MusicIdleFallback",Margin=new Thickness(0,4,0,9),ItemsSource=new[]{L("Погода","Weather"),L("Часы","Clock")}};
+        System.Windows.Automation.AutomationProperties.SetName(mode,L("Когда музыка не играет","When music is not playing"));
+        System.Windows.Automation.AutomationProperties.SetName(fallback,L("Что показать вместо плеера","Show instead of the player"));
+        var current=MusicInactiveBehavior(draft);mode.SelectedIndex=current=="hide"?1:current=="replace"?2:0;
+        fallback.SelectedIndex=MusicInactiveFallback(draft)=="clock"?1:0;
+        Action update=()=>{
+            var visibility=ShowIf(mode.SelectedIndex==2);fallback.Visibility=visibility;fallbackLabel.Visibility=visibility;
+        };
+        mode.SelectionChanged+=(sender,args)=>{
+            if(mode.SelectedIndex<0)return;
+            draft.Extra.Values[IdleMusicModeKey]=mode.SelectedIndex==1?"hide":mode.SelectedIndex==2?"replace":"keep";update();
+        };
+        fallback.SelectionChanged+=(sender,args)=>{if(fallback.SelectedIndex>=0)draft.Extra.Values[IdleMusicFallbackKey]=fallback.SelectedIndex==1?"clock":"weather";};
+        host.Children.Add(mode);host.Children.Add(fallbackLabel);host.Children.Add(fallback);
+        host.Children.Add(GuideText(L("Работает и на паузе, и когда плеер закрыт. Музыка вернётся в то же место, когда начнётся воспроизведение.",
+            "Applies when paused or no player is open. Music returns to the same spot when playback resumes."),11,StudioMuted));
+        update();
+    }
+    void RegisterIdleMusicView(string id,Window window,Border frame,StackPanel player){
+        if(WidgetKind(id)!="music")return;
+        var view=new IdleMusicView{Window=window,Frame=frame,Player=player};
+        idleMusicViews[id]=view;
+        window.Closed+=(sender,args)=>{
+            IdleMusicView current;
+            if(idleMusicViews.TryGetValue(id,out current)&&ReferenceEquals(current,view))idleMusicViews.Remove(id);
+        };
+    }
+    void BuildIdleMusicReadout(IdleMusicView view,string kind){
+        var host=new StackPanel{Name="IdleMusicReplacement",VerticalAlignment=VerticalAlignment.Center,ClipToBounds=true};
+        view.Glyph=null;view.Primary=null;view.Secondary=null;view.Tertiary=null;
+        if(kind=="weather"){
+            view.Secondary=Metric(host,13);
+            var row=new DockPanel();host.Children.Add(row);
+            view.Glyph=NewWeatherGlyph();DockPanel.SetDock(view.Glyph,Dock.Left);row.Children.Add(view.Glyph);
+            view.Primary=Label("",27,white);view.Primary.FontWeight=FontWeights.SemiBold;view.Primary.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(view.Primary);
+            view.Tertiary=Metric(host,11);
+        }else{
+            view.Primary=Metric(host,40);view.Primary.FontWeight=FontWeights.SemiBold;view.Primary.TextAlignment=TextAlignment.Center;
+            view.Secondary=Metric(host,13);view.Secondary.TextAlignment=TextAlignment.Center;
+            view.Tertiary=Metric(host,12);view.Tertiary.TextAlignment=TextAlignment.Center;
+        }
+        view.Readout=host;view.Frame.Child=host;
+    }
+    void PaintIdleMusicReadout(IdleMusicView view,Placement pos){
+        if(view.Readout==null||view.Frame.Child!=view.Readout)return;
+        var ink=WidgetBrush(pos,"text",ThemeWidgetInk(pos));var accent=ThemeWidgetAccent(pos);
+        if(view.Mode=="weather"){
+            Placement style;
+            if(!p.Layout.TryGetValue("weather",out style)||style==null)style=new Placement();
+            PaintWeatherGlyph(view.Glyph,style);
+            view.Primary.Text=String.IsNullOrEmpty(p.Forecast)?"— °C":p.Forecast;
+            view.Secondary.Text=String.IsNullOrEmpty(p.City)?L("Выбери город","Choose a city"):p.City;
+            view.Tertiary.Text=p.Updated==DateTime.MinValue?"":p.Updated.ToLocalTime().ToString(L("dd.MM HH:mm","dd MMM HH:mm"),UiCulture);
+        }else{
+            Placement style;
+            if(!p.Layout.TryGetValue("clock",out style)||style==null)style=new Placement();
+            PaintClockCaptions(style,DateTime.Now,view.Primary,view.Secondary,view.Tertiary);
+        }
+        view.Primary.Foreground=ink;view.Secondary.Foreground=ink;view.Tertiary.Foreground=accent;
+    }
+    void RefreshIdleMusicReadouts(){
+        foreach(var pair in idleMusicViews){
+            Placement pos;
+            if(p.Layout.TryGetValue(pair.Key,out pos)&&pos!=null&&pos.Visible)PaintIdleMusicReadout(pair.Value,pos);
+        }
+    }
+    bool ApplyIdleMusicAppearance(string id,IdleMusicView view,Placement pos,bool isPlaying){
+        string next=IdleMusicMode(pos,isPlaying);
+        if(view.Mode==next)return false;
+        bool readoutActive=view.Readout!=null;
+        view.Mode=next;
+        if(next=="clock"||next=="weather"){
+            BuildIdleMusicReadout(view,next);
+            SizeTileContent(id,view.Window,view.Frame,view.Readout,pos);
+            PaintIdleMusicReadout(view,pos);
+            return true;
+        }
+        if(readoutActive){
+            view.Frame.Child=view.Player;view.Readout=null;view.Glyph=null;view.Primary=view.Secondary=view.Tertiary=null;
+            ApplyWidgetTheme(id,view.Window);
+        }
+        return true;
+    }
+    void RefreshMusicInactivity(bool updateReadouts=true){
+        if(IsDesignSelfTest||quitting)return;
+        bool requireTimedReadout=false;
+        foreach(var pair in idleMusicViews.ToArray()){
+            Placement pos;if(!p.Layout.TryGetValue(pair.Key,out pos)||pos==null)continue;
+            var view=pair.Value;
+            bool changed=!WidgetsSuppressed&&ApplyIdleMusicAppearance(pair.Key,view,pos,playing);
+            bool show=pos.Visible&&!WidgetsSuppressed&&view.Mode!="hide";
+            if(show&&!view.Window.IsVisible)view.Window.Show();
+            else if(!show&&view.Window.IsVisible)view.Window.Hide();
+            if(changed&&show&&view.Readout!=null)requireTimedReadout=true;
+        }
+        if(requireTimedReadout&&updateReadouts)Tick();
+    }
+    void CheckMusicInactivity(){
+        var pos=p.Layout["music"];var original=pos.Extra;
+        try{
+            pos.Extra=new Slot12Options();
+            CheckStudio(IdleMusicMode(pos,false)=="keep","Old profiles keep showing their music widget");
+            pos.Extra.Values[IdleMusicModeKey]="hide";
+            CheckStudio(IdleMusicMode(pos,false)=="hide"&&IdleMusicMode(pos,true)=="keep","Pause can hide the player; playback restores it");
+            pos.Extra.Values[IdleMusicModeKey]="replace";pos.Extra.Values[IdleMusicFallbackKey]="clock";
+            var retained=json.Deserialize<Placement>(json.Serialize(pos.Draft()));
+            CheckStudio(IdleMusicMode(retained,false)=="clock"&&IdleMusicMode(retained,true)=="keep","Per-widget replacement survives serialization");
+            var editor=new StackPanel();AddMusicInactiveOptions(editor,retained);
+            var choices=editor.Children.OfType<ComboBox>().ToArray();choices[1].SelectedIndex=0;
+            CheckStudio(choices[1].Visibility==Visibility.Visible&&IdleMusicMode(retained,false)=="weather","Settings switch to the live weather fallback");
+            choices[0].SelectedIndex=1;
+            CheckStudio(choices[1].Visibility==Visibility.Collapsed&&IdleMusicMode(retained,false)=="hide","Fallback controls stay hidden outside replacement mode");
+            var view=idleMusicViews["music"];var previousForecast=p.Forecast;
+            try{
+                p.Forecast="16.5 °C";
+                pos.Extra.Values[IdleMusicFallbackKey]="weather";
+                CheckStudio(ApplyIdleMusicAppearance("music",view,pos,false)&&view.Readout==view.Frame.Child&&
+                    view.Primary.Text==p.Forecast&&view.Glyph!=null,"Production idle view swaps the live card, using real weather data and glyph");
+                CheckStudio(ApplyIdleMusicAppearance("music",view,pos,true)&&view.Frame.Child==view.Player&&view.Readout==null,
+                    "Playback restores the exact original player and settings without moving the card");
+            }finally{p.Forecast=previousForecast;}
+        }finally{pos.Extra=original;}
+    }
+}

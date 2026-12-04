@@ -74,7 +74,7 @@ public partial class Desk {
         if(blocks!=null)p.StudioBlocks[id]=blocks.Where(b=>b!=null).Select(b=>b.Copy()).ToArray();
         if(!String.IsNullOrEmpty(title))p.Titles[id]=title;
         ReconcileWidgetInstances();ApplyTheme();
-        if(!IsDesignSelfTest&&!WidgetsSuppressed)tiles[id].Show();
+        if(!IsDesignSelfTest&&!WidgetsSuppressed&&!TileHiddenByMusicIdle(id,copy))tiles[id].Show();
         Save();Tick();Filter();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
         return id;
     }
@@ -102,7 +102,7 @@ public partial class Desk {
             TrackBar=source.TrackBar,StudioMusicArt=source.StudioMusicArt,StudioMusicGlow=source.StudioMusicGlow,
             StudioMusicLight=source.StudioMusicLight,StudioLyrics=source.StudioLyrics,Pulse=(source.Pulse??new PulseOptions()).Copy(),
             CopyCalendarGrid=source.CopyCalendarGrid,CopyCalendarMonday=source.CopyCalendarMonday,CopyCalendarWeekends=source.CopyCalendarWeekends};
-        if(source.Tasks!=null){copy.Tasks.ShowCompleted=source.Tasks.ShowCompleted;copy.Tasks.ShowProgress=source.Tasks.ShowProgress;}
+        CopyMusicInactiveBehavior(source,copy);if(source.Tasks!=null){copy.Tasks.ShowCompleted=source.Tasks.ShowCompleted;copy.Tasks.ShowProgress=source.Tasks.ShowProgress;}
         if(source.Markets!=null){copy.Markets.Columns=source.Markets.Columns;copy.Markets.ShowUpdated=source.Markets.ShowUpdated;copy.Markets.ShowUsd=source.Markets.ShowUsd;}
         return copy;
     }
