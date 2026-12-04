@@ -215,6 +215,7 @@ public partial class Desk {
         if(id=="tasks")PaintTodayTasksWidget(pos);
         if(id=="battery")PaintBatteryWidget(pos);
         if(IsMedia(id)&&MediaChanged!=null)MediaChanged(id);
+        if(WidgetKind(id)==CanvasPanelId)InvalidateZonePanel(tile);
     }
     void UpdateExtras(){
         RenderMonth();RefreshBlocks();
