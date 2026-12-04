@@ -6,8 +6,9 @@ using System.Windows.Media;
 
 public partial class Desk {
     static readonly string[] MusicLayoutKeys={"classic","compact","cover","mini","wide"};
+    static readonly string[] MusicSourcePositions={"default","beside-title","beside-artist","under-details","under-wave"};
     StackPanel liveMusicBody,liveMusicHeader,liveMusicMetadata,liveMusicLyrics;
-    string appliedMusicLayout,appliedWaveSlot,appliedVolumeDock;
+    string appliedMusicLayout,appliedWaveSlot,appliedVolumeDock,appliedSourcePosition;
     static string MusicLayoutKey(Placement pos){
         var key=pos==null||pos.Look==null?null:pos.Look.PlayerLayout;
         return Array.IndexOf(MusicLayoutKeys,key)>=0?key:"classic";
@@ -24,6 +25,32 @@ public partial class Desk {
                L("Обложка рядом с названием, шкала перед кнопками.","Cover beside the title, progress before the controls.");
     }
     static double MusicCoverSize(string key){return key=="mini"?42:key=="wide"?46:key=="compact"?42:key=="cover"?138:60;}
+    static string MusicSourcePosition(Placement pos){
+        var value=pos==null||pos.Look==null?null:pos.Look.MusicSourcePosition;
+        return Array.IndexOf(MusicSourcePositions,value)>=0?value:"default";
+    }
+    static string EffectiveMusicSourcePosition(Placement pos,string waveSlot){
+        string key=MusicSourcePosition(pos);
+        return (key=="beside-title"&&!pos.Title||key=="beside-artist"&&!pos.Artist||key=="under-wave"&&waveSlot=="off")?"default":key;
+    }
+    static string MusicSourceCaption(string key){
+        return key=="beside-title"?L("Справа от названия трека","Right of the track title"):
+            key=="beside-artist"?L("Справа от исполнителя","Right of the artist"):
+            key=="under-details"?L("Под данными трека","Below track details"):
+            key=="under-wave"?L("Под волной","Below the visualizer"):L("По умолчанию для макета","Layout default");
+    }
+    static void AddMusicSourceOptions(StackPanel panel,Placement draft,Action redraw){
+        string caption=L("Название приложения-плеера","Player app name");
+        panel.Children.Add(Label(caption,12,StudioText));
+        var choice=new ComboBox{Name="MusicSourcePositionSelector",SelectedValuePath="Tag",Margin=new Thickness(0,4,0,3)};
+        System.Windows.Automation.AutomationProperties.SetName(choice,caption);
+        foreach(var key in MusicSourcePositions)choice.Items.Add(new ComboBoxItem{Tag=key,Content=MusicSourceCaption(key)});
+        choice.SelectedValue=MusicSourcePosition(draft);panel.Children.Add(choice);
+        choice.SelectionChanged+=(sender,args)=>{
+            var key=choice.SelectedValue as string;if(key==null)return;
+            draft.Look.MusicSourcePosition=key;redraw();
+        };
+    }
     static CheckBox AddMusicLayoutOptions(StackPanel box,Placement draft,Action redraw){
         var panel=new StackPanel{Margin=new Thickness(0,8,0,9)};
         panel.Children.Add(StudioTitle(L("Расположение плеера","Player layout"),15));
@@ -41,7 +68,7 @@ public partial class Desk {
             fit.Visibility=ShowIf(MusicLayoutKey(draft)=="mini");if(fit.Visibility!=Visibility.Visible)fit.IsChecked=false;
             redraw();
         };
-        box.Children.Add(panel);return fit;
+        AddMusicSourceOptions(panel,draft,redraw);box.Children.Add(panel);return fit;
     }
     static Size MusicMiniWindowSize(Placement pos){
         double height=72;
@@ -178,9 +205,35 @@ public partial class Desk {
             return area;
         }
     }
+    static void RestoreMusicSourceAnchor(StackPanel info){
+        var lane=info.Children.OfType<DockPanel>().FirstOrDefault(x=>x.Name=="MusicSourceBeside");
+        if(lane==null)return;
+        var anchor=lane.Children.OfType<TextBlock>().LastOrDefault();
+        int at=info.Children.IndexOf(lane);
+        if(anchor!=null)lane.Children.Remove(anchor);
+        info.Children.Remove(lane);
+        if(anchor!=null)info.Children.Insert(at,anchor);
+    }
+    static bool PlaceMusicSourceBeside(StackPanel info,FrameworkElement source,int index){
+        if(index<0||index>=info.Children.Count||!(info.Children[index] is TextBlock))return false;
+        var anchor=(TextBlock)info.Children[index];info.Children.RemoveAt(index);
+        var lane=new DockPanel{Name="MusicSourceBeside"};
+        source.Margin=new Thickness(6,0,0,0);source.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(source,Dock.Right);lane.Children.Add(source);
+        anchor.TextAlignment=TextAlignment.Left;
+        lane.Children.Add(anchor);info.Children.Insert(index,lane);return true;
+    }
+    static FrameworkElement MusicWaveAndSource(FrameworkElement wave,FrameworkElement source){
+        var pair=new StackPanel{Name="MusicSourceUnderWave"};
+        pair.Children.Add(wave);
+        source.Margin=new Thickness(0,2,0,2);source.HorizontalAlignment=HorizontalAlignment.Center;source.VerticalAlignment=VerticalAlignment.Center;pair.Children.Add(source);
+        return pair;
+    }
     static void PlaceMusicParts(StackPanel body,string key,FrameworkElement artwork,StackPanel info,
-        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null,string inlineVolume=null){
+        FrameworkElement player,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,FrameworkElement lyrics,FrameworkElement wave=null,string slot=null,string inlineVolume=null,string sourcePosition="default"){
         foreach(var part in new FrameworkElement[]{artwork,info,player,timeline,buttons,volume,lyrics,wave})DetachMusicPart(part);
+        RestoreMusicSourceAnchor(info);
+        foreach(var oldInline in info.Children.OfType<InlineMusicControls>().ToArray())info.Children.Remove(oldInline);
         body.Children.Clear();
         if(buttons!=null&&volume!=null&&(inlineVolume=="inline-left"||inlineVolume=="inline-right")){
             buttons=new InlineMusicControls(buttons,volume,inlineVolume=="inline-left");volume=null;
@@ -197,7 +250,16 @@ public partial class Desk {
         }
         if(info.Children.Count>0 && info.Children[0] is TextBlock)((TextBlock)info.Children[0]).FontSize=mini?15:compact||wide?17:coverFirst?22:20;
         var sourceText=player as TextBlock;
-        if(sourceText!=null)sourceText.TextAlignment=coverFirst?TextAlignment.Center:TextAlignment.Left;
+        if(sourceText!=null){
+            sourceText.TextAlignment=coverFirst?TextAlignment.Center:TextAlignment.Left;
+            sourceText.Margin=new Thickness(0,2,0,2);
+            sourceText.HorizontalAlignment=HorizontalAlignment.Stretch;sourceText.VerticalAlignment=VerticalAlignment.Stretch;
+        }
+        if(player!=null){
+            if(sourcePosition=="under-wave"&&wave!=null){wave=MusicWaveAndSource(wave,player);player=null;}
+            else if(sourcePosition=="under-details"){info.Children.Add(player);player=null;}
+            else if(sourcePosition=="beside-title"&&PlaceMusicSourceBeside(info,player,0)||sourcePosition=="beside-artist"&&PlaceMusicSourceBeside(info,player,1))player=null;
+        }
         if(buttons!=null)buttons.HorizontalAlignment=buttons is InlineMusicControls&&!wide?HorizontalAlignment.Stretch:compact?HorizontalAlignment.Left:HorizontalAlignment.Center;
         if(artwork!=null){
             artwork.Width=artwork.Height=MusicCoverSize(key);
@@ -249,15 +311,17 @@ public partial class Desk {
         if(liveMusicBody==null)return;
         string key=MusicLayoutKey(pos),slot=MusicWaveSlot(pos);
         string dock=IsInlineMusicVolume(pos)&&pos.Controls&&pos.Volume?VolumeAlignmentKey(pos):null;
-        if(appliedMusicLayout==key&&appliedWaveSlot==slot&&appliedVolumeDock==dock)return;
-        DetachMusicPart(liveWave);liveMusicBody.Children.Clear();
+        string sourcePosition=EffectiveMusicSourcePosition(pos,slot);
+        if(appliedMusicLayout==key&&appliedWaveSlot==slot&&appliedVolumeDock==dock&&appliedSourcePosition==sourcePosition)return;
+        DetachMusicPart(liveWave);DetachMusicPart(playerName);liveMusicBody.Children.Clear();
         var headerWave=slot!="off"&&slot!="bottom"&&slot!="controls"?liveWave:null;
-        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,playerName,timeline,transport,volume,null,headerWave,slot,dock);
+        bool sourceOutside=sourcePosition=="under-wave"&&(slot=="controls"||slot=="bottom");
+        PlaceMusicParts(liveMusicHeader,key,cover,liveMusicMetadata,sourceOutside?null:playerName,timeline,transport,volume,null,headerWave,slot,dock,sourcePosition);
         liveMusicBody.Children.Add(liveMusicHeader);
-        if(slot=="controls")liveMusicBody.Children.Add(liveWave);
+        if(slot=="controls")liveMusicBody.Children.Add(sourceOutside?MusicWaveAndSource(liveWave,playerName):liveWave);
         liveMusicBody.Children.Add(liveMusicLyrics);
-        if(slot=="bottom")liveMusicBody.Children.Add(liveWave);
-        appliedMusicLayout=key;appliedWaveSlot=slot;appliedVolumeDock=dock;ApplyMusicControlGap(pos);
+        if(slot=="bottom")liveMusicBody.Children.Add(sourceOutside?MusicWaveAndSource(liveWave,playerName):liveWave);
+        appliedMusicLayout=key;appliedWaveSlot=slot;appliedVolumeDock=dock;appliedSourcePosition=sourcePosition;ApplyMusicControlGap(pos);
     }
     static bool HasMusicControlGap(Placement pos){return pos.Controls&&(pos.Time||pos.TrackBar);}
     const double MaxMusicControlGap=48;
@@ -291,21 +355,28 @@ public partial class Desk {
         if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+(ShowMusicLyricsDivider(pos)?23:3));
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
+    const double MusicTimestampGap=5;
+    static void ApplyMusicTimelineMetrics(Grid row,TextBlock elapsed,FrameworkElement bar,TextBlock end,bool showTime,bool showBar){
+        row.Visibility=ShowIf(showTime||showBar);
+        // The labels hug the inside edges of reserved columns so the bar stays steady as digits change.
+        row.ColumnDefinitions[0].MinWidth=row.ColumnDefinitions[2].MinWidth=showTime&&showBar?32:0;
+        var left=showBar?HorizontalAlignment.Right:HorizontalAlignment.Left;
+        var right=showBar?HorizontalAlignment.Left:HorizontalAlignment.Right;
+        if(elapsed!=null){elapsed.HorizontalAlignment=left;elapsed.VerticalAlignment=VerticalAlignment.Center;elapsed.Visibility=ShowIf(showTime);}
+        if(end!=null){end.HorizontalAlignment=right;end.VerticalAlignment=VerticalAlignment.Center;end.Visibility=ShowIf(showTime);}
+        if(bar!=null){bar.Margin=new Thickness(showTime?MusicTimestampGap:0,0,showTime?MusicTimestampGap:0,0);bar.VerticalAlignment=VerticalAlignment.Center;bar.Visibility=ShowIf(showBar);}
+    }
     static FrameworkElement MusicTimelinePreview(Placement draft,Brush ink){
         if(!draft.Time&&!draft.TrackBar)return null;
         var row=new Grid{Margin=new Thickness(0,5,0,6)};
         row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        if(draft.Time){
-            var elapsed=Label("0:57",11,ink);elapsed.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(MarkDraftRole(elapsed,"timestamps timeline accent"));
-            var end=Label("2:30",11,ink);end.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(end,2);row.Children.Add(MarkDraftRole(end,"timestamps timeline accent"));
-        }
-        if(draft.TrackBar){
-            var progress=new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=5,Foreground=ink,Margin=new Thickness(7,0,7,0),VerticalAlignment=VerticalAlignment.Center};
-            Grid.SetColumn(progress,1);row.MinHeight=22;row.Children.Add(progress);
-        }
-        return row;
+        var elapsed=Label("0:57",11,ink);row.Children.Add(MarkDraftRole(elapsed,"timestamps timeline accent"));
+        var end=Label("2:30",11,ink);Grid.SetColumn(end,2);row.Children.Add(MarkDraftRole(end,"timestamps timeline accent"));
+        var progress=new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=5,Foreground=ink};
+        Grid.SetColumn(progress,1);row.MinHeight=draft.TrackBar?22:0;row.Children.Add(progress);
+        ApplyMusicTimelineMetrics(row,elapsed,progress,end,draft.Time,draft.TrackBar);return row;
     }
     void CheckMusicInlineVolume(Placement pos,Placement draft){
         string original=pos.Look.VolumeAlignment,layout=pos.Look.PlayerLayout;
@@ -379,6 +450,72 @@ public partial class Desk {
             }
         }
     }
+    static void CheckMusicTimestampGeometry(Grid row,TextBlock left,FrameworkElement bar,TextBlock right,string name){
+        row.Measure(new Size(450,90));row.Arrange(new Rect(0,0,450,row.DesiredSize.Height));
+        var leftEdge=left.TranslatePoint(new Point(left.ActualWidth,left.ActualHeight*.5),row);
+        var barStart=bar.TranslatePoint(new Point(0,bar.ActualHeight*.5),row);
+        var barEnd=bar.TranslatePoint(new Point(bar.ActualWidth,bar.ActualHeight*.5),row);
+        var rightEdge=right.TranslatePoint(new Point(0,right.ActualHeight*.5),row);
+        CheckStudio(Math.Abs(barStart.X-leftEdge.X-MusicTimestampGap)<1&&Math.Abs(rightEdge.X-barEnd.X-MusicTimestampGap)<1&&
+            Math.Abs(leftEdge.Y-barStart.Y)<1&&Math.Abs(rightEdge.Y-barEnd.Y)<1,"Times sit tight and align with the seekbar: "+name);
+    }
+    void CheckMusicSourceOptions(Placement pos){
+        var original=pos.Look.Copy();bool titleWas=pos.Title,artistWas=pos.Artist,playerWas=pos.Player,timeWas=pos.Time,barWas=pos.TrackBar;
+        var copyWindow=new Window();var copyBody=new StackPanel();var copyFrame=new Border{Child=copyBody};
+        copyWindow.Content=copyFrame;
+        try{
+            var legacy=json.Deserialize<Placement>("{}");
+            CheckStudio(MusicSourcePosition(legacy)=="default","An old profile keeps the player source placement");
+            var draft=pos.Draft();
+            var options=new StackPanel();int updates=0;
+            AddMusicLayoutOptions(options,draft,()=>updates++);
+            var choice=StudioTestChildren(options).OfType<ComboBox>().Single(x=>x.Name=="MusicSourcePositionSelector");
+            choice.SelectedValue="under-wave";
+            CheckStudio(updates==1&&MusicSourcePosition(draft)=="under-wave"&&MusicSourcePosition(pos)==MusicSourcePosition(new Placement{Look=original})&&
+                MusicSourcePosition(json.Deserialize<Placement>(json.Serialize(draft.Draft())))=="under-wave","Choosing the source position changes the draft and round trips");
+            pos.Title=pos.Artist=pos.Player=pos.Time=pos.TrackBar=true;
+            pos.Look.WaveOn=true;pos.Look.PlayerLayout="classic";pos.Look.WaveSlot="bottom";
+            var copyPos=pos.Draft();var copy=new ReplicaMusic(this,copyWindow,copyBody,copyFrame,copyPos);
+            foreach(string key in new[]{"beside-title","beside-artist","under-wave","under-details","default"}){
+                pos.Look.MusicSourcePosition=copyPos.Look.MusicSourcePosition=draft.Look.MusicSourcePosition=key;
+                ApplyMusicLayout(pos);copy.Apply();
+                draft.Title=draft.Artist=draft.Player=draft.Time=draft.TrackBar=true;draft.Look.WaveOn=true;draft.Look.WaveSlot="bottom";
+                var preview=DraftPreview("music",draft,true,true,true);
+                string wrapper=key=="under-wave"?"MusicSourceUnderWave":key.StartsWith("beside-",StringComparison.Ordinal)?"MusicSourceBeside":null;
+                if(wrapper!=null){
+                    var host=(FrameworkElement)playerName.Parent;
+                    CheckStudio(host.Name==wrapper&&StudioTestChildren(copyBody).OfType<FrameworkElement>().Count(x=>x.Name==wrapper)==1&&
+                        StudioTestChildren(preview).OfType<FrameworkElement>().Count(x=>x.Name==wrapper)==1,"Source placement works in live, copies and preview: "+key);
+                    if(key.StartsWith("beside-",StringComparison.Ordinal))
+                        CheckStudio(((DockPanel)host).Children.Contains(key=="beside-title"?title:artist),"Correct source-label neighbor: "+key);
+                    else CheckStudio(((StackPanel)host).Children[0] is MusicWave,"Source label is below the visualizer");
+                }else if(key=="under-details")CheckStudio(ReferenceEquals(playerName.Parent,liveMusicMetadata),"Source label can live below track details");
+                else CheckStudio(ReferenceEquals(playerName.Parent,liveMusicHeader)&&ReferenceEquals(title.Parent,liveMusicMetadata)&&ReferenceEquals(artist.Parent,liveMusicMetadata),
+                    "Switching back restores the legacy row and stable title/artist");
+            }
+            pos.Look.MusicSourcePosition="beside-title";pos.Title=false;ApplyMusicLayout(pos);
+            CheckStudio(ReferenceEquals(playerName.Parent,liveMusicHeader),"Hidden title falls back to the existing name placement");
+            pos.Look.MusicSourcePosition="under-wave";pos.Look.WaveOn=false;ApplyMusicLayout(pos);
+            CheckStudio(ReferenceEquals(playerName.Parent,liveMusicHeader),"Disabled wave falls back to the existing name placement");
+            elapsed.Text="0:57";endTime.Text="2:30";
+            var seekHost=(FrameworkElement)track.Parent;
+            ApplyMusicTimelineMetrics(timeline,elapsed,seekHost,endTime,true,true);
+            CheckMusicTimestampGeometry(timeline,elapsed,seekHost,endTime,"live");
+            var copyTimeline=StudioTestChildren(copyBody).OfType<Grid>().Single(g=>g.Children.OfType<Slider>().Any());
+            var copyTimes=copyTimeline.Children.OfType<TextBlock>().ToArray();
+            copyTimes[0].Text="0:57";copyTimes[1].Text="2:30";
+            CheckMusicTimestampGeometry(copyTimeline,copyTimes[0],copyTimeline.Children.OfType<Slider>().Single(),copyTimes[1],"copy");
+            var previewTimeline=(Grid)MusicTimelinePreview(draft,Brushes.White);
+            var previewTimes=previewTimeline.Children.OfType<TextBlock>().ToArray();
+            CheckMusicTimestampGeometry(previewTimeline,previewTimes[0],previewTimeline.Children.OfType<ProgressBar>().Single(),previewTimes[1],"preview");
+            ApplyMusicTimelineMetrics(timeline,elapsed,seekHost,endTime,false,true);
+            CheckStudio(elapsed.Visibility==Visibility.Collapsed&&endTime.Visibility==Visibility.Collapsed&&timeline.ColumnDefinitions[0].MinWidth==0&&
+                timeline.ColumnDefinitions[2].MinWidth==0&&seekHost.Margin.Left==0&&seekHost.Margin.Right==0,"Hiding times gives the seekbar the complete row");
+        }finally{
+            pos.Look=original;pos.Title=titleWas;pos.Artist=artistWas;pos.Player=playerWas;pos.Time=timeWas;pos.TrackBar=barWas;
+            copyWindow.Close();ApplyMusicLayout(pos);UpdatePlayer();
+        }
+    }
     void CheckMusicLayoutPresets(){
         CheckTransportHitTargets();
         var pos=p.Layout["music"];var original=pos.Look.Copy();var volumeWas=pos.Volume;
@@ -422,6 +559,7 @@ public partial class Desk {
             }
             CheckStudio(MusicLayoutKey(json.Deserialize<Placement>(json.Serialize(pos.Draft())))=="wide","Player layout survives serialization");
             CheckMusicInlineVolume(pos,draft);
+            CheckMusicSourceOptions(pos);
             var other=new Placement{X=45,Y=73,Width=300,Height=88,Locked=true,StudioLyrics=false,StudioAutoLyrics=false};
             other.Look.LyricOffsetMs=700;other.Look.WaveAudioReactive=false;
             draft.Look.PlayerLayout="mini";draft.Look.LyricOffsetMs=-800;draft.Look.WaveAudioReactive=true;

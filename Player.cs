@@ -261,9 +261,8 @@ public partial class Desk {
         if(fullscreenPaused||quitting)return;
         var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
-        timeline.Visibility=ShowIf(pos.Time || pos.TrackBar);((FrameworkElement)track.Parent).Visibility=ShowIf(pos.TrackBar);elapsed.Visibility=endTime.Visibility=ShowIf(pos.Time);transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);RefreshMiniPlayerState(transport);
-        // Reserve room for elapsed/duration so proportional digits cannot move the bar on every tick.
-        timeline.ColumnDefinitions[0].MinWidth=pos.Time?32:0;timeline.ColumnDefinitions[2].MinWidth=pos.Time?32:0;endTime.TextAlignment=TextAlignment.Right;
+        ApplyMusicTimelineMetrics(timeline,elapsed,(FrameworkElement)track.Parent,endTime,pos.Time,pos.TrackBar);
+        transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);RefreshMiniPlayerState(transport);
         var sourceSession=session;
         UpdateVolumePolling(sourceSession!=null&&!WidgetsSuppressed&&(pos.Visible&&pos.Volume||ReplicaMusicUsesVolume()));
         if(sourceSession==null){

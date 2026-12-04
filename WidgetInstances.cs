@@ -420,7 +420,7 @@ public partial class Desk {
         readonly LyricView lyrics=new LyricView();
         readonly System.Windows.Shapes.Path speaker;
         Brush ink,accent,transportInk,baseFill;
-        BitmapSource lastArt;string layout,slot,volumeDock,lastLine;
+        BitmapSource lastArt;string layout,slot,volumeDock,sourcePosition,lastLine;
         RadialGradientBrush coverGlow;
         bool coverPulseMoving;
         int previousLyric=-1;
@@ -465,12 +465,13 @@ public partial class Desk {
             volume.HorizontalAlignment=VolumeRowPlacement(pos);SetMusicVolumeSize(volumeSlider,pos);mute.Width=IsInlineMusicVolume(pos)&&pos.Controls?25:Double.NaN;
             var key=MusicLayoutKey(pos);var waveSlot=MusicWaveSlot(pos);
             var dock=IsInlineMusicVolume(pos)&&pos.Controls&&pos.Volume?VolumeAlignmentKey(pos):null;
-            if(layout!=key||slot!=waveSlot||volumeDock!=dock){
-                layout=key;slot=waveSlot;volumeDock=dock;cover.Width=cover.Height=MusicCoverSize(layout);
+            var namePosition=EffectiveMusicSourcePosition(pos,waveSlot);
+            if(layout!=key||slot!=waveSlot||volumeDock!=dock||sourcePosition!=namePosition){
+                layout=key;slot=waveSlot;volumeDock=dock;sourcePosition=namePosition;cover.Width=cover.Height=MusicCoverSize(layout);
                 cover.Margin=layout=="cover"?new Thickness(0,0,0,8):new Thickness(0,0,9,0);
                 if(slot=="off"){DetachMusicPart(wave);wave=null;}
                 else if(wave==null)wave=desk.ExtraMusicWave(pos) as MusicWave;
-                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock);
+                PlaceMusicParts(columns,layout,cover,metadata,source,timeline,buttons,volume,lyricArea,slot=="off"?null:wave,slot,dock,sourcePosition);
             }
             ClipMusicCover(cover,MusicCoverRoundPercent(pos));
             SetMusicControlMargins(pos,timeline,buttons);
@@ -499,9 +500,8 @@ public partial class Desk {
             toggle.IsEnabled=desk.toggle!=null&&desk.toggle.IsEnabled;
             next.IsEnabled=desk.next!=null&&desk.next.IsEnabled;
             buttons.Visibility=ShowIf(pos.Controls);RefreshMiniPlayerState(buttons);
-            timeline.Visibility=ShowIf(pos.Time||pos.TrackBar);
-            seek.Visibility=ShowIf(pos.TrackBar);seek.IsEnabled=desk.canSeek;
-            elapsed.Visibility=total.Visibility=ShowIf(pos.Time);
+            ApplyMusicTimelineMetrics(timeline,elapsed,seek,total,pos.Time,pos.TrackBar);
+            seek.IsEnabled=desk.canSeek;
             double duration=desk.duration.TotalSeconds;
             string timeFormat=duration>=3600?@"h\:mm\:ss":@"m\:ss";
             elapsed.Text=duration>0?TimeSpan.FromSeconds(Bound(seconds,0,duration)).ToString(timeFormat):"";

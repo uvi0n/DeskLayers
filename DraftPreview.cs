@@ -147,7 +147,8 @@ public partial class Desk {
             string playLayout=MusicLayoutKey(draft);
             var details=new StackPanel();
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
-            if(draft.Artist)details.Children.Add(MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent"));
+            var artistPreview=MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent");
+            artistPreview.Visibility=ShowIf(draft.Artist);details.Children.Add(artistPreview);
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
             var coverPreview=draft.Art?MarkDraftRole(DraftCover(draft,MusicCoverSize(playLayout),0),"album-art"):null;
             var barPreview=MarkDraftRole(MusicTimelinePreview(draft,timelineInk),"timeline accent");
@@ -161,7 +162,8 @@ public partial class Desk {
                 draft.Player?MarkDraftRole(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)),"player-name accent"):null,
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
-                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null);
+                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null,
+                EffectiveMusicSourcePosition(draft,MusicWaveSlot(draft)));
             SetMusicControlMargins(draft,barPreview,buttonPreview);
         }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
         else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
