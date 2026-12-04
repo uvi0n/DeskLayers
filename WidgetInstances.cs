@@ -297,7 +297,7 @@ public partial class Desk {
             var old=tiles[id];
             if(IsNote(id)&&notes.ContainsKey(id)){notes[id].Flush();notes.Remove(id);}
             old.Close();tiles.Remove(id);slot12Hosts.Remove(id);replicaReadouts.Remove(id);replicaMusic.Remove(id);
-            if(covers.ContainsKey(id)){cards.Children.Remove(covers[id]);covers.Remove(id);}
+            if(covers.ContainsKey(id)){var parent=covers[id].Parent as Panel;if(parent!=null)parent.Children.Remove(covers[id]);covers.Remove(id);}
             blockPanels.Remove(id);desktopCardActions.Remove(id);desktopCardBadges.Remove(id);
             ForgetDesktopWidgetDraft(id);layoutSelection.Remove(id);
         }

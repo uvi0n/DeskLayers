@@ -146,10 +146,21 @@ public partial class Desk {
             CheckStudio(d.tiles["note-fixture"].Width==401&&d.tiles["note-fixture"].Height==291,"Saved size untouched");
             CheckStudio(d.RememberAccent("#eeff11")&&d.RememberAccent("#334455")&&d.RememberAccent("#EEFF11")&&!d.RememberAccent("bad"),"Recent validation and duplicate guard");
             CheckStudio(d.p.RecentAccents.SequenceEqual(new[]{"#EEFF11","#334455"}),"Recent order");
-            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count==ids.Length+d.slot12Cards.Count&&d.covers.ContainsKey("network"),"Initial gallery");
+            CheckStudio(d.studioSection=="Библиотека"&&d.cards.Children.Count+d.desktopAddedCards.Children.Count==ids.Length+d.slot12Cards.Count&&d.covers.ContainsKey("network"),"Initial gallery");
             CheckStudio((string)((Border)d.cards.Children[d.cards.Children.Count-1]).Tag=="textnote","Plain note is last");
             int mediaIndex=d.cards.Children.IndexOf(d.covers["media"]);
             CheckStudio(mediaIndex==d.cards.Children.Count-2,"Media is placed below the other templates but above the plain note");
+            var grouped=d.cards.Parent as StackPanel;
+            CheckStudio(grouped!=null&&grouped.Children.IndexOf(d.desktopAddedCards)<grouped.Children.IndexOf(d.cards),
+                "Added widgets are a separate section before available templates");
+            var previouslyActive=d.p.Layout["weather"].Visible;
+            try{
+                d.p.Layout["weather"].Visible=true;d.Filter();
+                CheckStudio(ReferenceEquals(d.covers["weather"].Parent,d.desktopAddedCards)&&d.libraryAddedHeader.Visibility==Visibility.Visible,
+                    "An added card moves to the top group immediately");
+                d.p.Layout["weather"].Visible=false;d.Filter();
+                CheckStudio(ReferenceEquals(d.covers["weather"].Parent,d.cards),"Removing a widget returns its card to the available group");
+            }finally{d.p.Layout["weather"].Visible=previouslyActive;d.Filter();}
             var retiredCards=new[]{"s12-album-day","s12-snippets","s12-habits","s12-ambient"};
             CheckStudio(retiredCards.All(key=>d.covers[key].Visibility==Visibility.Collapsed&&d.tiles.ContainsKey(key)&&!d.CanAddWidgetCopy(key)),
                 "Retired templates are absent in the main gallery and cannot be duplicated, but still render");
@@ -714,7 +725,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.19","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.20","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");
