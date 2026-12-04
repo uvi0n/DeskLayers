@@ -13,6 +13,8 @@ public partial class Desk {
         readonly TextBlock state,date,clock,album,progress;
         readonly DispatcherTimer timer;
         Placement pos;
+        readonly Border topRule,centerRule,rightRule;
+        readonly Path glyphRing;
         public TriptychHud(Desk owner,Placement style,bool preview,FrameworkElement artwork,StackPanel info,
             FrameworkElement source,FrameworkElement timeline,FrameworkElement buttons,FrameworkElement volume,
             FrameworkElement lyrics,FrameworkElement wave,string slot){
@@ -20,7 +22,7 @@ public partial class Desk {
             var root=new StackPanel{Margin=new Thickness(1,1,1,1)};Children.Add(root);
             Brush ink=WidgetBrush(style,"text",owner.ThemeWidgetInk(style));
             Brush accent=WidgetBrush(style,"accent",owner.ThemeWidgetAccent(style));
-            root.Children.Add(HudRule(ink,.78,11));
+            topRule=HudRule(ink,.78,11);root.Children.Add(topRule);
             if(wave!=null&&slot=="top")root.Children.Add(wave);
             var lanes=new Grid{Margin=new Thickness(0,7,0,9)};
             lanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(.66,GridUnitType.Star)});
@@ -32,7 +34,7 @@ public partial class Desk {
             var ring=new Path{Data=Geometry.Parse("M2,13 A10,10 0 0 1 21,8 M22,12 A10,10 0 0 1 3,17"),
                 Stretch=Stretch.Uniform,Stroke=ink,StrokeThickness=1.6,Width=24,Height=24,
                 HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,6,6,0),IsHitTestVisible=false};
-            left.Children.Add(ring);
+            glyphRing=ring;left.Children.Add(ring);
             if(source!=null){source.Margin=new Thickness(0,3,0,0);left.Children.Add(source);}
             lanes.Children.Add(left);
             var center=new StackPanel{Margin=new Thickness(12,0,16,0)};
@@ -40,7 +42,7 @@ public partial class Desk {
             info.Opacity=1;info.IsHitTestVisible=true;
             if(info.Children.Count>0&&info.Children[0] is TextBlock)((TextBlock)info.Children[0]).FontSize=18;
             center.Children.Add(info);
-            center.Children.Add(HudRule(accent,.48,5));
+            centerRule=HudRule(accent,.48,5);center.Children.Add(centerRule);
             if(artwork!=null){
                 artwork.Width=artwork.Height=76;artwork.Margin=new Thickness(0,3,0,0);
                 artwork.HorizontalAlignment=HorizontalAlignment.Left;artwork.VerticalAlignment=VerticalAlignment.Top;
@@ -51,7 +53,7 @@ public partial class Desk {
             Grid.SetColumn(center,1);lanes.Children.Add(center);
             var right=new StackPanel{Margin=new Thickness(12,0,0,0)};
             date=HudLabel("HudDate",11,ink);right.Children.Add(date);
-            right.Children.Add(HudRule(accent,.48,4));
+            rightRule=HudRule(accent,.48,4);right.Children.Add(rightRule);
             clock=HudLabel("HudClock",24,ink);right.Children.Add(clock);
             progress=HudLabel("HudProgress",11,accent);progress.Margin=new Thickness(0,5,0,0);right.Children.Add(progress);
             if(wave!=null&&slot=="right")right.Children.Add(wave);
@@ -69,6 +71,11 @@ public partial class Desk {
                 Loaded+=(s,e)=>SyncTimer();Unloaded+=(s,e)=>timer.Stop();IsVisibleChanged+=(s,e)=>SyncTimer();
             }
             Refresh();
+        }
+        internal void UpdateInk(Brush ink,Brush accent){
+            state.Foreground=date.Foreground=clock.Foreground=album.Foreground=ink;
+            progress.Foreground=accent;glyphRing.Stroke=topRule.Background=ink;
+            centerRule.Background=rightRule.Background=accent;
         }
         static Border HudRule(Brush brush,double opacity,double margin){
             return new Border{Height=1,Background=brush,Opacity=opacity,Margin=new Thickness(0,4,0,margin),IsHitTestVisible=false};

@@ -91,14 +91,14 @@ public partial class Desk {
         if(UsesAdaptiveWallpaper(pos))return AdaptiveWallpaperPalette(pos).Ink;
         string theme=WidgetTheme(pos);
         var chosen=ColorBrush(IsSticky(theme)?"#322F33":theme=="Pixel Arcade"?"#DDF6CD":Palette(theme).Text);
-        return WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen);
+        return ResolveCoverInk(pos,theme,WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen),false);
     }
     Brush ThemeWidgetAccent(Placement pos){
         if(UsesAdaptiveWallpaper(pos))return WidgetBrush(pos,"accent",AdaptiveWallpaperPalette(pos).Accent);
         string id=WidgetTheme(pos);
         var chosen=String.IsNullOrEmpty(pos.Theme)&&ValidAccent(p.Accent)?ColorBrush(p.Accent):
             ColorBrush(IsSticky(id)?"#3F4632":Palette(id).Accent);
-        return WidgetBrush(pos,"accent",WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen));
+        return WidgetBrush(pos,"accent",ResolveCoverInk(pos,id,WidgetThemeBackgroundActive(pos)?chosen:OverriddenWidgetTone(pos,chosen),true));
     }
     void CheckIndependentThemeAndMaterial(){
         var blue=BuildBackdropPalette(ColorBrush("#1C4375").Color,ColorBrush("#2E587F").Color,.8);
