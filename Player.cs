@@ -140,6 +140,10 @@ public partial class Desk {
         if(!presetMode&&kind=="launcher")AddLauncherOptions(elements,draft,()=>redraw());
         if(!presetMode&&kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
         if(!presetMode){if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());AddSlot12Options(id,elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());}
+        if(!presetMode&&kind==CanvasPanelId){
+            var underIcons=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelBehindIcons");
+            if(underIcons!=null)ConnectDesktopPanelLayerOptions(underIcons,pinAbove);
+        }
         if(!presetMode&&IsMedia(id))MediaOptions(elements,draft,()=>redraw());
         if(!presetMode&&IsBuilder(id))elements.Children.Add(StudioButton(L("Редактировать блоки","Edit layers"),delegate{w.Close();Builder(id);}));
         AddWidgetParts(elements,id,draft,()=>redraw());
