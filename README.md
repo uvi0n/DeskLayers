@@ -2,9 +2,9 @@
 
 Настраиваемые виджеты для рабочего стола Windows: часы, погода, календарь, заметки, фото и видео. Музыкальный виджет показывает обложку, текст песни и визуализацию звука. Свой виджет можно собрать в конструкторе.
 
-[![Скачать Slot для Windows 10 и 11 (64 бита)](branding/download-slot.svg)](https://raw.githubusercontent.com/uvi0n/Slot/main/Slot.exe)
+[![Скачать Slot для Windows 10 и 11 (64 бита)](branding/download-slot.svg)](https://github.com/uvi0n/Slot/releases/latest/download/Slot.exe)
 
-Скачайте и запустите **Slot.exe**. Установщик не нужен. Требуется Windows 10 или 11 (64 бита).
+Скачайте и запустите **Slot.exe**. Если кнопка не сработала, откройте [последний релиз](https://github.com/uvi0n/Slot/releases/latest) и выберите **Slot.exe** в разделе **Assets**. Установщик не нужен. Требуется Windows 10 или 11 (64 бита).
 
 ## Последнее обновление: 1.3.14
 
