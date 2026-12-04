@@ -12,8 +12,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.3.6.0")]
-[assembly: AssemblyFileVersion("1.3.6.0")]
+[assembly: AssemblyVersion("1.3.7.0")]
+[assembly: AssemblyFileVersion("1.3.7.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -455,8 +455,8 @@ public partial class Desk {
                 case UpdatePanelState.Ready:
                     string version=ready?pendingSlotUpdate.Version.ToString(3):"";
                     status.Text=p.AutoUpdate?
-                        L("Версия "+version+" скачана. Slot обновится в фоне, когда вы не пользуетесь компьютером.",
-                            "Version "+version+" is ready. Slot updates in the background when the computer is idle."):
+                        L("Версия "+version+" скачана. Чтобы Slot обновился сам, закройте библиотеку крестиком и оставьте компьютер в покое на 2 минуты.",
+                            "Version "+version+" is ready. Close the library and leave the computer idle for two minutes so Slot can update in the background."):
                         L("Версия "+version+" скачана. Установится при выходе через значок в трее.",
                             "Version "+version+" is ready. It installs when you quit from the tray.");
                     if(previousInstallerIssue!=null){

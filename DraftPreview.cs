@@ -154,7 +154,7 @@ public partial class Desk {
             var coverPreview=draft.Art?MarkDraftRole(DraftCover(draft,MusicCoverSize(playLayout),0),"album-art"):null;
             var barPreview=MarkDraftRole(MusicTimelinePreview(draft,timelineInk),"timeline accent");
             var buttonPreview=draft.Controls?MarkDraftRole(TransportPreview(TransportStyle(draft),transportInk,draft),"player-controls transport text"):null;
-            var lyrics=draft.StudioLyrics?LyricPreview(draft,ink,accent,true):null;
+            var lyrics=draft.StudioLyrics?MarkDraftRole(LyricPreview(draft,ink,accent,true),"lyrics-block"):null;
             if(lyrics!=null)foreach(var part in DraftPreviewNodes(lyrics).ToArray()){
                 if(part.Name=="CurrentLyricRow")MarkDraftRole(part,"lyrics text");
                 if(part.Name=="UpcomingLyricLines")foreach(var row in LogicalTreeHelper.GetChildren(part).OfType<FrameworkElement>())MarkDraftRole(row,"lyrics-next accent");

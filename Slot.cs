@@ -189,7 +189,19 @@ public partial class Desk : Window {
             }
         }catch(Exception){return null;}
     }
-    async void RefreshTrack(){
+    static int PartialMusicRetryDelay(int attempt,bool hasNames,bool hasArtwork){
+        if(hasNames&&hasArtwork)return 0;
+        return attempt==0?400:attempt==1?1200:0;
+    }
+    void RefreshTrack(){RefreshTrackWithRetry(0);}
+    async void RetryPartialMusic(GlobalSystemMediaTransportControlsSession source,int request,int attempt,bool hasNames,bool hasArtwork){
+        int delay=PartialMusicRetryDelay(attempt,hasNames,hasArtwork);
+        if(delay<=0||source==null)return;
+        await Task.Delay(delay);
+        if(!quitting&&!fullscreenPaused&&request==revision&&ReferenceEquals(session,source))
+            RefreshTrackWithRetry(attempt+1);
+    }
+    async void RefreshTrackWithRetry(int attempt){
         if(fullscreenPaused||quitting)return;
         int request=++revision;var source=session;readingTrack=true;
         try{
@@ -205,7 +217,7 @@ public partial class Desk : Window {
             }
             var data=await source.TryGetMediaPropertiesAsync();
             if(request!=revision||quitting)return;
-            if((data==null||String.IsNullOrWhiteSpace(data.Title))&&presentedMedia!=null){
+            if(attempt==0&&(data==null||String.IsNullOrWhiteSpace(data.Title))&&presentedMedia!=null){
                 // Some media sessions publish one empty metadata record between consecutive tracks.
                 await Task.Delay(80);
                 if(request!=revision||quitting)return;
@@ -217,7 +229,7 @@ public partial class Desk : Window {
             bool names=ResolveLyricNames(data.Title,data.Artist,data.AlbumArtist,out resolvedTitle,out resolvedArtist);
             string nextTitle=String.IsNullOrWhiteSpace(data.Title)?L("Без названия","Untitled"):names?resolvedTitle:data.Title;
             string nextArtist=(names?resolvedArtist:data.Artist)??"";
-            bool unchanged=ReferenceEquals(presentedMedia,source)&&SameTrackCaption(status,performer,studioTrackAlbum,nextTitle,nextArtist,data.AlbumTitle);
+            bool unchanged=names&&studioTrackHasMetadata&&ReferenceEquals(presentedMedia,source)&&SameTrackCaption(status,performer,studioTrackAlbum,nextTitle,nextArtist,data.AlbumTitle);
             var incoming=unchanged&&art!=null?Task.FromResult<BitmapSource>(null):ReadMusicArtwork(data.Thumbnail,request);
             // Give fast thumbnails one frame with the labels. Slow thumbnails update only the image later.
             if(!unchanged&&!incoming.IsCompleted)await Task.WhenAny(incoming,Task.Delay(ArtworkHandoffMs));
@@ -231,7 +243,9 @@ public partial class Desk : Window {
             if(ready==null){
                 var late=await incoming;
                 if(late!=null&&request==revision&&!quitting){art=late;PaintMusicArtwork();RefreshMusicScenery();if(blockPanels.Count>0&&!studioFocus)RefreshBlocks();}
+                if(request!=revision||quitting)return;
             }
+            RetryPartialMusic(source,request,attempt,names,art!=null);
         }catch(Exception){
             if(request==revision&&!quitting){
                 readingTrack=false;
@@ -241,6 +255,7 @@ public partial class Desk : Window {
                     status=L("Данные трека недоступны","Track details unavailable");performer="";art=null;
                 }
                 ShowTrack(true);
+                RetryPartialMusic(source,request,attempt,false,false);
             }
         }finally{if(request==revision)readingTrack=false;}
     }
@@ -268,6 +283,9 @@ public partial class Desk : Window {
     }
 
     void CheckBufferedTrackHandoff(){
+        CheckStudio(PartialMusicRetryDelay(0,true,false)==400&&PartialMusicRetryDelay(1,false,true)==1200&&
+            PartialMusicRetryDelay(2,false,false)==0&&PartialMusicRetryDelay(0,true,true)==0,
+            "Incomplete media metadata gets two bounded retries; complete media never polls");
         var pos=p.Layout["music"];var originalArt=art;var originalLook=pos.Look.Copy();var visible=pos.Art;
         try{
             pos.Art=true;pos.Look.PlayerLayout="cover";ApplyMusicLayout(pos);
