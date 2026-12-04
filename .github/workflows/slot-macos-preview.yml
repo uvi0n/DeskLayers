@@ -1,0 +1,39 @@
+name: Slot macOS preview
+on:
+  push:
+    branches:
+      - macos/preview-0.1.0
+    paths:
+      - 'macOS/**'
+      - '.github/workflows/slot-macos-preview.yml'
+      - 'branding/Slot.png'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: slot-macos-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            name: Apple-Silicon
+          - runner: macos-15-intel
+            name: Intel
+    name: macOS · ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: bash macOS/build.sh "$RUNNER_TEMP/slot-macos"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.name == 'Apple-Silicon'
+        with:
+          name: Slot-macOS-universal
+          path: |
+            ${{ runner.temp }}/slot-macos/Slot-macOS-0.1.0-preview.zip
+            ${{ runner.temp }}/slot-macos/SHA256SUMS-macOS.txt
+          if-no-files-found: error
