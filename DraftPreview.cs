@@ -149,7 +149,7 @@ public partial class Desk {
             if(playLayout=="triptych")body.Width=Bound(draft.Width>0?draft.Width-32:608,280,760);
             var details=new StackPanel();
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
-            var artistPreview=MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent");
+            var artistPreview=MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):DisplayedTrackArtist(),13,WidgetBrush(draft,"artist",accent)),"artist accent");
             if(playLayout=="triptych"&&art==null){titlePreview.Text=L("СЕВЕР","NORTH");artistPreview.Text="SLOT FM";}
             artistPreview.Visibility=ShowIf(draft.Artist);details.Children.Add(artistPreview);
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);

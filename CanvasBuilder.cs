@@ -129,7 +129,7 @@ public partial class Desk {
             case "Погода":return String.IsNullOrEmpty(p.Forecast)?L("Нет погоды","No weather"):p.Forecast;
             case "Город":return String.IsNullOrWhiteSpace(p.City)?L("Город не выбран","No city selected"):p.City;
             case "Трек":return status;
-            case "Исполнитель":return String.IsNullOrWhiteSpace(performer)?L("Нет исполнителя","No artist"):performer;
+            case "Исполнитель":var displayArtist=DisplayedTrackArtist();return String.IsNullOrWhiteSpace(displayArtist)?L("Нет исполнителя","No artist"):displayArtist;
         }
         return LayerTitle(b);
     }
