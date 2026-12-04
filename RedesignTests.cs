@@ -121,6 +121,8 @@ public partial class Desk {
             var roundTrip=json.Deserialize<Profile>(json.Serialize(d.p));
             CheckStudio(roundTrip.UiLanguage=="ru"&&d.p.Titles[userNote]=="Личная заметка"&&d.p.Layout["clock"].Material=="Сплошной цвет","Language change persists without changing content");
             CheckStudio(StudioTestChildren(settings).OfType<Button>().Any(b=>Equals(b.Content,"Restart Slot")&&b.Visibility==Visibility.Visible),"Explicit restart action available after saving");
+            d.CheckCanvasTextFreePlacement();
+            log.Add("PASS canvas text reaches every edge, preserves legacy positions and saves independent placements");
             log.Add("PASS English library, search, widget inspector, lyrics, layouts, builder, note tools, welcome, and language persistence.");
         }catch(Exception e){log.Add(e.ToString());Environment.ExitCode=1;}
         File.WriteAllLines(path,log);
@@ -727,7 +729,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.20","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion,"Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

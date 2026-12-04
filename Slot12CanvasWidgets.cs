@@ -31,13 +31,13 @@ public partial class Desk {
             var padded=state.Usable();var full=state.Usable(first.Role,true);
             CheckStudio(full.Top==0&&full.Left==0&&padded.Top>full.Top,"Canvas drag includes the area above the former padding");
             draft.Look.ElementPositions[first.Role]=new WidgetPartPosition{X=0,Y=0};
-            state.Apply();
+            state.Apply();view.UpdateLayout();state.Apply();
             CheckStudio(Math.Abs(natural.Top+(first.Offset==null?0:first.Offset.Y*sy)-padded.Top)<.05,"Legacy saved position stays padded");
             draft.Look.ElementPositions[first.Role]=WidgetPartDraggedTo(full,natural.Size,new Point(2,-28),7,true);
             if(id==CanvasPanelId)draft.Look.ElementPositions["canvas-caption"]=new WidgetPartPosition{X=1,Y=1,FullFrame=true};
-            state.Apply();
+            state.Apply();view.UpdateLayout();state.Apply();
             CheckStudio(Math.Abs(natural.Top+first.Offset.Y*sy)<.05&&Math.Abs(natural.Left+first.Offset.X*sx)<.05,
-                "Dragging above the label reaches the top left of the actual editor preview");
+                "Dragging above the label reaches the top left: "+id+" bounds="+natural+" offset="+first.Offset.X+","+first.Offset.Y+" target="+draft.Look.ElementPositions[first.Role].X+","+draft.Look.ElementPositions[first.Role].Y+" scale="+sx+","+sy);
             var near=WidgetPartDraggedTo(full,natural.Size,new Point(3,3),0,true);
             CheckStudio(near.X>0&&near.Y>0,"Free dragging without snapping does not skip near-edge pixels");
             var saved=json.Deserialize<Placement>(json.Serialize(draft.Draft())).Draft();
