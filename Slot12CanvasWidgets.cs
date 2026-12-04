@@ -160,17 +160,20 @@ public partial class Desk {
     static int CanvasExtendedStyle(int original,bool locked){
         return locked?original|CanvasMousePassthrough:original&~CanvasMousePassthrough;
     }
+    static bool CanvasDecorationPassesPointer(string id,Placement pos,double opacity){
+        return pos.Locked||opacity==0||(WidgetKind(id)==CanvasPanelId&&PanelBelowIcons(pos));
+    }
     static void RefreshCanvasDecorationPointer(string id,Window window,Placement pos){
         if(!IsCanvasDecoration(id)||IsDesignSelfTest)return;
         var handle=new WindowInteropHelper(window).Handle;if(handle==IntPtr.Zero)return;
-        int original=GetWindowLong(handle,-20),updated=CanvasExtendedStyle(original,pos.Locked||window.Opacity==0);
+        int original=GetWindowLong(handle,-20),updated=CanvasExtendedStyle(original,CanvasDecorationPassesPointer(id,pos,window.Opacity));
         if(updated!=original)SetWindowLong(handle,-20,updated);
     }
     void CheckSlot12CanvasWidgets(){
         var panel=new Placement();
-        CheckStudio(PanelBelowIcons(panel),"Desktop panel defaults under native icons");
+        CheckStudio(PanelBelowIcons(panel)&&CanvasDecorationPassesPointer(CanvasPanelId,panel,1),"Desktop panel defaults under native icons; its fallback cannot intercept Windows icon clicks");
         panel.Extra.Flags[CanvasIconsFlag]=false;
-        CheckStudio(!PanelBelowIcons(panel)&&!PanelBelowIcons(panel.Draft()),"Desktop icon layer can be disabled per panel and survives draft copy");
+        CheckStudio(!PanelBelowIcons(panel)&&!PanelBelowIcons(panel.Draft())&&!CanvasDecorationPassesPointer(CanvasPanelId,panel,1),"Desktop icon layer can be disabled per panel and survives draft copy");
         panel.Extra.Flags[CanvasIconsFlag]=true;panel.AlwaysOnTop=true;
         CheckStudio(!PanelBelowIcons(panel),"Explicit topmost pin overrides icon layer");
         panel.AlwaysOnTop=false;
