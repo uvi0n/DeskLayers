@@ -74,6 +74,7 @@ public partial class Desk {
         root.Children.Add(view);root.Children.Add(new DraftColorOverlay(view,key));return root;
     }
     void CheckDraftColorHighlights(){
+        CheckWidgetPartPositions();
         var calendarDraft=p.Layout["calendar"].Draft();
         var preview=DraftPreview("calendar",calendarDraft,true,true,true);
         Func<string,int> count=key=>DraftPreviewNodes(preview).Count(x=>DraftMatchesRole(x,key));
@@ -147,7 +148,8 @@ public partial class Desk {
             string playLayout=MusicLayoutKey(draft);
             var details=new StackPanel();
             var titlePreview=Caption(art==null?L("Название трека","Track title"):status,20,WidgetBrush(draft,"title",ink),true);titlePreview.Visibility=ShowIf(draft.Title);details.Children.Add(MarkDraftRole(titlePreview,"title text"));
-            if(draft.Artist)details.Children.Add(MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent"));
+            var artistPreview=MarkDraftRole(Label(art==null?L("Исполнитель","Artist"):performer,13,WidgetBrush(draft,"artist",accent)),"artist accent");
+            artistPreview.Visibility=ShowIf(draft.Artist);details.Children.Add(artistPreview);
             var timelineInk=WidgetBrush(draft,"timeline",accent);var transportInk=WidgetBrush(draft,"transport",ink);
             var coverPreview=draft.Art?MarkDraftRole(DraftCover(draft,MusicCoverSize(playLayout),0),"album-art"):null;
             var barPreview=MarkDraftRole(MusicTimelinePreview(draft,timelineInk),"timeline accent");
@@ -161,7 +163,8 @@ public partial class Desk {
                 draft.Player?MarkDraftRole(Label("Spotify",11,WidgetBrush(draft,"player-name",accent)),"player-name accent"):null,
                 barPreview,buttonPreview,
                 draft.Volume?MarkDraftRole(SpotifyVolumePreview(transportInk,draft),"player-volume transport text"):null,
-                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null);
+                lyrics,MarkDraftRole(WavePreview(draft),"waves"),MusicWaveSlot(draft),IsInlineMusicVolume(draft)?VolumeAlignmentKey(draft):null,
+                EffectiveMusicSourcePosition(draft,MusicWaveSlot(draft)));
             SetMusicControlMargins(draft,barPreview,buttonPreview);
         }else if(kind=="pulse")body.Children.Add(PulseWidgetPreview(draft));
         else if(kind=="launcher")body.Children.Add(LauncherWidgetPreview(draft));
@@ -242,6 +245,6 @@ public partial class Desk {
         System.Windows.Documents.TextElement.SetFontFamily(body,WidgetFont(draft,theme=="Pixel Arcade"?"Consolas":"Segoe UI"));
         var frame=new Border{Child=body,Padding=previewPadding,CornerRadius=new CornerRadius(theme=="Pixel Arcade"?1:16),Background=ThemeWidgetFill(theme),LayoutTransform=new ScaleTransform(scale,scale)};
         if(IsCanvasDecoration(id)){var start=StudioStartingSize(id);frame.Width=Bound(draft.Width>0?draft.Width:start.Width,160,650);frame.Height=Bound(draft.Height>0?draft.Height:start.Height,48,420);body.Width=Double.NaN;body.VerticalAlignment=CanvasVerticalAlignment(draft,kind==CanvasPanelId);frame.ClipToBounds=true;}if(kind=="clock"){frame.Width=clockPreviewWidth;frame.Height=clockPreviewHeight;frame.LayoutTransform=new ScaleTransform(ClockScale(scale),ClockScale(scale));}
-        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(kind=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);ApplyCanvasDecorationFrame(kind,frame,draft);if(kind=="music")MusicSceneryPreview(frame,body,draft,art);return MarkDraftRole(frame,"border");
+        frame.ToolTip=draft.Locked?L("Положение закреплено","Position locked"):L("Положение свободно","Position unlocked");if(kind=="music"&&(String.IsNullOrEmpty(draft.Material)||draft.Material=="Тема")&&theme!="Pixel Arcade")frame.Background=ColorBrush(Palette(theme).WidgetTop);StudioMaterial(frame,draft);ApplyCustomFrame(frame,draft);ApplyCanvasDecorationFrame(kind,frame,draft);if(kind=="music")MusicSceneryPreview(frame,body,draft,art);BindDraftWidgetParts(kind,frame,draft);return MarkDraftRole(frame,"border");
     }
 }
