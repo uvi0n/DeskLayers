@@ -16,6 +16,7 @@ public partial class Desk {
     const int ZoneLayered=0x80000,ZoneNoRedirection=0x200000,ZoneChild=0x40000000,ZoneDisabled=0x08000000;
     const int ZoneNoActivate=0x08000000;
     readonly Dictionary<Window,ZoneSurface> zoneSurfaces=new Dictionary<Window,ZoneSurface>();
+    readonly Dictionary<Window,ZoneSurface[]> canvasOverhangs=new Dictionary<Window,ZoneSurface[]>();
     readonly DispatcherTimer zoneWatch=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2)};
 
     [StructLayout(LayoutKind.Sequential)] struct ZoneRect {public int Left,Top,Right,Bottom;}
@@ -75,6 +76,7 @@ public partial class Desk {
         public IntPtr Handle,Parent;
         public UIElement Visual;
         public TextBlock Caption;
+        public Rect CaptionCutout=Rect.Empty;
         public ZoneSurface HeadingLayer,CaptionLayer;
         public bool SeparateCaptions;
         public bool Dirty=true;
@@ -134,8 +136,8 @@ public partial class Desk {
             ZoneSurface zone;
             if(!zoneSurfaces.TryGetValue(entry.Value,out zone)||zone.Dirty||zone.Parent!=host.Parent||
                 !ZoneChildOf(zone.Handle,host.Parent)||GetWindow(zone.Handle,3)!=after||
-                (zone.HeadingLayer!=null&&!IsZoneAboveIcons(zone.HeadingLayer.Handle,host.Icons))||
-                (zone.CaptionLayer!=null&&!IsZoneAboveIcons(zone.CaptionLayer.Handle,host.Icons))){SyncDesktop();return;}
+                (host.Icons!=IntPtr.Zero&&zone.HeadingLayer!=null&&!IsZoneAboveIcons(zone.HeadingLayer.Handle,host.Icons))||
+                (host.Icons!=IntPtr.Zero&&zone.CaptionLayer!=null&&!IsZoneAboveIcons(zone.CaptionLayer.Handle,host.Icons))){SyncDesktop();return;}
             after=zone.Handle;
         }
     }
@@ -222,7 +224,7 @@ public partial class Desk {
         art.Measure(size);art.Arrange(new Rect(new Point(),size));
         return RenderZoneFrame(art,width,height);
     }
-    static BitmapSource RenderZoneCaptionBitmap(TextBlock text,int width,int height){
+    static BitmapSource RenderZoneCaptionBitmap(TextBlock text,int width,int height,Rect? omit=null){
         // Render the exact local layout box, not the glyph-only ink bounds. A VisualBrush
         // with its default viewbox stretches short aligned labels across the whole HWND.
         // Clone the caption so the real visual's element offset (used in ZoneCaptionBounds)
@@ -240,11 +242,16 @@ public partial class Desk {
         label.Measure(size);label.Arrange(rect);label.UpdateLayout();
         var drawing=new DrawingVisual();
         using(var dc=drawing.RenderOpen()){
+            if(omit.HasValue&&!omit.Value.IsEmpty){
+                var all=new RectangleGeometry(new Rect(0,0,width,height));
+                dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude,all,new RectangleGeometry(omit.Value)));
+            }
             dc.PushTransform(new ScaleTransform(width/size.Width,height/size.Height));
             dc.DrawRectangle(new VisualBrush(label){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=rect,
                 ViewportUnits=BrushMappingMode.Absolute,Viewport=rect,Stretch=Stretch.Fill,
                 AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top},null,rect);
             dc.Pop();
+            if(omit.HasValue&&!omit.Value.IsEmpty)dc.Pop();
         }
         var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
         bitmap.Render(drawing);bitmap.Freeze();return bitmap;
@@ -279,6 +286,15 @@ public partial class Desk {
             label.Opacity!=.77)
             throw new InvalidOperationException("Caption local glyph size, aspect or center changed: "+inkWidth+"x"+inkHeight+
                 " in "+w+"x"+h+"; center "+((x0+x1)*.5)+", expected "+(w*.5)+".");
+        var masked=RenderZoneCaptionBitmap(label,w,h,new Rect(w/2,0,w-w/2,h));
+        masked.CopyPixels(pixels,w*4,0);
+        bool hasUncovered=false;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int alpha=pixels[(y*w+x)*4+3];
+            if(x>=w/2&&alpha!=0)throw new InvalidOperationException("Overflow caption double paints the panel area.");
+            if(x<w/2&&alpha>100)hasUncovered=true;
+        }
+        if(!hasUncovered)throw new InvalidOperationException("Caption mask removed the visible outside half.");
     }
     static bool ZoneCaptionBounds(Border frame,TextBlock text,ZoneRect panel,out ZoneRect bounds){
         bounds=new ZoneRect();
@@ -292,7 +308,7 @@ public partial class Desk {
         bounds.Right=panel.Left+(int)Math.Ceiling(local.Right*sx);bounds.Bottom=panel.Top+(int)Math.Ceiling(local.Bottom*sy);
         return bounds.Right>bounds.Left&&bounds.Bottom>bounds.Top;
     }
-    static bool PositionZoneCaption(ZoneHost host,Border frame,TextBlock text,ZoneRect panel,ref ZoneSurface layer){
+    static bool PositionZoneCaption(ZoneHost host,Border frame,TextBlock text,ZoneRect panel,ref ZoneSurface layer,IntPtr classicPanel=default(IntPtr)){
         ZoneRect bounds;
         if(!ZoneCaptionBounds(frame,text,panel,out bounds)){
             if(layer!=null){layer.Dispose();layer=null;}return true;
@@ -305,6 +321,10 @@ public partial class Desk {
         }
         // HWND_TOP is only within this Explorer parent; no topmost/activation or
         // reordering Explorer itself. Both WS_DISABLED and transparent hit testing apply.
+        if(classicPanel!=IntPtr.Zero){
+            var prev=GetWindow(classicPanel,3);
+            return PositionZoneSurface(layer,prev==layer.Handle?GetWindow(layer.Handle,3):prev,bounds);
+        }
         var after=IsZoneAboveIcons(layer.Handle,host.Icons)?GetWindow(layer.Handle,3):IntPtr.Zero;
         if(!PositionZoneSurface(layer,after,bounds))return false;
         return IsZoneAboveIcons(layer.Handle,host.Icons);
@@ -337,7 +357,7 @@ public partial class Desk {
         if(!zone.Dirty&&zone.Width==width&&zone.Height==height)return true;
         IntPtr dc=IntPtr.Zero,dib=IntPtr.Zero,prior=IntPtr.Zero;
         try{
-            var bitmap=zone.Caption==null?RenderZoneSurfaceBitmap(zone,width,height):RenderZoneCaptionBitmap(zone.Caption,width,height);
+            var bitmap=zone.Caption==null?RenderZoneSurfaceBitmap(zone,width,height):RenderZoneCaptionBitmap(zone.Caption,width,height,zone.CaptionCutout);
             if(bitmap==null)return false;
             dc=CreateCompatibleDC(IntPtr.Zero);
             if(dc==IntPtr.Zero)return false;
@@ -361,7 +381,7 @@ public partial class Desk {
             }
             bitmap.CopyPixels(Int32Rect.Empty,bits,stride*height,stride);
             var extent=new ZoneSize{Width=width,Height=height};var source=new ZonePoint();
-            var blend=new ZoneBlend{Opacity=255,AlphaFormat=1}; // AC_SRC_OVER | AC_SRC_ALPHA
+            var blend=new ZoneBlend{Opacity=zone.Caption==null?(byte)255:(byte)Math.Round(Bound(zone.Caption.Opacity,0,1)*255),AlphaFormat=1}; // AC_SRC_OVER | AC_SRC_ALPHA
             if(!UpdateLayeredWindow(zone.Handle,IntPtr.Zero,IntPtr.Zero,ref extent,dc,ref source,0,ref blend,2))return false; // ULW_ALPHA
             zone.Width=width;zone.Height=height;zone.Dirty=false;
             return true;
@@ -375,9 +395,65 @@ public partial class Desk {
 
     void InvalidateZonePanel(Window window){
         ZoneSurface surface;
-        if(!zoneSurfaces.TryGetValue(window,out surface))return;
-        surface.MarkDirty();
+        if(zoneSurfaces.TryGetValue(window,out surface))surface.MarkDirty();
+        ZoneSurface[] outside;
+        if(canvasOverhangs.TryGetValue(window,out outside))foreach(var layer in outside)if(layer!=null)layer.MarkDirty();
         QueueDesktopSync();
+    }
+    static bool ZoneSpills(ZoneRect label,ZoneRect panel){
+        return label.Left<panel.Left||label.Top<panel.Top||label.Right>panel.Right||label.Bottom>panel.Bottom;
+    }
+    static Rect ZoneCaptionCutout(ZoneRect label,ZoneRect panel){
+        var area=new Rect(panel.Left-label.Left,panel.Top-label.Top,panel.Right-panel.Left,panel.Bottom-panel.Top);
+        area.Intersect(new Rect(0,0,label.Right-label.Left,label.Bottom-label.Top));
+        return area;
+    }
+    void RemoveCanvasOverhang(Window widget){
+        ZoneSurface[] layers;
+        if(!canvasOverhangs.TryGetValue(widget,out layers))return;
+        canvasOverhangs.Remove(widget);
+        foreach(var layer in layers)if(layer!=null)layer.Dispose();
+    }
+    static void DisposeCaptionLayer(ref ZoneSurface layer){
+        if(layer!=null){layer.Dispose();layer=null;}
+    }
+    static bool PositionFloatingCanvasCaption(IntPtr owner,Border frame,TextBlock text,ZoneRect panel,ref ZoneSurface layer){
+        ZoneRect bounds;
+        if(!ZoneCaptionBounds(frame,text,panel,out bounds)||!ZoneSpills(bounds,panel)){
+            DisposeCaptionLayer(ref layer);return true;
+        }
+        if(layer!=null&&(!ZoneWindowExists(layer.Handle)||layer.Parent!=owner||layer.Caption!=text))DisposeCaptionLayer(ref layer);
+        if(layer==null){
+            const int popup=unchecked((int)0x80000000),toolWindow=0x80;
+            var hwnd=CreateWindowEx(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough|toolWindow,
+                "STATIC","SlotPanelCaption",popup|ZoneDisabled,0,0,1,1,owner,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+            if(hwnd==IntPtr.Zero||GetWindow(hwnd,4)!=owner){
+                if(hwnd!=IntPtr.Zero)DestroyWindow(hwnd);return false;
+            }
+            layer=new ZoneSurface{Handle=hwnd,Parent=owner,Caption=text};
+        }
+        var cutout=ZoneCaptionCutout(bounds,panel);
+        if(layer.CaptionCutout!=cutout){layer.CaptionCutout=cutout;layer.Dirty=true;}
+        if(!SubmitZoneFrame(layer,bounds.Right-bounds.Left,bounds.Bottom-bounds.Top))return false;
+        // Never pin the caption independently: it is owned by the widget and placed
+        // immediately over it, with the same depth and click-through enabled.
+        var preceding=GetWindow(owner,3);
+        if(preceding==layer.Handle)preceding=GetWindow(layer.Handle,3);
+        return SetWindowPos(layer.Handle,preceding,bounds.Left,bounds.Top,bounds.Right-bounds.Left,bounds.Bottom-bounds.Top,0x0010|0x0040);
+    }
+    void SyncCanvasOverhang(string id,Window widget,Placement model,IntPtr hwnd){
+        if(WidgetKind(id)!=CanvasPanelId)return;
+        var frame=widget.Content as Border;ZoneRect panel;
+        if(frame==null||!model.Visible||!widget.IsVisible||WidgetsSuppressed||hwnd==IntPtr.Zero||IsIconic(hwnd)||
+            !HasOutsidePanelCaption(model)||!ZoneWindowRect(hwnd,out panel)){
+            RemoveCanvasOverhang(widget);return;
+        }
+        frame.UpdateLayout();
+        ZoneSurface[] layers;
+        if(!canvasOverhangs.TryGetValue(widget,out layers))canvasOverhangs[widget]=layers=new ZoneSurface[2];
+        if(!PositionFloatingCanvasCaption(hwnd,frame,ZonePanelLabel(frame,"CanvasHeading"),panel,ref layers[0])||
+            !PositionFloatingCanvasCaption(hwnd,frame,ZonePanelLabel(frame,"CanvasCaption"),panel,ref layers[1]))
+            RemoveCanvasOverhang(widget);
     }
 
     static bool PositionZoneSurface(ZoneSurface zone,IntPtr after,ZoneRect bounds){
@@ -422,12 +498,13 @@ public partial class Desk {
             zoneSurfaces.Add(window,surface);
         }
         var frame=visual as Border;
-        if(frame!=null&&host.Icons!=IntPtr.Zero){
+        if(frame!=null&&(host.Icons!=IntPtr.Zero||HasOutsidePanelCaption(pos))){
             frame.UpdateLayout();
             try{
                 var heading=ZonePanelLabel(frame,"CanvasHeading");var caption=ZonePanelLabel(frame,"CanvasCaption");
-                bool split=PositionZoneCaption(host,frame,heading,bounds,ref surface.HeadingLayer)&&
-                    PositionZoneCaption(host,frame,caption,bounds,ref surface.CaptionLayer);
+                var classicPanel=host.Icons==IntPtr.Zero?surface.Handle:IntPtr.Zero;
+                bool split=PositionZoneCaption(host,frame,heading,bounds,ref surface.HeadingLayer,classicPanel)&&
+                    PositionZoneCaption(host,frame,caption,bounds,ref surface.CaptionLayer,classicPanel);
                 if(split){
                     bool separate=surface.HeadingLayer!=null||surface.CaptionLayer!=null;
                     if(surface.SeparateCaptions!=separate){surface.SeparateCaptions=separate;surface.Dirty=true;}
@@ -437,6 +514,7 @@ public partial class Desk {
         }else surface.ClearCaptions();
         if(!PositionZoneSurface(surface,after,bounds)){RemoveZoneSurface(window);RefreshWidgetPointerSurface(id,window,pos);return false;}
         after=surface.Handle;
+        RemoveCanvasOverhang(window);
         if(window.Topmost)window.Topmost=false;
         if(window.Opacity!=0){window.Opacity=0;SwitchStyle(window);RefreshWidgetPointerSurface(id,window,pos);}
         return true;
@@ -526,6 +604,21 @@ public partial class Desk {
                 if(!desktopFocus||original.Topmost||!PlaceWidgetBelow(widgetHwnd,appHwnd)||
                     GetWindow(widgetHwnd,3)!=appHwnd||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
                     throw new InvalidOperationException("Clicking Explorer must leave an unpinned widget behind a normal app.");
+                ZoneSurface overflow=null;
+                var overflowLabel=new TextBlock{Text="Slot",FontSize=12,Foreground=Brushes.White,Opacity=.8,
+                    RenderTransform=new TranslateTransform(0,-24)};
+                art.Child=overflowLabel;art.UpdateLayout();
+                try{
+                    ZoneRect fixture;ZoneRect windowBounds;
+                    if(!ZoneWindowRect(widgetHwnd,out fixture))throw new InvalidOperationException("Missing workshop fixture bounds.");
+                    fixture.Left-=20000;fixture.Right-=20000; // offscreen to keep the live desktop unchanged
+                    if(!PositionFloatingCanvasCaption(widgetHwnd,art,overflowLabel,fixture,ref overflow)||overflow==null||
+                        !ZoneWindowRect(overflow.Handle,out windowBounds)||windowBounds.Top>=fixture.Top||
+                        (GetWindowLong(overflow.Handle,-20)&(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough|WidgetExTopmost))!=
+                            (ZoneLayered|ZoneNoActivate|CanvasMousePassthrough)||GetWindow(overflow.Handle,4)!=widgetHwnd||
+                        !IsAboveDesktopSurface(appHwnd,overflow.Handle))
+                        throw new InvalidOperationException("Outside caption must follow its owner without overtaking foreground apps.");
+                }finally{DisposeCaptionLayer(ref overflow);art.Child=null;}
                 // Surrogate for Explorer moving its desktop surface ahead of an ordinary widget.
                 // No key injection, foreground activation, or changes to the real desktop are needed.
                 var previousForeground=GetForegroundWindow();
@@ -542,7 +635,7 @@ public partial class Desk {
                 if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||GetWindow(widgetHwnd,3)!=appHwnd||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
                     throw new InvalidOperationException("A returning app must cover an unpinned widget again.");
             }finally{ordinary.Close();}
-            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, native redirected paint, color key, independent above-icon caption alpha and mouse passthrough (raised desktop), frame submissions, movement and Win+D native minimize, no-activate restore, and widget/app depth");
+            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, native redirected paint, color key, independent above-icon caption alpha and mouse passthrough (raised desktop), frame submissions, movement and Win+D native minimize, no-activate restore, and widget/app depth, including captions outside the panel");
         }catch(Exception e){
             System.IO.File.WriteAllText(path,"FAIL "+e);
             Environment.ExitCode=1;
@@ -552,7 +645,7 @@ public partial class Desk {
         if(WidgetKind(id)!=CanvasPanelId||IsDesignSelfTest)return;
         window.LocationChanged+=(s,e)=>QueueDesktopSync();
         window.SizeChanged+=(s,e)=>QueueDesktopSync();
-        window.IsVisibleChanged+=(s,e)=>{if(!window.IsVisible)RemoveZoneSurface(window);};
-        window.Closed+=(s,e)=>RemoveZoneSurface(window);
+        window.IsVisibleChanged+=(s,e)=>{if(!window.IsVisible){RemoveZoneSurface(window);RemoveCanvasOverhang(window);}};
+        window.Closed+=(s,e)=>{RemoveZoneSurface(window);RemoveCanvasOverhang(window);};
     }
 }

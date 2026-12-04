@@ -69,9 +69,20 @@ public partial class Desk {
         }
     }
     FrameworkElement HighlightDraftPreview(FrameworkElement view,string key){
-        if(view==null||String.IsNullOrEmpty(key)||!DraftPreviewNodes(view).Any(x=>DraftMatchesRole(x,key)))return view;
-        var root=new Grid{ClipToBounds=true,Name="HighlightedPinnedPreview"};
-        root.Children.Add(view);root.Children.Add(new DraftColorOverlay(view,key));return root;
+        if(view==null)return view;
+        var state=InspectorPartSurface(view);
+        bool hasCanvas=state!=null&&state.Parts.Any(x=>CanMoveOutsidePanel(x.Role));
+        bool highlight=!String.IsNullOrEmpty(key)&&DraftPreviewNodes(view).Any(x=>DraftMatchesRole(x,key));
+        if(!hasCanvas&&!highlight)return view;
+        var root=new Grid{Background=hasCanvas?Brushes.Transparent:null,ClipToBounds=true,Name="HighlightedPinnedPreview"};
+        if(hasCanvas){
+            // The outside area remains a real part of the editor hit surface, so a
+            // label that's already above its panel can be picked up again there.
+            root.Children.Add(new Border{Padding=new Thickness(PanelCaptionReach+10,PanelCaptionReach+10,PanelCaptionReach+10,PanelCaptionReach+10),
+                Child=view});
+        }else root.Children.Add(view);
+        if(highlight)root.Children.Add(new DraftColorOverlay(view,key));
+        return root;
     }
     void CheckDraftColorHighlights(){
         CheckWidgetPartPositions();

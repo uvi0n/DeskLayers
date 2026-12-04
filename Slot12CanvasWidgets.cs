@@ -47,6 +47,21 @@ public partial class Desk {
                 CheckStudio(state.Geometry(second,out natural,out sx,out sy)&&
                     Math.Abs(natural.Bottom+second.Offset.Y*sy-full.Bottom)<.05,
                     "The subtitle can stay at the bottom while the heading moves to the top");
+                var wrapped=HighlightDraftPreview(view,first.Role);
+                wrapped.Measure(new Size(900,760));wrapped.Arrange(new Rect(wrapped.DesiredSize));wrapped.UpdateLayout();
+                CheckStudio(state.Geometry(first,out natural,out sx,out sy),"Header still has geometry in expanded editor");
+                var moved=WidgetPartDraggedTo(state.Usable(first.Role,true),natural.Size,new Point(70,-48),7,true,true);
+                draft.Look.ElementPositions[first.Role]=moved;
+                state.Apply();wrapped.UpdateLayout();state.Apply();
+                var actual=first.Node.TransformToVisual(view).TransformBounds(new Rect(first.Node.RenderSize));
+                CheckStudio(moved.OutsideY==-48&&actual.Top< -45&&!view.ClipToBounds&&HasOutsidePanelCaption(draft),
+                    "The actual heading visual moves above the visible frame");
+                var hit=WidgetPartAt(state,new Point(85,actual.Top+actual.Height*.5));
+                CheckStudio(ReferenceEquals(hit,first)&&first.Node.TranslatePoint(new Point(0,0),wrapped).Y>0,
+                    "The text above the panel is still inside the editor and can be dragged again");
+                var restored=json.Deserialize<Placement>(json.Serialize(draft.Draft())).Draft();
+                CheckStudio(restored.Look.ElementPositions[first.Role].OutsideY==-48&&restored.Look.ElementPositions["canvas-caption"].OutsideY==0,
+                    "Outside offsets are persisted independently in both placement and preset copies");
             }
         }
     }

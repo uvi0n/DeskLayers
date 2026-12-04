@@ -173,12 +173,13 @@ public partial class Desk {
             if(SyncZonePanel(entry.Key,w,pos,zoneHost,ref zoneAnchor))continue;
             bool top=WidgetTopmost(pos.AlwaysOnTop,pos.Visible&&w.IsVisible,WidgetsSuppressed,desktopOnly);
             if(w.Topmost!=top)w.Topmost=top;
-            if(!pos.Visible||!w.IsVisible||WidgetsSuppressed||hwnd==IntPtr.Zero||IsIconic(hwnd))continue;
+            if(!pos.Visible||!w.IsVisible||WidgetsSuppressed||hwnd==IntPtr.Zero||IsIconic(hwnd)){RemoveCanvasOverhang(w);continue;}
 
             if(top){
                 // Temporary lifts keep decoration widgets behind the other lifted widgets.
                 if(desktopOnly&&!pos.AlwaysOnTop&&(bottomLifted==IntPtr.Zero||PlaceWidgetBelow(hwnd,bottomLifted)))bottomLifted=hwnd;
             }else if(PlaceWidgetBelow(hwnd,behind))behind=hwnd;
+            SyncCanvasOverhang(entry.Key,w,pos,hwnd);
         }
     }
 

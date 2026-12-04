@@ -662,6 +662,7 @@ public partial class Desk {
 public sealed class WidgetPartPosition {
     public double X,Y;
     public bool FullFrame;
+    public double OutsideX,OutsideY;
 }
 
 public partial class Desk {
@@ -715,6 +716,16 @@ public partial class Desk {
                 IsMedia(kind)?role=="media-content":(widget=="custom"||widget.StartsWith("block-",StringComparison.Ordinal))&&(role=="builder-content"||role=="builder-legacy"||role.StartsWith("widget-row-",StringComparison.Ordinal));
         }
     }
+    const double PanelCaptionReach=150;
+    static bool CanMoveOutsidePanel(string role){return role=="canvas-heading"||role=="canvas-caption";}
+    static double CleanCaptionOutside(double value){
+        return Double.IsNaN(value)||Double.IsInfinity(value)?0:Bound(value,-PanelCaptionReach,PanelCaptionReach);
+    }
+    static bool HasOutsidePanelCaption(Placement pos){
+        return pos.Look!=null&&pos.Look.ElementPositions!=null&&pos.Look.ElementPositions.Any(entry=>
+            CanMoveOutsidePanel(entry.Key)&&ValidPartPosition(entry.Value)&&entry.Value.FullFrame&&
+            (CleanCaptionOutside(entry.Value.OutsideX)!=0||CleanCaptionOutside(entry.Value.OutsideY)!=0));
+    }
     static bool UsesFullFrameMove(string role){
         return role=="canvas-heading"||role=="canvas-caption"||role=="canvas-text";
     }
@@ -725,7 +736,9 @@ public partial class Desk {
         var copy=new Dictionary<string,WidgetPartPosition>(StringComparer.Ordinal);
         if(settings!=null)foreach(var entry in settings){
             if(IsSupportedMoveRole(entry.Key)&&ValidPartPosition(entry.Value))
-                copy.Add(entry.Key,new WidgetPartPosition{X=entry.Value.X,Y=entry.Value.Y,FullFrame=entry.Value.FullFrame&&UsesFullFrameMove(entry.Key)});
+                copy.Add(entry.Key,new WidgetPartPosition{X=entry.Value.X,Y=entry.Value.Y,FullFrame=entry.Value.FullFrame&&UsesFullFrameMove(entry.Key),
+                    OutsideX=entry.Value.FullFrame&&CanMoveOutsidePanel(entry.Key)?CleanCaptionOutside(entry.Value.OutsideX):0,
+                    OutsideY=entry.Value.FullFrame&&CanMoveOutsidePanel(entry.Key)?CleanCaptionOutside(entry.Value.OutsideY):0});
             if(copy.Count==128)break;
         }
         return copy;
@@ -884,7 +897,7 @@ public partial class Desk {
                     if(!ValidPartPosition(target)){changed|=part.Move(0,0);continue;}
                     Rect natural;double sx,sy;
                     if(Geometry(part,out natural,out sx,out sy)){
-                        var point=WidgetPartLeftTop(Usable(part.Role,target.FullFrame),natural.Size,target);
+                        var point=WidgetPartLeftTop(Usable(part.Role,target.FullFrame),natural.Size,target,CanMoveOutsidePanel(part.Role));
                         changed|=part.Move((point.X-natural.X)/sx,(point.Y-natural.Y)/sy);
                     }
                 }
@@ -892,18 +905,21 @@ public partial class Desk {
             }finally{applying=false;}
         }
     }
-    static Point WidgetPartLeftTop(Rect area,Size element,WidgetPartPosition point){
-        return new Point(area.Left+Math.Max(0,area.Width-element.Width)*point.X,
-            area.Top+Math.Max(0,area.Height-element.Height)*point.Y);
+    static Point WidgetPartLeftTop(Rect area,Size element,WidgetPartPosition point,bool outside=false){
+        return new Point(area.Left+Math.Max(0,area.Width-element.Width)*point.X+(outside&&point.FullFrame?CleanCaptionOutside(point.OutsideX):0),
+            area.Top+Math.Max(0,area.Height-element.Height)*point.Y+(outside&&point.FullFrame?CleanCaptionOutside(point.OutsideY):0));
     }
     static double WidgetPartSnap(double raw,double space,double threshold){
         if(space<=0)return 0;
         var snapped=new[]{0.0,space*.5,space}.OrderBy(x=>Math.Abs(x-raw)).First();
         return Math.Abs(snapped-raw)<=threshold?snapped/space:Math.Max(0,Math.Min(1,raw/space));
     }
-    static WidgetPartPosition WidgetPartDraggedTo(Rect area,Size element,Point desired,double threshold,bool fullFrame=false){
-        return new WidgetPartPosition{FullFrame=fullFrame,X=WidgetPartSnap(desired.X-area.Left,area.Width-element.Width,threshold),
-            Y=WidgetPartSnap(desired.Y-area.Top,area.Height-element.Height,threshold)};
+    static WidgetPartPosition WidgetPartDraggedTo(Rect area,Size element,Point desired,double threshold,bool fullFrame=false,bool outside=false){
+        double x=desired.X-area.Left,y=desired.Y-area.Top;
+        double w=Math.Max(0,area.Width-element.Width),h=Math.Max(0,area.Height-element.Height);
+        return new WidgetPartPosition{FullFrame=fullFrame,X=WidgetPartSnap(x,w,threshold),Y=WidgetPartSnap(y,h,threshold),
+            OutsideX=outside&&(x< -threshold||x>w+threshold)?CleanCaptionOutside(x-Bound(x,0,w)):0,
+            OutsideY=outside&&(y< -threshold||y>h+threshold)?CleanCaptionOutside(y-Bound(y,0,h)):0};
     }
     static WidgetPartSurface PositionWidgetPart(FrameworkElement surface,Placement pos,FrameworkElement node,string role){
         var state=surface.GetValue(WidgetPartSurfaceProperty) as WidgetPartSurface;
@@ -928,7 +944,7 @@ public partial class Desk {
         var parts=DraftPreviewNodes(surface).Where(x=>WidgetPartCanMove(kind,ReadWidgetMoveRole(x)))
             .GroupBy(ReadWidgetMoveRole,StringComparer.Ordinal).Select(group=>group.First()).ToArray();
         if(parts.Length==0)return;
-        surface.ClipToBounds=true;
+        surface.ClipToBounds=kind!=CanvasPanelId;
         PositionWidgetParts(surface,draft,parts);
     }
     static void BindLiveWidgetParts(string id,FrameworkElement surface,Placement placement,Action moved=null){
@@ -998,7 +1014,7 @@ public partial class Desk {
             bool fullFrame=UsesFullFrameMove(part.Role);
             double snap=(Keyboard.Modifiers&ModifierKeys.Alt)!=0?0:7;
             state.DragPosition=WidgetPartDraggedTo(state.Usable(part.Role,fullFrame),natural.Size,
-                new Point(at.X-anchor.X,at.Y-anchor.Y),snap,fullFrame);
+                new Point(at.X-anchor.X,at.Y-anchor.Y),snap,fullFrame,CanMoveOutsidePanel(part.Role));
             state.Track();
             args.Handled=true;
         };
