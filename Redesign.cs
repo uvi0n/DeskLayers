@@ -519,10 +519,12 @@ public partial class Desk {
             tabs.Children.Add(tab);
         }
         selectPane(layoutSidebarSection);
-        Action draw=null;Action updateSelection=null;
+        Action draw=null;Action updateSelection=null;Action updateIconLayerOrder=null;
         var area=RealLayoutBounds();var mapSize=DesktopMapSize(area);
         var map=new Canvas{Name="DesktopWidgetMap",Width=mapSize.Width,Height=mapSize.Height,Background=StudioNeutral,ClipToBounds=true};
         var backdropLayer=new Border{Name="DesktopMapBackdrop",Width=mapSize.Width,Height=mapSize.Height,IsHitTestVisible=false};
+        var desktopIconsLayer=new Canvas{Name="DesktopMapIconsLayer",Width=mapSize.Width,Height=mapSize.Height,
+            IsHitTestVisible=false,Visibility=Visibility.Collapsed};
         var backdropSource=Label("",11,StudioMuted);backdropSource.Name="DesktopWallpaperSourceLabel";
         Button myDesktopWallpaper=null,neutralDesktopWallpaper=null;
         Action paintBackdrop=()=>{
@@ -586,6 +588,24 @@ public partial class Desk {
         };
         tools.Click+=(sender,args)=>showTools(toolsPanel.Visibility!=Visibility.Visible);
         showTools(false);
+        var icons=StudioButton("",()=>{});icons.Name="DesktopMapIconsToggle";toolbar.Children.Add(icons);
+        string iconHint=L("\u0422\u043e\u043b\u044c\u043a\u043e \u0432 \u043f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440\u0435. \u0417\u043d\u0430\u0447\u043a\u0438 Windows \u043d\u0435 \u043f\u0435\u0440\u0435\u043c\u0435\u0449\u0430\u044e\u0442\u0441\u044f.", "Preview only; does not move Windows desktop icons.");
+        Action<bool> showIcons=enabled=>{
+            desktopMapShowIcons=enabled;
+            icons.Content=enabled?L("\u0421\u043a\u0440\u044b\u0442\u044c \u0438\u043a\u043e\u043d\u043a\u0438","Hide icons"):L("\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0438\u043a\u043e\u043d\u043a\u0438","Show icons");
+            icons.Background=enabled?StudioSelected:StudioPanel;
+            System.Windows.Automation.AutomationProperties.SetName(icons,icons.Content.ToString());
+            desktopIconsLayer.Visibility=ShowIf(enabled);icons.ToolTip=iconHint;if(updateIconLayerOrder!=null)updateIconLayerOrder();
+            if(enabled&&(page.IsLoaded||IsDesignSelfTest))LoadDesktopPreviewIcons(desktopIconsLayer,snapshot=>{
+                PaintDesktopPreviewIcons(desktopIconsLayer,snapshot);
+                if(snapshot==null)icons.ToolTip=L("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0437\u043d\u0430\u0447\u043a\u0438 Windows. \u0412\u044b\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0438 \u0432\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0438\u0445 \u0441\u043d\u043e\u0432\u0430.","Could not read Windows desktop icons. Toggle off and back on to retry.");
+            });
+            else if(!enabled){System.Threading.Interlocked.Increment(ref desktopMapIconRequest);desktopIconsLayer.Children.Clear();}
+        };
+        icons.Click+=(sender,args)=>showIcons(!desktopMapShowIcons);
+        page.Loaded+=(sender,args)=>{if(desktopMapShowIcons&&!IsDesignSelfTest)showIcons(true);};
+        page.Unloaded+=(sender,args)=>{System.Threading.Interlocked.Increment(ref desktopMapIconRequest);desktopIconsLayer.Children.Clear();};
+        showIcons(desktopMapShowIcons);
         var toggles=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(1,2,4,0)};mapOptions.Children.Add(toggles);
         var visibleGrid=Option(toggles,L("Сетка","Grid"),layoutShowGrid);visibleGrid.Name="DesktopGridVisible";visibleGrid.Margin=new Thickness(0,2,8,2);
         var snap=Option(toggles,L("К сетке","Grid snap"),layoutSnapGrid);snap.Name="DesktopGridMagnet";snap.Margin=new Thickness(0,2,8,2);
@@ -785,7 +805,7 @@ public partial class Desk {
         };
         draw=delegate{
             if(studioSection!="Мои виджеты")return;
-            showGuides(null);right.Children.Clear();map.Children.Clear();map.Children.Add(backdropLayer);map.Children.Add(grid);paintBackdrop();selectors.Clear();mapButtons.Clear();
+            showGuides(null);right.Children.Clear();map.Children.Clear();map.Children.Add(backdropLayer);map.Children.Add(grid);map.Children.Add(desktopIconsLayer);paintBackdrop();selectors.Clear();mapButtons.Clear();
             var active=tiles.Keys.Where(DesktopMapVisible).ToArray();
             foreach(var missing in layoutDraft.Keys.Union(layoutSizeDraft.Keys).Concat(layoutSelection).Distinct().Where(id=>!DesktopWidgetCanArrange(id)).ToArray())ForgetDesktopWidgetDraft(missing);
             right.Children.Add(StudioTitle(L("Размещено · ","On desktop · ")+active.Length,17));
@@ -850,8 +870,13 @@ public partial class Desk {
                 mapButtons[key]=positionButton;map.Children.Add(positionButton);
             }
             var depth=DesktopMapBackToFront(active);
-            for(int i=0;i<depth.Length;i++)Panel.SetZIndex(mapButtons[depth[i]],i+1);
-            Panel.SetZIndex(guideLayer,depth.Length+1);map.Children.Add(guideLayer);updateSelection();
+            updateIconLayerOrder=()=>{if(desktopMapShowIcons)
+                SetDesktopPreviewLayerOrder(desktopIconsLayer,depth.Select(id=>mapButtons[id]),button=>{
+                    var id=((string)button.Tag).Substring("layout:".Length);
+                    return WidgetKind(id)==CanvasPanelId&&PanelBelowIcons(p.Layout[id]);
+                });
+            else for(int i=0;i<depth.Length;i++)Panel.SetZIndex(mapButtons[depth[i]],i+1);};
+            updateIconLayerOrder();Panel.SetZIndex(guideLayer,2001);map.Children.Add(guideLayer);updateSelection();
         };
         refreshPlacementPage=draw;SetStudioSection("Мои виджеты",page);draw();
         if(String.IsNullOrEmpty(CurrentLayoutBackdrop)&&!IsDesignSelfTest){
