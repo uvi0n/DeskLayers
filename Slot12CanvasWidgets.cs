@@ -75,6 +75,24 @@ public partial class Desk {
         string align=DailyValue(pos,"canvas-vertical",panel?"top":"center");
         return align=="top"?VerticalAlignment.Top:align=="bottom"?VerticalAlignment.Bottom:VerticalAlignment.Center;
     }
+    static string CanvasLabelRole(TextBlock text,bool panel){
+        return text.Name=="CanvasCaption"?"canvas-caption":panel?"canvas-heading":"canvas-text";
+    }
+    static double CanvasLabelNumber(Placement pos,string key,double fallback,double min,double max){
+        double number;
+        return pos.Extra!=null&&pos.Extra.Numbers!=null&&pos.Extra.Numbers.TryGetValue(key,out number)&&
+            !Double.IsNaN(number)&&!Double.IsInfinity(number)?Bound(number,min,max):fallback;
+    }
+    static FontWeight CanvasPanelWeight(Placement pos,string key){
+        switch(DailyValue(pos,key+"-weight",key=="canvas-heading"?"semibold":"normal")){
+            case "light":return FontWeights.Light;
+            case "medium":return FontWeights.Medium;
+            case "semibold":return FontWeights.SemiBold;
+            case "bold":return FontWeights.Bold;
+            case "heavy":return FontWeights.Black;
+            default:return FontWeights.Normal;
+        }
+    }
     void BuildCanvasDecoration(StackPanel host,Placement pos,bool panel,bool preview){
         host.Name=panel?"DesktopPanelContents":"DesktopTextContents";
         var size=CanvasTextSize(pos,panel);
@@ -84,20 +102,32 @@ public partial class Desk {
         if(heading.Length>0){
             var text=Label(heading,size,ThemeWidgetInk(pos));text.Name="CanvasHeading";
             text.FontWeight=panel||CanvasFlag(pos,"canvas-bold")?FontWeights.SemiBold:FontWeights.Normal;
-            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(preview?MarkDraftRole(text,"text"):text);
+            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(MarkDraftRole(text,panel?"canvas-heading text":"canvas-text text"));
         }
         if(caption.Length>0){
             var text=Label(caption,Math.Max(10,size*.62),ThemeWidgetAccent(pos));text.Name="CanvasCaption";
-            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(preview?MarkDraftRole(text,"accent"):text);
+            text.TextWrapping=TextWrapping.Wrap;text.TextAlignment=alignment;host.Children.Add(MarkDraftRole(text,"canvas-caption accent"));
         }
         if(preview&&panel&&host.Children.Count==0)host.MinHeight=65;
         PaintCanvasDecorationText(host,pos);
     }
     void PaintCanvasDecorationText(FrameworkElement root,Placement pos){
         var ink=ThemeWidgetInk(pos);var accent=ThemeWidgetAccent(pos);
+        bool panel=DraftPreviewNodes(root).Any(element=>element.Name=="DesktopPanelContents");
         foreach(var text in DraftPreviewNodes(root).OfType<TextBlock>()){
-            if(text.Name=="CanvasHeading")text.Foreground=WidgetBrush(pos,"text",ink);
-            else if(text.Name=="CanvasCaption")text.Foreground=WidgetBrush(pos,"accent",accent);
+            if(text.Name!="CanvasHeading"&&text.Name!="CanvasCaption")continue;
+            bool heading=text.Name=="CanvasHeading";
+            string role=CanvasLabelRole(text,panel);
+            Brush fallback=heading?WidgetBrush(pos,"text",ink):WidgetBrush(pos,"accent",accent);
+            string configured=WidgetColor(pos,role);
+            text.Foreground=configured==null?fallback:ColorBrush(configured);
+            text.FontFamily=WidgetElementFont(pos,role,WidgetTheme(pos)=="Pixel Arcade"?"Consolas":"Segoe UI");
+            if(panel){
+                var size=CanvasTextSize(pos,true);
+                text.FontSize=CanvasLabelNumber(pos,role+"-size",heading?size:Math.Max(10,size*.62),8,96);
+                text.FontWeight=CanvasPanelWeight(pos,role);
+                text.Opacity=CanvasLabelNumber(pos,role+"-opacity",100,0,100)/100;
+            }
         }
     }
     const double PanelGlassRadiusLimit=64;
@@ -226,6 +256,58 @@ public partial class Desk {
         underIcons.Checked+=(s,e)=>{if(pinAbove.IsChecked==true)pinAbove.IsChecked=false;};
         pinAbove.Checked+=(s,e)=>{if(underIcons.IsChecked==true)underIcons.IsChecked=false;};
     }
+    void CanvasPanelTypography(StackPanel host,Placement pos,string role,string title,Action redraw){
+        string suffix=role=="canvas-heading"?"Heading":"Caption";
+        Action changed=()=>{if(redraw!=null)redraw();};
+        var options=new StackPanel{Margin=new Thickness(9,3,4,4)};
+        var section=new Expander{Name="DesktopPanel"+suffix+"Style",Header=title,Content=options,Margin=new Thickness(0,4,0,6)};
+        host.Children.Add(section);
+        var inherited=L("Шрифт виджета","Widget font");
+        string saved=WidgetElementFontName(pos,role);
+        var choices=new[]{inherited}.Concat(installedWidgetFonts.Value).Concat(String.IsNullOrEmpty(saved)?new string[0]:new[]{saved})
+            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        options.Children.Add(StudioTitle(L("Шрифт","Font"),13));
+        var fonts=new ComboBox{Name="DesktopPanel"+suffix+"Font",ItemsSource=choices,SelectedItem=saved??inherited,ItemTemplate=fontChoice,
+            IsTextSearchEnabled=true,IsEditable=true,MaxDropDownHeight=210,Margin=new Thickness(0,3,0,8)};
+        options.Children.Add(fonts);
+        System.Windows.Automation.AutomationProperties.SetName(fonts,title+" · "+L("Шрифт","Font"));
+        fonts.SelectionChanged+=(sender,args)=>{
+            if(fonts.SelectedItem==null) return;
+            if(fonts.SelectedIndex==0)pos.Look.ElementFonts.Remove(role);
+            else pos.Look.ElementFonts[role]=(string)fonts.SelectedItem;
+            changed();
+        };
+        var weights=new[]{"light","normal","medium","semibold","bold","heavy"};
+        CanvasChoice(options,pos,role+"-weight",L("Толщина шрифта","Font weight"),weights,
+            new[]{L("Тонкий","Light"),L("Обычный","Regular"),L("Средний","Medium"),L("Полужирный","Semibold"),L("Жирный","Bold"),L("Очень жирный","Black")},
+            Math.Max(0,Array.IndexOf(weights,DailyValue(pos,role+"-weight",suffix=="Heading"?"semibold":"normal"))),changed);
+        var size=CanvasTextSize(pos,true);
+        AddLyricRange(options,"DesktopPanel"+suffix+"Size",L("Размер","Size"),8,96,1,
+            CanvasLabelNumber(pos,role+"-size",suffix=="Heading"?size:Math.Max(10,size*.62),8,96),
+            x=>pos.Extra.Numbers[role+"-size"]=x,x=>x.ToString("0",UiCulture),changed);
+        AddLyricRange(options,"DesktopPanel"+suffix+"Opacity",L("Непрозрачность текста","Text opacity"),0,100,1,
+            CanvasLabelNumber(pos,role+"-opacity",100,0,100),x=>pos.Extra.Numbers[role+"-opacity"]=x,x=>x.ToString("0",UiCulture)+"%",changed);
+        options.Children.Add(StudioTitle(L("Цвет текста","Text color"),13));
+        var colorRow=new DockPanel{Margin=new Thickness(0,3,0,5)};
+        var hex=new TextBox{Name="DesktopPanel"+suffix+"Color",Text=WidgetColor(pos,role)??"",
+            ToolTip=L("HEX или RGB. Оставь пустым, чтобы взять цвет виджета.","HEX or RGB. Leave blank to use the widget's color.")};
+        System.Windows.Automation.AutomationProperties.SetName(hex,title+" · "+L("Цвет","Color"));
+        colorRow.Children.Add(hex);options.Children.Add(colorRow);
+        var swatch=AddStudioColorSwatch(colorRow,hex,hex.Name+"Swatch");
+        Action refresh=()=>{
+            var color=WidgetColor(pos,role);
+            swatch.Background=color==null?(suffix=="Heading"?WidgetBrush(pos,"text",ThemeWidgetInk(pos)):
+                WidgetBrush(pos,"accent",ThemeWidgetAccent(pos))):ColorBrush(color);
+        };
+        refresh();
+        hex.TextChanged+=(sender,args)=>{
+            string value=NormalizeColorInput(hex.Text);
+            if(value!=null)pos.Look.Colors[role]=value;
+            else if(String.IsNullOrWhiteSpace(hex.Text))pos.Look.Colors.Remove(role);
+            else return;
+            refresh();changed();
+        };
+    }
     void CanvasDecorationOptions(StackPanel host,Placement pos,bool panel,Action redraw){
         if(panel){
             var underIcons=Option(host,L("Под значками Windows","Behind Windows icons"),PanelPrefersIconLayer(pos));
@@ -237,6 +319,8 @@ public partial class Desk {
                 "Turn this on and save. Drag shortcuts and folders onto the panel on the Windows desktop. Move the panel itself in My widgets."),11,StudioMuted));
             DailyField(host,pos,"canvas-heading",L("Заголовок","Heading"),"", "",100,false,redraw);
             DailyField(host,pos,"canvas-caption",L("Подпись","Caption"),L("Оставь оба поля пустыми для чистой подложки.","Leave both fields empty for a blank panel."),"",300,true,redraw);
+            CanvasPanelTypography(host,pos,"canvas-heading",L("Оформление заголовка","Heading style"),redraw);
+            CanvasPanelTypography(host,pos,"canvas-caption",L("Оформление подписи","Caption style"),redraw);
             var border=Option(host,L("Только рамка, без заливки","Outline only, no fill"),CanvasFlag(pos,CanvasOutlineFlag));border.Name="DesktopPanelOutlineOnly";
             border.Checked+=delegate{pos.Extra.Flags[CanvasOutlineFlag]=true;if(redraw!=null)redraw();};
             border.Unchecked+=delegate{pos.Extra.Flags[CanvasOutlineFlag]=false;if(redraw!=null)redraw();};
@@ -254,6 +338,7 @@ public partial class Desk {
         CanvasChoice(host,pos,"canvas-vertical",L("Положение текста","Vertical text position"),new[]{"top","center","bottom"},
             new[]{L("Сверху","Top"),L("По центру","Center"),L("Снизу","Bottom")},
             vertical==VerticalAlignment.Center?1:vertical==VerticalAlignment.Bottom?2:0,redraw);
+        if(panel)return;
         var label=StudioTitle(L("Размер текста","Text size")+" · "+CanvasTextSize(pos,panel).ToString("0",UiCulture),13);host.Children.Add(label);
         var slider=new Slider{Name="CanvasTextSize",Minimum=10,Maximum=64,Value=CanvasTextSize(pos,panel),TickFrequency=1,IsSnapToTickEnabled=true,
             Margin=new Thickness(0,4,0,9)};
@@ -303,6 +388,15 @@ public partial class Desk {
         var frame=(Border)DraftPreview(CanvasPanelId,panel,true,true,true);
         CheckStudio(frame.Background==Brushes.Transparent&&frame.BorderThickness.Left==1&&((SolidColorBrush)frame.BorderBrush).Color==(Color)ColorConverter.ConvertFromString("#FAB014")&&
             DraftPreviewNodes(frame).OfType<TextBlock>().Any(x=>x.Text=="Line one\nLine two"),"Desktop panel outline mode stays visible without a fill or discarded captions");
+        panel.Look.ElementFonts["canvas-heading"]="Georgia";panel.Look.Colors["canvas-heading"]="#FECC92";
+        panel.Extra.Values["canvas-heading-weight"]="heavy";panel.Extra.Numbers["canvas-heading-opacity"]=82;panel.Extra.Numbers["canvas-caption-size"]=15;
+        var panelDraft=json.Deserialize<Placement>(json.Serialize(panel.Draft()));
+        var styled=DraftPreview(CanvasPanelId,panelDraft,true,true,true);
+        var labels=DraftPreviewNodes(styled).OfType<TextBlock>();
+        var title=labels.Single(x=>x.Name=="CanvasHeading");var subtitle=labels.Single(x=>x.Name=="CanvasCaption");
+        CheckStudio(title.FontFamily.Source=="Georgia"&&title.FontWeight==FontWeights.Black&&title.Opacity==.82&&
+            ((SolidColorBrush)title.Foreground).Color==ColorBrush("#FECC92").Color&&subtitle.Opacity==1&&subtitle.FontSize==15,
+            "Desktop panel heading and caption styling remain independent and survive saving");
         var text=new Placement();text.Extra.Values["canvas-text"]="ONE\r\nTWO";text.Extra.Values["canvas-align"]="right";text.Extra.Numbers["canvas-size"]=46;
         var live=new StackPanel();BuildCanvasDecoration(live,text,false,false);var saved=(TextBlock)live.Children[0];
         CheckStudio(saved.Text=="ONE\nTWO"&&saved.FontSize==46&&saved.TextAlignment==TextAlignment.Right&&
