@@ -448,6 +448,13 @@ public partial class Desk {
             log.Add("PASS gallery and search");
             d.p.Layout["weather"].Visible=false;d.EditWidget("weather");measure();
             CheckStudio(d.stage.Children.Count==2&&!d.home.IsEnabled,"Inspector opened");
+            foreach(var surface in new UIElement[]{d.home,(UIElement)d.stage.Children[1]}){
+                var headerControls=StudioTestChildren(surface).OfType<Button>().Where(b=>b.Name.StartsWith("SlotHeader",StringComparison.Ordinal)||
+                    b.Name=="SlotUndoChange"||b.Name=="SlotRedoChange").ToArray();
+                CheckStudio(headerControls.Length==5&&headerControls.All(b=>b.Width==36&&b.Height==34&&b.Content is System.Windows.Shapes.Path&&
+                    ((System.Windows.Shapes.Path)b.Content).Width==18&&b.ToolTip!=null),
+                    "Main and inspector headers share five equal vector controls with tooltip labels");
+            }
             var drawer=d.stage.Children[1];
             var pinned=StudioTestChildren(drawer).OfType<Border>().Single(x=>x.Name=="PinnedWidgetPreview");
             CheckStudio(!StudioTestChildren(drawer).OfType<ScrollViewer>().Any(scroll=>StudioTestChildren(scroll).Contains(pinned)),"Widget preview is outside settings scroll");
@@ -555,7 +562,7 @@ public partial class Desk {
             grip.RaiseEvent(new DragDeltaEventArgs(0,55){RoutedEvent=Thumb.DragDeltaEvent,Source=grip});
             grip.RaiseEvent(new DragCompletedEventArgs(0,55,false){RoutedEvent=Thumb.DragCompletedEvent,Source=grip});
             CheckStudio(LyricRegionHeight(music)!=160&&d.lyricViewport.Height==LyricRegionHeight(music)&&d.cover.Width==coverSize,"Drag resizes only lyrics, not playback controls or artwork");
-            StudioTestClick(musicDrawer,"×");
+            StudioTestChildren(musicDrawer).OfType<Button>().Single(b=>b.Name=="SlotHeaderClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             log.Add("PASS searchable fonts, separate settings tabs, and four music button styles");
             var synced=ReadTimedLyrics("[offset:+100]\n[00:02.30][00:05.1]Alpha\n[00:04]Beta\n[00:08.010]");
             CheckStudio(synced.Length==4&&TimedIndex(synced,1)==-1&&synced[TimedIndex(synced,4.1)].Text=="Beta"&&synced[TimedIndex(synced,5.1)].Text=="Alpha","LRC offset, repeated timestamps and seeking");
@@ -682,7 +689,7 @@ public partial class Desk {
             d.Settings();measure();var settings=d.stage.Children[1];capture("05-settings");
             CheckSidebarVersion(d,"Версия ");
             var version=StudioTestChildren(settings).OfType<TextBlock>().Single(x=>x.Name=="InstalledVersionLabel");
-            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.11","Installed version in settings");
+            CheckStudio(version.Text=="Версия "+InstalledVersion&&InstalledVersion=="1.3.12","Installed version in settings");
             var themeCards=StudioTestChildren(settings).OfType<Button>().Where(b=>b.Tag is string&&appPalettes.Any(v=>v.Id==(string)b.Tag)).ToArray();
             CheckStudio(themeCards.Length==7&&themeCards.All(b=>((StackPanel)b.Content).Children[0] is Border),"All 7 settings themes have a preview");
             var explicitStyle=d.p.Layout["weather"];explicitStyle.Theme="Glacier";var previousClockText=WidgetColor(d.p.Layout["clock"],"text");

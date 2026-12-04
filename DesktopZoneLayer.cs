@@ -200,8 +200,21 @@ public partial class Desk {
                 if(!desktopFocus||original.Topmost||!PlaceWidgetBelow(widgetHwnd,appHwnd)||
                     GetWindow(widgetHwnd,3)!=appHwnd||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
                     throw new InvalidOperationException("Clicking Explorer must leave an unpinned widget behind a normal app.");
+                // Surrogate for Explorer moving its desktop surface ahead of an ordinary widget.
+                // No key injection, foreground activation, or changes to the real desktop are needed.
+                var previousForeground=GetForegroundWindow();
+                ShowWindow(widgetHwnd,7); // SW_SHOWMINNOACTIVE
+                if(!IsIconic(widgetHwnd))throw new InvalidOperationException("Win+D fixture did not minimize.");
+                RestoreDesktopWidget(widgetHwnd);
+                if(IsIconic(widgetHwnd)||!IsWindowVisible(widgetHwnd)||GetForegroundWindow()!=previousForeground)
+                    throw new InvalidOperationException("Desktop restore must show the widget without taking focus.");
+                if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||!PlaceWidgetOnDesktop(widgetHwnd,appHwnd)||
+                    !IsAboveDesktopSurface(widgetHwnd,appHwnd)||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
+                    throw new InvalidOperationException("Show Desktop must lift the widget above the shell without pinning it.");
+                if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||GetWindow(widgetHwnd,3)!=appHwnd)
+                    throw new InvalidOperationException("A returning app must cover an unpinned widget again.");
             }finally{ordinary.Close();}
-            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, transparency, movement and native unpinned widget/app depth");
+            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, transparency, movement and Win+D native minimize, no-activate restore, and widget/app depth");
         }catch(Exception e){
             System.IO.File.WriteAllText(path,"FAIL "+e);
             Environment.ExitCode=1;
