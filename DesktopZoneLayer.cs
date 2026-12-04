@@ -5,13 +5,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 public partial class Desk {
     // Keep Explorer in charge of its own icons, drag targets and wallpaper. The Slot
     // window remains a geometry/appearance model; a passive child displays only its art.
     const string CanvasIconsFlag="canvas-below-icons";
-    const int ZoneLayered=0x80000,ZoneNoRedirection=0x200000,ZoneChild=0x40000000;
+    const int ZoneLayered=0x80000,ZoneNoRedirection=0x200000,ZoneChild=0x40000000,ZoneDisabled=0x08000000;
+    const int ZoneNoActivate=0x08000000;
     readonly Dictionary<Window,ZoneSurface> zoneSurfaces=new Dictionary<Window,ZoneSurface>();
     readonly DispatcherTimer zoneWatch=new DispatcherTimer {Interval=TimeSpan.FromSeconds(2)};
 
@@ -23,16 +25,37 @@ public partial class Desk {
     [DllImport("user32")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
 
+    [StructLayout(LayoutKind.Sequential)] struct ZoneSize {public int Width,Height;}
+    [StructLayout(LayoutKind.Sequential)] struct ZoneBitmapHeader {
+        public uint Size;public int Width,Height;
+        public ushort Planes,BitCount;
+        public uint Compression,ImageSize;
+        public int XPixelsPerMeter,YPixelsPerMeter;
+        public uint ColorsUsed,ImportantColors;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct ZoneBlend {public byte Operation,Flags,Opacity,AlphaFormat;}
+    [DllImport("user32",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr CreateWindowEx(int exStyle,string cls,string title,int style,int x,int y,int width,int height,
+        IntPtr parent,IntPtr menu,IntPtr instance,IntPtr parameter);
+    [DllImport("user32")] static extern bool DestroyWindow(IntPtr window);
+    [DllImport("user32",SetLastError=true)]
+    static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr destination,IntPtr position,ref ZoneSize size,IntPtr source,ref ZonePoint origin,uint color,ref ZoneBlend blend,uint flags);
+    [DllImport("gdi32")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32")] static extern IntPtr CreateDIBSection(IntPtr dc,ref ZoneBitmapHeader info,uint usage,out IntPtr bits,IntPtr section,uint offset);
+    [DllImport("gdi32")] static extern IntPtr SelectObject(IntPtr dc,IntPtr item);
+
+    [DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
+
     struct ZoneHost {
         public IntPtr Parent,Icons;
         public ZoneHost(IntPtr parent,IntPtr icons){Parent=parent;Icons=icons;}
     }
     sealed class ZoneSurface : IDisposable {
-        public HwndSource Source;
-        public IntPtr Parent;
+        public IntPtr Handle,Parent;
         public UIElement Visual;
-        public bool DisposePending;
-        public void Dispose(){if(Source!=null&&!Source.IsDisposed)Source.Dispose();}
+        public bool Dirty=true;
+        public int Width,Height;
+        public void Dispose(){var handle=Handle;Handle=IntPtr.Zero;if(ZoneWindowExists(handle))DestroyWindow(handle);}
     }
 
     static bool PanelPrefersIconLayer(Placement pos){
@@ -46,9 +69,9 @@ public partial class Desk {
             if(WidgetKind(entry.Key)!=CanvasPanelId||!entry.Value.IsVisible||entry.Value.WindowState==WindowState.Minimized||
                 !PanelBelowIcons(p.Layout[entry.Key]))continue;
             ZoneSurface zone;
-            if(!zoneSurfaces.TryGetValue(entry.Value,out zone)||zone.DisposePending||zone.Parent!=host.Parent||
-                !ZoneChildOf(zone.Source.Handle,host.Parent)||GetWindow(zone.Source.Handle,3)!=after){SyncDesktop();return;}
-            after=zone.Source.Handle;
+            if(!zoneSurfaces.TryGetValue(entry.Value,out zone)||zone.Dirty||zone.Parent!=host.Parent||
+                !ZoneChildOf(zone.Handle,host.Parent)||GetWindow(zone.Handle,3)!=after){SyncDesktop();return;}
+            after=zone.Handle;
         }
     }
 
@@ -85,34 +108,76 @@ public partial class Desk {
         return new ZoneHost();
     }
     static ZoneSurface CreateZoneSurface(ZoneHost host,UIElement visual){
-        IntPtr prior=IntPtr.Zero;HwndSource source=null;
+        IntPtr prior=IntPtr.Zero;
         try{
             try{
                 var dpi=GetWindowDpiAwarenessContext(host.Parent);
                 if(dpi!=IntPtr.Zero)prior=SetThreadDpiAwarenessContext(dpi);
             }catch(EntryPointNotFoundException){}
-            var parameters=new HwndSourceParameters("SlotDesktopZone",1,1){
-                ParentWindow=host.Parent,WindowStyle=ZoneChild,
-                ExtendedWindowStyle=0x08000000|CanvasMousePassthrough,
-                UsesPerPixelTransparency=true
-            };
-            source=new HwndSource(parameters);
-            if(!ZoneChildOf(source.Handle,host.Parent)||(GetWindowLong(source.Handle,-20)&ZoneLayered)==0){
-                source.Dispose();return null;
+            var handle=CreateWindowEx(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough,"STATIC","SlotDesktopZone",ZoneChild|ZoneDisabled,
+                0,0,1,1,host.Parent,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+            if(!ZoneChildOf(handle,host.Parent)||(GetWindowLong(handle,-20)&ZoneLayered)==0){
+                if(handle!=IntPtr.Zero)DestroyWindow(handle);return null;
             }
-            source.RootVisual=new Border {IsHitTestVisible=false,
-                Background=new VisualBrush(visual){AutoLayoutContent=false,Stretch=Stretch.Fill}};
-            return new ZoneSurface {Source=source,Parent=host.Parent,Visual=visual};
-        }catch(InvalidOperationException){if(source!=null)source.Dispose();return null;}
-        catch(System.ComponentModel.Win32Exception){if(source!=null)source.Dispose();return null;}
-        finally{if(prior!=IntPtr.Zero)SetThreadDpiAwarenessContext(prior);}
+            return new ZoneSurface {Handle=handle,Parent=host.Parent,Visual=visual};
+        }finally{if(prior!=IntPtr.Zero)SetThreadDpiAwarenessContext(prior);}
     }
+
+    // WPF's HwndSource per-pixel rendering is not supported on child HWNDs.
+    // Send a real premultiplied-alpha frame to the native Explorer child instead.
+    static BitmapSource RenderZoneFrame(UIElement visual,int width,int height){
+        visual.UpdateLayout();
+        if(visual.RenderSize.Width<=0||visual.RenderSize.Height<=0)return null;
+        var drawing=new DrawingVisual();
+        using(var dc=drawing.RenderOpen()){
+            dc.DrawRectangle(new VisualBrush(visual){AutoLayoutContent=false,Stretch=Stretch.Fill},null,new Rect(0,0,width,height));
+        }
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(drawing);bitmap.Freeze();
+        return bitmap;
+    }
+    static bool SubmitZoneFrame(ZoneSurface zone,int width,int height){
+        if(!zone.Dirty&&zone.Width==width&&zone.Height==height)return true;
+        IntPtr dc=IntPtr.Zero,dib=IntPtr.Zero,prior=IntPtr.Zero;
+        try{
+            var bitmap=RenderZoneFrame(zone.Visual,width,height);
+            if(bitmap==null)return false;
+            dc=CreateCompatibleDC(IntPtr.Zero);
+            if(dc==IntPtr.Zero)return false;
+            var header=new ZoneBitmapHeader{Size=40,Width=width,Height=-height,Planes=1,BitCount=32};
+            IntPtr bits;dib=CreateDIBSection(dc,ref header,0,out bits,IntPtr.Zero,0);
+            if(dib==IntPtr.Zero||bits==IntPtr.Zero)return false;
+            prior=SelectObject(dc,dib);
+            if(prior==IntPtr.Zero||prior==new IntPtr(-1))return false;
+            int stride=width*4;
+            bitmap.CopyPixels(Int32Rect.Empty,bits,stride*height,stride);
+            var extent=new ZoneSize{Width=width,Height=height};var source=new ZonePoint();
+            var blend=new ZoneBlend{Opacity=255,AlphaFormat=1}; // AC_SRC_OVER | AC_SRC_ALPHA
+            if(!UpdateLayeredWindow(zone.Handle,IntPtr.Zero,IntPtr.Zero,ref extent,dc,ref source,0,ref blend,2))return false; // ULW_ALPHA
+            zone.Width=width;zone.Height=height;zone.Dirty=false;
+            return true;
+        }catch(InvalidOperationException){return false;}
+        finally{
+            if(prior!=IntPtr.Zero&&prior!=new IntPtr(-1))SelectObject(dc,prior);
+            if(dib!=IntPtr.Zero)DeleteObject(dib);
+            if(dc!=IntPtr.Zero)DeleteDC(dc);
+        }
+    }
+
+    void InvalidateZonePanel(Window window){
+        ZoneSurface surface;
+        if(!zoneSurfaces.TryGetValue(window,out surface))return;
+        surface.Dirty=true;
+        QueueDesktopSync();
+    }
+
     static bool PositionZoneSurface(ZoneSurface zone,IntPtr after,ZoneRect bounds){
-        var hwnd=zone.Source.Handle;
+        var hwnd=zone.Handle;
         var origin=new ZonePoint {X=bounds.Left,Y=bounds.Top};
         if(!ZoneScreenToClient(zone.Parent,ref origin))return false;
         int width=bounds.Right-bounds.Left,height=bounds.Bottom-bounds.Top;
-        if(width<=0||height<=0||width>16384||height>16384)return false;
+        if(width<=0||height<=0||width>16384||height>16384||(long)width*height>16000000||
+            !SubmitZoneFrame(zone,width,height))return false;
         ZoneRect previous;
         bool ordered=GetWindow(hwnd,3)==after; // GW_HWNDPREV, same parent only
         if(ordered&&IsWindowVisible(hwnd)&&ZoneWindowRect(hwnd,out previous)&&
@@ -136,7 +201,7 @@ public partial class Desk {
         if(!ZoneWindowRect(new WindowInteropHelper(window).Handle,out bounds)){RemoveZoneSurface(window);return false;}
         var visual=(UIElement)window.Content;ZoneSurface surface;
         if(zoneSurfaces.TryGetValue(window,out surface)&&
-            (surface.DisposePending||surface.Parent!=host.Parent||surface.Source.IsDisposed||!ZoneChildOf(surface.Source.Handle,host.Parent)||
+            (surface.Parent!=host.Parent||!ZoneChildOf(surface.Handle,host.Parent)||
              !Object.ReferenceEquals(surface.Visual,visual))){
             RemoveZoneSurface(window);surface=null;
         }
@@ -144,10 +209,9 @@ public partial class Desk {
             surface=CreateZoneSurface(host,visual);
             if(surface==null)return false;
             zoneSurfaces.Add(window,surface);
-            surface.Source.Disposed+=(s,e)=>{surface.DisposePending=true;QueueDesktopSync();};
         }
         if(!PositionZoneSurface(surface,after,bounds)){RemoveZoneSurface(window);RefreshWidgetPointerSurface(id,window,pos);return false;}
-        after=surface.Source.Handle;
+        after=surface.Handle;
         if(window.Topmost)window.Topmost=false;
         if(window.Opacity!=0){window.Opacity=0;SwitchStyle(window);RefreshWidgetPointerSurface(id,window,pos);}
         return true;
@@ -165,22 +229,27 @@ public partial class Desk {
                 ResizeMode=ResizeMode.NoResize,Opacity=0,Width=40,Height=32,Left=24,Top=24,Content=art,Background=Brushes.Transparent};
             original.Show();original.UpdateLayout();
             using(var zone=CreateZoneSurface(host,art)){
-                if(zone==null)throw new InvalidOperationException("The child surface was not layered.");
+                if(zone==null)throw new InvalidOperationException("The native child surface was not layered.");
                 ZoneRect bounds;
                 if(!ZoneWindowRect(new WindowInteropHelper(original).Handle,out bounds)||!PositionZoneSurface(zone,host.Icons,bounds))
                     throw new InvalidOperationException("Could not place surface on shell desktop.");
-                var handle=zone.Source.Handle;
+                var handle=zone.Handle;
                 if(!ZoneChildOf(handle,host.Parent)||GetWindow(handle,3)!=host.Icons||
                     (GetWindowLong(handle,-20)&(ZoneLayered|CanvasMousePassthrough))!=(ZoneLayered|CanvasMousePassthrough))
                     throw new InvalidOperationException("Icon depth or mouse passthrough not preserved.");
-                var root=(FrameworkElement)zone.Source.RootVisual;
-                root.UpdateLayout();
-                // Confirm that the real rendering root has the original panel color and partial alpha.
-                var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(40,32,96,96,PixelFormats.Pbgra32);
-                bitmap.Render(root);byte[] pixel=new byte[4];
-                bitmap.CopyPixels(new Int32Rect(16,12,1,1),pixel,4,0);
+                if(zone.Dirty||zone.Width!=bounds.Right-bounds.Left||zone.Height!=bounds.Bottom-bounds.Top)
+                    throw new InvalidOperationException("Native layered window never accepted a frame.");
+                // Check the exact WPF bitmap used by the native transfer while the source window is invisible.
+                byte[] pixel=new byte[4];
+                RenderZoneFrame(art,40,32).CopyPixels(new Int32Rect(16,12,1,1),pixel,4,0);
                 if(pixel[3]<170||pixel[3]>190||pixel[0]<130||pixel[0]>144)
                     throw new InvalidOperationException("Panel lost its visible color or transparency.");
+                art.Background=new SolidColorBrush(Color.FromArgb(141,199,62,11));zone.Dirty=true;
+                if(!PositionZoneSurface(zone,host.Icons,bounds)||zone.Dirty)
+                    throw new InvalidOperationException("Native layered window did not accept a replacement frame.");
+                RenderZoneFrame(art,40,32).CopyPixels(new Int32Rect(16,12,1,1),pixel,4,0);
+                if(pixel[3]!=141||pixel[2]<106||pixel[2]>113)
+                    throw new InvalidOperationException("Panel colors stopped updating after the first native submission.");
                 int shellLeft=bounds.Left;
                 bounds.Left+=11;bounds.Right+=11;
                 ZoneRect moved;
@@ -214,7 +283,7 @@ public partial class Desk {
                 if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||GetWindow(widgetHwnd,3)!=appHwnd)
                     throw new InvalidOperationException("A returning app must cover an unpinned widget again.");
             }finally{ordinary.Close();}
-            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, transparency, movement and Win+D native minimize, no-activate restore, and widget/app depth");
+            System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, native alpha frame submissions, movement and Win+D native minimize, no-activate restore, and widget/app depth");
         }catch(Exception e){
             System.IO.File.WriteAllText(path,"FAIL "+e);
             Environment.ExitCode=1;
