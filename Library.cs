@@ -205,7 +205,7 @@ public partial class Desk {
         if(pixel){b.Background=PixelPaper();b.CornerRadius=new CornerRadius(1);b.BorderBrush=ColorBrush("#85AC74");b.BorderThickness=new Thickness(2);}
         else {b.BorderThickness=new Thickness(0);if(!IsNote(id))b.CornerRadius=new CornerRadius(theme=="Vinyl"?6:18);}
         if(WidgetKind(id)=="music"&&(String.IsNullOrEmpty(pos.Material)||pos.Material=="Тема"))b.Background=pixel?b.Background:ColorBrush(Palette(theme).WidgetTop);
-        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
+        StudioMaterial(b,pos,tile);ApplyCustomFrame(b,pos);ApplyCanvasDecorationFrame(WidgetKind(id),b,pos,tile);if(id=="music"){PaintVisualizerLook(pos);ApplyMusicLayout(pos);ResetMusicBase(b.Background);}var accent=ThemeWidgetAccent(pos);if(id=="music")playerName.Foreground=accent;
         ReplicaMusic playerCopy;if(replicaMusic.TryGetValue(id,out playerCopy))playerCopy.Apply();
         ApplySpecificLook(id,tile,b,pos,ink,accent);PaintReplicaInstance(id);
         RefreshWidgetPointerSurface(id,tile,pos);var contents=b.Child as StackPanel;if(contents!=null){if(IsCanvasDecoration(id)){contents.VerticalAlignment=CanvasVerticalAlignment(pos,WidgetKind(id)==CanvasPanelId);PaintCanvasDecorationText(contents,pos);}SizeTileContent(id,tile,b,contents,pos);}

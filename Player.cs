@@ -110,7 +110,7 @@ public partial class Desk {
         var opacityCaption=Label(L("Непрозрачность фона","Background opacity"),13,StudioMuted);box.Children.Add(opacityCaption);
         box.Children.Add(opacity);
         box.Children.Add(Label(L("Скругление","Corner radius"),13,StudioMuted));
-        var radius=new Slider{Minimum=0,Maximum=32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
+        var radius=new Slider{Minimum=0,Maximum=kind==CanvasPanelId?PanelGlassRadiusLimit:32,Value=pos.MaterialRadius,TickFrequency=1,IsSnapToTickEnabled=true};box.Children.Add(radius);
         CheckBox fitMini=null;
         if(kind=="music"){
             var layoutPanel=new StackPanel{Tag="music-layout"};fitMini=AddMusicLayoutOptions(layoutPanel,draft,()=>redraw());if(!presetMode)AddMusicAppearanceCopy(layoutPanel,id,draft);AddMusicInactiveOptions(layoutPanel,draft);box.Children.Add(layoutPanel);
