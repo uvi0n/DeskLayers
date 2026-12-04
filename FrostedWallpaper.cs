@@ -40,11 +40,18 @@ public partial class Desk {
     sealed class AdaptiveImage {
         readonly byte[] pixels;
         readonly int width,height;
+        BitmapSource original;
+        AdaptiveImage softPanel;
+        public AdaptiveImage PanelSource(){
+            if(softPanel==null)softPanel=new AdaptiveImage(MakeSoftWallpaper(original,144,2),OriginalWidth,OriginalHeight);
+            return softPanel;
+        }
         public readonly int OriginalWidth,OriginalHeight;
         public AdaptiveImage(BitmapSource bitmap,int originalWidth,int originalHeight){
             double factor=Math.Min(1,144.0/Math.Max(bitmap.PixelWidth,bitmap.PixelHeight));
             if(factor<1)bitmap=new TransformedBitmap(bitmap,new ScaleTransform(factor,factor));
-            var converted=new FormatConvertedBitmap(bitmap,PixelFormats.Bgra32,null,0);
+            original=bitmap; if(original.CanFreeze&&!original.IsFrozen)original.Freeze();
+            var converted=new FormatConvertedBitmap(original,PixelFormats.Bgra32,null,0);
             width=converted.PixelWidth;height=converted.PixelHeight;
             OriginalWidth=originalWidth>0?originalWidth:width;OriginalHeight=originalHeight>0?originalHeight:height;
             pixels=new byte[width*height*4];converted.CopyPixels(pixels,width*4,0);
@@ -134,6 +141,46 @@ public partial class Desk {
             r+=c.R*weight;g+=c.G*weight;b+=c.B*weight;total+=weight;
         }
         return total==0?fallback:Color.FromRgb((byte)(r/total),(byte)(g/total),(byte)(b/total));
+    }
+    sealed class PanelGlassScene {
+        public AdaptiveImage Source;
+        public Rect Screen,Area;
+        public int Position;
+        public Color Solid,Tone;
+        public Brush Fill;
+    }
+    static readonly ConditionalWeakTable<Placement,PanelGlassScene> panelGlassScenes=new ConditionalWeakTable<Placement,PanelGlassScene>();
+    static Tuple<Brush,Color> CreatePanelGlassBackdrop(AdaptiveImage input,Rect screen,Rect area,int position,Color solid){
+        if(input==null||screen.IsEmpty||area.IsEmpty||screen.Width<=0||screen.Height<=0)
+            return Tuple.Create((Brush)FrozenTone(solid),solid);
+        var source=input.PanelSource();
+        // Sample a small, pre-blurred wallpaper texture, in physical desktop pixels.
+        int w=(int)Bound(Math.Round(area.Width/8),8,112),h=(int)Bound(Math.Round(area.Height/8),8,72);
+        var pixels=new byte[w*h*4];int r=0,g=0,b=0;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            var at=new Point(area.Left+area.Width*(x+.5)/w,area.Top+area.Height*(y+.5)/h);
+            var col=AdaptiveWallpaperPixel(source,screen,at,position,solid);
+            int i=(y*w+x)*4;pixels[i]=col.B;pixels[i+1]=col.G;pixels[i+2]=col.R;pixels[i+3]=255;
+            r+=col.R;g+=col.G;b+=col.B;
+        }
+        var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,pixels,w*4);bitmap.Freeze();
+        var brush=new ImageBrush(bitmap){Stretch=Stretch.Fill};brush.Freeze();
+        return Tuple.Create((Brush)brush,Color.FromRgb((byte)(r/(w*h)),(byte)(g/(w*h)),(byte)(b/(w*h))));
+    }
+    static PanelGlassScene DesktopPanelBackdrop(Placement pos,Window window){
+        var area=AdaptiveWidgetPixels(pos,window);
+        var selected=AdaptiveDisplayFor(area,adaptiveDisplays);
+        var screen=selected==null?RealLayoutBounds():selected.Display.Bounds;
+        int position=engineAdaptiveImage!=null||selected==null?4:selected.Display.Position;
+        if(position==5&&selected!=null)foreach(var display in adaptiveDisplays)screen.Union(display.Display.Bounds);
+        var solid=selected==null?NeutralAdaptive:selected.Display.Solid;
+        var source=IsDesignSelfTest||IsDesignPreview?null:engineAdaptiveImage??(selected==null?null:selected.Image);
+        PanelGlassScene existing;
+        if(panelGlassScenes.TryGetValue(pos,out existing)&&ReferenceEquals(existing.Source,source)&&
+            existing.Screen==screen&&existing.Area==area&&existing.Position==position&&existing.Solid==solid)return existing;
+        var sample=CreatePanelGlassBackdrop(source,screen,area,position,solid);
+        var next=new PanelGlassScene{Source=source,Screen=screen,Area=area,Position=position,Solid=solid,Tone=sample.Item2,Fill=sample.Item1};
+        panelGlassScenes.Remove(pos);panelGlassScenes.Add(pos,next);return next;
     }
     static Color[] AdaptiveSamples(AdaptiveImage image,Rect screen,Rect area,int position,Color solid){
         const int steps=8;
@@ -311,7 +358,7 @@ public partial class Desk {
         adaptiveWallpaperWatch.Tick+=async (s,e)=>{
             adaptiveWallpaperWatch.Interval=TimeSpan.FromSeconds(7);
             if(adaptiveWallpaperQuery||quitting||WidgetsSuppressed||
-                !tiles.Any(w=>w.Value.IsVisible&&UsesAdaptiveWallpaper(p.Layout[w.Key])))return;
+                !tiles.Any(w=>w.Value.IsVisible&&(UsesAdaptiveWallpaper(p.Layout[w.Key])||UsesDesktopPanelGlass(w.Key,p.Layout[w.Key]))))return;
             adaptiveWallpaperQuery=true;
             try{
                 var engine=DesktopWallpaperSource.TryGetBackdropAsync();
@@ -331,7 +378,14 @@ public partial class Desk {
                 bool changed=false;
                 foreach(var tile in tiles.ToArray()){
                     Placement pos;
-                    if(!tile.Value.IsVisible||!p.Layout.TryGetValue(tile.Key,out pos)||!CaptureAdaptiveWallpaper(pos,tile.Value))continue;
+                    if(!tile.Value.IsVisible||!p.Layout.TryGetValue(tile.Key,out pos))continue;
+                    if(UsesDesktopPanelGlass(tile.Key,pos)){
+                        PanelGlassScene old;
+                        panelGlassScenes.TryGetValue(pos,out old);
+                        if(!ReferenceEquals(old,DesktopPanelBackdrop(pos,tile.Value)))ApplyWidgetTheme(tile.Key,tile.Value);
+                        continue;
+                    }
+                    if(!CaptureAdaptiveWallpaper(pos,tile.Value))continue;
                     ApplyWidgetTheme(tile.Key,tile.Value);changed=true;
                 }
                 if(changed)RefreshWidgetThemeReadouts();
@@ -343,13 +397,12 @@ public partial class Desk {
         if(adaptiveWallpaperWatch==null)return;
         adaptiveWallpaperWatch.Stop();adaptiveWallpaperWatch=null;
     }
-    static BitmapSource MakeSoftWallpaper(BitmapSource input){
-        double scale=Math.Min(1,112.0/Math.Max(input.PixelWidth,input.PixelHeight));
+    static BitmapSource MakeSoftWallpaper(BitmapSource input,int maxPixels=112,int radius=4){
+        double scale=Math.Min(1,(double)maxPixels/Math.Max(input.PixelWidth,input.PixelHeight));
         BitmapSource reduced=scale<1?(BitmapSource)new TransformedBitmap(input,new ScaleTransform(scale,scale)):input;
         var src=new FormatConvertedBitmap(reduced,PixelFormats.Bgra32,null,0);
         int width=src.PixelWidth,height=src.PixelHeight,stride=width*4;
         var a=new byte[stride*height];var b=new byte[a.Length];src.CopyPixels(a,stride,0);
-        const int radius=4;
         for(int pass=0;pass<2;pass++){
             for(int y=0;y<height;y++)for(int x=0;x<width;x++)for(int c=0;c<4;c++){
                 int sum=0;for(int d=-radius;d<=radius;d++)sum+=a[y*stride+Math.Max(0,Math.Min(width-1,x+d))*4+c];
@@ -414,7 +467,8 @@ public partial class Desk {
             if(UsesAdaptiveWallpaper(model)){
                 if(CaptureAdaptiveWallpaper(model,tile)){ApplyWidgetTheme(id,tile);RefreshWidgetThemeReadouts();}
             }else if(model.Material=="Стекло"){
-                StudioMaterial(frame,model,tile);ApplyCustomFrame(frame,model);ApplyCanvasDecorationFrame(WidgetKind(id),frame,model,tile);
+                if(!UsesDesktopPanelGlass(id,model))StudioMaterial(frame,model,tile);
+                ApplyCustomFrame(frame,model);ApplyCanvasDecorationFrame(WidgetKind(id),frame,model,tile);
                 if(WidgetKind(id)==CanvasPanelId)InvalidateZonePanel(tile);
             }
         };
