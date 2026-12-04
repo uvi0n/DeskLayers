@@ -277,10 +277,12 @@ public partial class Desk {
                 RestoreDesktopWidget(widgetHwnd);
                 if(IsIconic(widgetHwnd)||!IsWindowVisible(widgetHwnd)||GetForegroundWindow()!=previousForeground)
                     throw new InvalidOperationException("Desktop restore must show the widget without taking focus.");
-                if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||!PlaceWidgetOnDesktop(widgetHwnd,appHwnd)||
-                    !IsAboveDesktopSurface(widgetHwnd,appHwnd)||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
-                    throw new InvalidOperationException("Show Desktop must lift the widget above the shell without pinning it.");
-                if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||GetWindow(widgetHwnd,3)!=appHwnd)
+                if(!PlaceWidgetBelow(widgetHwnd,appHwnd))throw new InvalidOperationException("Could not stage the raised desktop fixture.");
+                original.Topmost=WidgetTopmost(false,true,false,DesktopOnlyWidgetLift(true,IntPtr.Zero));
+                if(!IsAboveDesktopSurface(widgetHwnd,appHwnd)||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)==0||GetForegroundWindow()!=previousForeground)
+                    throw new InvalidOperationException("Show Desktop must temporarily lift the widget past the shell without taking focus.");
+                original.Topmost=WidgetTopmost(false,true,false,DesktopOnlyWidgetLift(true,appHwnd));
+                if(!PlaceWidgetBelow(widgetHwnd,appHwnd)||GetWindow(widgetHwnd,3)!=appHwnd||(GetWindowLong(widgetHwnd,-20)&WidgetExTopmost)!=0)
                     throw new InvalidOperationException("A returning app must cover an unpinned widget again.");
             }finally{ordinary.Close();}
             System.IO.File.WriteAllText(path,"PASS actual Explorer icon layer, native alpha frame submissions, movement and Win+D native minimize, no-activate restore, and widget/app depth");
