@@ -524,7 +524,21 @@ public partial class Desk {
         var map=new Canvas{Name="DesktopWidgetMap",Width=mapSize.Width,Height=mapSize.Height,Background=StudioNeutral,ClipToBounds=true};
         var backdropLayer=new Border{Name="DesktopMapBackdrop",Width=mapSize.Width,Height=mapSize.Height,IsHitTestVisible=false};
         var backdropSource=Label("",11,StudioMuted);backdropSource.Name="DesktopWallpaperSourceLabel";
-        Action paintBackdrop=()=>PaintWallpaperMap(backdropLayer,backdropSource);
+        Button myDesktopWallpaper=null,neutralDesktopWallpaper=null;
+        Action paintBackdrop=()=>{
+            PaintWallpaperMap(backdropLayer,backdropSource);
+            string key=CurrentLayoutBackdrop;
+            if(myDesktopWallpaper!=null){
+                bool selected=String.IsNullOrEmpty(key);
+                myDesktopWallpaper.Background=selected?StudioSelected:StudioPanel;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(myDesktopWallpaper,selected?L("Выбрано","Selected"):"");
+            }
+            if(neutralDesktopWallpaper!=null){
+                bool selected=key==NeutralLayoutKey;
+                neutralDesktopWallpaper.Background=selected?StudioSelected:StudioPanel;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(neutralDesktopWallpaper,selected?L("Выбрано","Selected"):"");
+            }
+        };
         double mapVisualScale=1;
         var grid=new Border{Name="DesktopMapGrid",Width=mapSize.Width,Height=mapSize.Height,IsHitTestVisible=false};
         Action paintGrid=()=>{grid.Visibility=ShowIf(layoutShowGrid);if(layoutShowGrid)grid.Background=DesktopGridInk(mapSize,area,layoutGridStep,mapVisualScale);};
@@ -618,8 +632,9 @@ public partial class Desk {
             await LoadMapDesktopArtwork(true,()=>{if(studioSection=="Мои виджеты")paintBackdrop();});
         });
         follow.Name="DesktopMapFollowWallpaper";follow.ToolTip=L("Загрузить превью из Wallpaper Engine или фон Windows","Load the Wallpaper Engine preview or Windows wallpaper");
-        sourceActions.Children.Add(follow);
-        sourceActions.Children.Add(StudioButton(L("Без фона","Neutral"),()=>{layoutWallpaperDraft=p.StudioNeutralLayout?null:NeutralLayoutKey;draw();}));
+        myDesktopWallpaper=follow;sourceActions.Children.Add(follow);
+        neutralDesktopWallpaper=StudioButton(L("Без фона","Neutral"),()=>{layoutWallpaperDraft=p.StudioNeutralLayout?null:NeutralLayoutKey;draw();});
+        neutralDesktopWallpaper.Name="DesktopMapNeutralWallpaper";sourceActions.Children.Add(neutralDesktopWallpaper);
         controls.Children.Add(sourceActions);
         controls.Children.Add(StudioButton(L("Библиотека обоев","Wallpaper library"),ShowWallpaperLibrary));
         controls.Children.Add(BuildWallpaperFitPanel(()=>{if(draw!=null)draw();}));
