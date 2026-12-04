@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -13,13 +15,18 @@ public partial class Desk {
     static BitmapSource glassDemo, glassWallpaper;
     static string glassPath;
     static DateTime glassStamp,nextGlassCheck;
-    static BitmapSource engineAdaptiveStill,engineAdaptiveBlur;
+    static BitmapSource engineAdaptiveStill;
+    static AdaptiveImage engineAdaptiveImage;
+    static AdaptiveDisplayImage[] adaptiveDisplays=new AdaptiveDisplayImage[0];
+    static readonly Color NeutralAdaptive=Color.FromRgb(40,40,40);
     static readonly ConditionalWeakTable<Placement,BackdropPalette> backdropPalettes=new ConditionalWeakTable<Placement,BackdropPalette>();
     DispatcherTimer adaptiveWallpaperWatch;
     bool adaptiveWallpaperQuery;
     sealed class BackdropPalette {
-        public BitmapSource Source;
-        public Rect Crop;
+        public AdaptiveImage Source;
+        public Rect Crop,Screen;
+        public int Position;
+        public Color Solid;
         public double Opacity;
         public Color Top,Bottom,InkColor,AccentColor,EdgeColor;
         public SolidColorBrush Ink,Accent,Edge;
@@ -29,57 +36,190 @@ public partial class Desk {
         return pos!=null&&pos.Material=="Под обои";
     }
     static SolidColorBrush FrozenTone(Color value){var brush=new SolidColorBrush(value);brush.Freeze();return brush;}
-    static Color ContrastingWallpaperTone(Color start,Color top,Color bottom,Color safe){
-        for(int i=0;i<=16;i++){
+
+    sealed class AdaptiveImage {
+        readonly byte[] pixels;
+        readonly int width,height;
+        public readonly int OriginalWidth,OriginalHeight;
+        public AdaptiveImage(BitmapSource bitmap,int originalWidth,int originalHeight){
+            double factor=Math.Min(1,144.0/Math.Max(bitmap.PixelWidth,bitmap.PixelHeight));
+            if(factor<1)bitmap=new TransformedBitmap(bitmap,new ScaleTransform(factor,factor));
+            var converted=new FormatConvertedBitmap(bitmap,PixelFormats.Bgra32,null,0);
+            width=converted.PixelWidth;height=converted.PixelHeight;
+            OriginalWidth=originalWidth>0?originalWidth:width;OriginalHeight=originalHeight>0?originalHeight:height;
+            pixels=new byte[width*height*4];converted.CopyPixels(pixels,width*4,0);
+        }
+        public Color At(double x,double y,Color solid){
+            int ix=(int)Bound(x*width,0,width-1),iy=(int)Bound(y*height,0,height-1);
+            int i=(iy*width+ix)*4;
+            return WallpaperMix(solid,Color.FromRgb(pixels[i+2],pixels[i+1],pixels[i]),pixels[i+3]/255.0);
+        }
+    }
+    sealed class AdaptiveDisplayImage {
+        public DesktopWallpaperInstall.AdaptiveDisplay Display;
+        public AdaptiveImage Image;
+        public DateTime Stamp;
+    }
+    static AdaptiveDisplayImage[] AdaptiveDisplayImages(DesktopWallpaperInstall.AdaptiveDisplay[] displays,AdaptiveDisplayImage[] previous){
+        var result=new List<AdaptiveDisplayImage>();
+        var loaded=new Dictionary<string,AdaptiveDisplayImage>(StringComparer.OrdinalIgnoreCase);
+        foreach(var display in displays){
+            var entry=new AdaptiveDisplayImage{Display=display};
+            string file=display.File;
+            if(file!=null)try{
+                if(DesktopWallpaperSource.NoReparsePoints(file)&&File.Exists(file)){
+                    entry.Stamp=File.GetLastWriteTimeUtc(file);
+                    AdaptiveDisplayImage old;
+                    if(!loaded.TryGetValue(file,out old))old=previous.FirstOrDefault(e=>e.Image!=null&&e.Stamp==entry.Stamp&&
+                        String.Equals(e.Display.File,file,StringComparison.OrdinalIgnoreCase));
+                    if(old!=null)entry.Image=old.Image;
+                    else{
+                        int w,h;
+                        var bitmap=DesktopWallpaperSource.ReadPreviewImage(file,144,out w,out h);
+                        if(bitmap!=null)entry.Image=new AdaptiveImage(bitmap,w,h);
+                    }
+                    loaded[file]=entry;
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}
+            catch(ArgumentException){}catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+            result.Add(entry);
+        }
+        return result.ToArray();
+    }
+    static Rect AdaptiveWidgetPixels(Placement pos,Window window){
+        if(window==null)return Rect.Empty;
+        double width=double.IsNaN(window.Width)?window.ActualWidth:Math.Max(window.Width,window.ActualWidth);
+        double height=double.IsNaN(window.Height)?window.ActualHeight:Math.Max(window.Height,window.ActualHeight);
+        width=Math.Max(window.MinWidth,Math.Max(width,1));height=Math.Max(window.MinHeight,Math.Max(height,1));
+        try{
+            if(PresentationSource.FromVisual(window)!=null){
+                var origin=window.PointToScreen(new Point(0,0));var corner=window.PointToScreen(new Point(width,height));
+                return new Rect(origin,corner);
+            }
+        }catch(InvalidOperationException){}
+        return new Rect(double.IsNaN(window.Left)?pos.X:window.Left,double.IsNaN(window.Top)?pos.Y:window.Top,width,height);
+    }
+    static AdaptiveDisplayImage AdaptiveDisplayFor(Rect bounds,AdaptiveDisplayImage[] displays){
+        if(displays.Length==0)return null;
+        if(bounds.IsEmpty)return displays.FirstOrDefault(d=>d.Display.Bounds.Contains(new Point(0,0)))??displays[0];
+        return displays.OrderByDescending(d=>{
+            var overlap=Rect.Intersect(bounds,d.Display.Bounds);
+            return overlap.IsEmpty?0:overlap.Width*overlap.Height;
+        }).ThenBy(d=>{
+            var r=d.Display.Bounds;
+            double x=bounds.X+bounds.Width/2-Bound(bounds.X+bounds.Width/2,r.Left,r.Right);
+            double y=bounds.Y+bounds.Height/2-Bound(bounds.Y+bounds.Height/2,r.Top,r.Bottom);
+            return x*x+y*y;
+        }).First();
+    }
+    static Color AdaptiveWallpaperPixel(AdaptiveImage image,Rect screen,Point pixel,int position,Color solid){
+        if(image==null)return solid;
+        double width=image.OriginalWidth,height=image.OriginalHeight;
+        if(position==2)return image.At((pixel.X-screen.Left)/screen.Width,(pixel.Y-screen.Top)/screen.Height,solid); // stretch
+        if(position==1){ // tile
+            double x=(pixel.X-screen.Left)/width,y=(pixel.Y-screen.Top)/height;
+            return image.At(x-Math.Floor(x),y-Math.Floor(y),solid);
+        }
+        double scale=position==0?1:position==3?Math.Min(screen.Width/width,screen.Height/height):
+            Math.Max(screen.Width/width,screen.Height/height);
+        double w=width*scale,h=height*scale;
+        double nx=(pixel.X-screen.Left-(screen.Width-w)/2)/w,ny=(pixel.Y-screen.Top-(screen.Height-h)/2)/h;
+        return nx<0||nx>1||ny<0||ny>1?solid:image.At(nx,ny,solid);
+    }
+    static Color AdaptiveAverage(IEnumerable<Color> samples,Color fallback){
+        double r=0,g=0,b=0,total=0;
+        foreach(var c in samples){
+            double chroma=Math.Max(c.R,Math.Max(c.G,c.B))-Math.Min(c.R,Math.Min(c.G,c.B));
+            double weight=1+chroma/170;
+            r+=c.R*weight;g+=c.G*weight;b+=c.B*weight;total+=weight;
+        }
+        return total==0?fallback:Color.FromRgb((byte)(r/total),(byte)(g/total),(byte)(b/total));
+    }
+    static Color[] AdaptiveSamples(AdaptiveImage image,Rect screen,Rect area,int position,Color solid){
+        const int steps=8;
+        var samples=new Color[steps*steps];
+        for(int y=0;y<steps;y++)for(int x=0;x<steps;x++){
+            var point=new Point(area.Left+area.Width*(x+.5)/steps,area.Top+area.Height*(y+.5)/steps);
+            samples[y*steps+x]=AdaptiveWallpaperPixel(image,screen,point,position,solid);
+        }
+        return samples;
+    }
+    static double WorstWallpaperContrast(Color ink,Color[] background){
+        return background.Min(color=>WidgetColorContrast(ink,color));
+    }
+    static Color ContrastingWallpaperTone(Color start,Color[] background,Color safe){
+        for(int i=0;i<16;i++){
             var mixed=WallpaperMix(start,safe,i/16.0);
-            if(WidgetColorContrast(mixed,top)>=4.5&&WidgetColorContrast(mixed,bottom)>=4.5)return mixed;
+            if(WorstWallpaperContrast(mixed,background)>=4.5)return mixed;
         }
         return safe;
     }
+    static Color[] WallpaperContrastSurfaces(Color[] scene,Color top,Color bottom,double layer){
+        var colors=new Color[scene.Length*2+2];
+        colors[0]=layer==0?scene[0]:top;colors[1]=layer==0?scene[scene.Length-1]:bottom;
+        for(int i=0;i<scene.Length;i++){
+            colors[2+i*2]=WallpaperMix(scene[i],top,layer);
+            colors[3+i*2]=WallpaperMix(scene[i],bottom,layer);
+        }
+        return colors;
+    }
     static BackdropPalette BuildBackdropPalette(Color source,Color nearby,double opacity){
-        // Keep both ends of a light/dark gradient on the same side of the
-        // text contrast boundary; use the local image's hue, not the app theme.
+        return BuildBackdropPalette(source,nearby,opacity,new[]{source,nearby});
+    }
+    static BackdropPalette BuildBackdropPalette(Color source,Color nearby,double opacity,Color[] scene){
+        // Evaluate both gradient ends over every local sample, not merely two
+        // averages. This avoids assigning a pleasant but unreadable accent.
         bool light=WidgetColorLuma(source)>.37;
         Color top=WallpaperMix(source,light?Colors.White:Color.FromRgb(11,15,22),light?.71:.69);
         Color bottom=WallpaperMix(nearby,light?Color.FromRgb(233,239,247):Color.FromRgb(10,14,23),.77);
         double layer=opacity<=.001?0:.76+.24*Bound(opacity,0,1);
-        Color visibleTop=WallpaperMix(source,top,layer),visibleBottom=WallpaperMix(nearby,bottom,layer);
-        Color safe=Math.Min(WidgetColorContrast(Colors.White,visibleTop),WidgetColorContrast(Colors.White,visibleBottom))>Math.Min(WidgetColorContrast(Colors.Black,visibleTop),WidgetColorContrast(Colors.Black,visibleBottom))?Colors.White:Colors.Black;
-        Color ink=ContrastingWallpaperTone(WallpaperMix(source,safe,.92),visibleTop,visibleBottom,safe);
-        Color accent=ContrastingWallpaperTone(WallpaperMix(source,nearby,.30),visibleTop,visibleBottom,safe);
+        Color[] surfaces=WallpaperContrastSurfaces(scene,top,bottom,layer);
+        Color safe=WorstWallpaperContrast(Colors.White,surfaces)>WorstWallpaperContrast(Colors.Black,surfaces)?Colors.White:Colors.Black;
+        if(layer>0&&WorstWallpaperContrast(safe,surfaces)<4.5){
+            // Preserve explicit zero, but bring up an enabled material just
+            // enough to be legible on exceptionally uneven wallpaper.
+            layer=Math.Min(1,layer+.14);
+            surfaces=WallpaperContrastSurfaces(scene,top,bottom,layer);
+            safe=WorstWallpaperContrast(Colors.White,surfaces)>WorstWallpaperContrast(Colors.Black,surfaces)?Colors.White:Colors.Black;
+        }
+        Color ink=ContrastingWallpaperTone(WallpaperMix(source,safe,.92),surfaces,safe);
+        Color accent=ContrastingWallpaperTone(WallpaperMix(source,nearby,.30),surfaces,safe);
         Color edge=WallpaperMix(top,accent,light?.23:.38);
         var fill=new LinearGradientBrush(top,bottom,64){Opacity=layer};fill.Freeze();
         return new BackdropPalette{Top=top,Bottom=bottom,InkColor=ink,AccentColor=accent,EdgeColor=edge,
             Ink=FrozenTone(ink),Accent=FrozenTone(accent),Edge=FrozenTone(edge),Fill=fill};
     }
-    static Rect AdaptiveWallpaperCrop(Placement pos,Window window,BitmapSource source){
-        if(window==null)return new Rect(.20,.15,.60,.70);
-        var bounds=RealLayoutBounds();
-        double width=double.IsNaN(window.Width)?window.ActualWidth:Math.Max(window.Width,window.ActualWidth);
-        double height=double.IsNaN(window.Height)?window.ActualHeight:Math.Max(window.Height,window.ActualHeight);
-        double left=double.IsNaN(window.Left)?pos.X:window.Left,top=double.IsNaN(window.Top)?pos.Y:window.Top;
-        var region=new Rect(left,top,Math.Max(window.MinWidth,Math.Max(width,1)),Math.Max(window.MinHeight,Math.Max(height,1)));
-        return GlassCrop(bounds,region,new Size(source.PixelWidth,source.PixelHeight));
-    }
     // Returns whether the rendered palette changed. Call on the UI dispatcher.
     static bool CaptureAdaptiveWallpaper(Placement pos,Window window){
         if(!UsesAdaptiveWallpaper(pos))return false;
-        var source=engineAdaptiveBlur??SoftWallpaper(!IsDesignPreview&&!IsDesignSelfTest);
-        var crop=AdaptiveWallpaperCrop(pos,window,source);
+        Rect widget=AdaptiveWidgetPixels(pos,window);
+        var selected=AdaptiveDisplayFor(widget,adaptiveDisplays);
+        bool artificial=IsDesignSelfTest||IsDesignPreview;
+        var image=artificial?null:engineAdaptiveImage??(selected==null?null:selected.Image);
+        var screen=selected==null?RealLayoutBounds():selected.Display.Bounds;
+        int position=engineAdaptiveImage!=null||selected==null?4:selected.Display.Position;
+        var solid=selected==null||artificial?NeutralAdaptive:selected.Display.Solid;
+        if(position==5&&adaptiveDisplays.Length>0){
+            screen=adaptiveDisplays[0].Display.Bounds;
+            foreach(var d in adaptiveDisplays)screen.Union(d.Display.Bounds);
+        }
+        var crop=widget.IsEmpty?new Rect(screen.Left+screen.Width*.2,screen.Top+screen.Height*.15,screen.Width*.6,screen.Height*.7):
+            Rect.Intersect(screen,widget);
+        if(crop.IsEmpty||crop.Width<1||crop.Height<1)crop=new Rect(screen.Left+screen.Width*.45,screen.Top+screen.Height*.45,
+            screen.Width*.10,screen.Height*.10);
         BackdropPalette previous;
         backdropPalettes.TryGetValue(pos,out previous);
-        if(previous!=null&&ReferenceEquals(previous.Source,source)&&previous.Crop==crop&&previous.Opacity==pos.MaterialOpacity)return false;
-        var main=VisualTone(source,crop,Color.FromRgb(47,61,73));
-        var edgeCrop=new Rect(crop.X+crop.Width*.33,crop.Y+crop.Height*.33,crop.Width*.67,crop.Height*.67);
-        var nearby=VisualTone(source,edgeCrop,main);
-        var palette=BuildBackdropPalette(main,nearby,pos.MaterialOpacity);
-        palette.Source=source;palette.Crop=crop;palette.Opacity=pos.MaterialOpacity;
-        if(previous!=null&&previous.Top==palette.Top&&previous.Bottom==palette.Bottom&&
-           previous.InkColor==palette.InkColor&&previous.AccentColor==palette.AccentColor&&
-           previous.EdgeColor==palette.EdgeColor&&previous.Opacity==palette.Opacity){
-            previous.Source=source;previous.Crop=crop;return false;
-        }
-        backdropPalettes.Remove(pos);backdropPalettes.Add(pos,palette);return true;
+        if(previous!=null&&ReferenceEquals(previous.Source,image)&&previous.Crop==crop&&previous.Screen==screen&&
+           previous.Position==position&&previous.Solid==solid&&previous.Opacity==pos.MaterialOpacity)return false;
+        var scene=AdaptiveSamples(image,screen,crop,position,solid);
+        Color main=AdaptiveAverage(scene,solid), nearby=AdaptiveAverage(scene.Skip(scene.Length/2),main);
+        var palette=BuildBackdropPalette(main,nearby,pos.MaterialOpacity,scene);
+        palette.Source=image;palette.Crop=crop;palette.Screen=screen;palette.Position=position;palette.Solid=solid;
+        palette.Opacity=pos.MaterialOpacity;
+        bool changed=previous==null||previous.Top!=palette.Top||previous.Bottom!=palette.Bottom||
+            previous.InkColor!=palette.InkColor||previous.AccentColor!=palette.AccentColor||
+            previous.EdgeColor!=palette.EdgeColor||previous.Fill.Opacity!=palette.Fill.Opacity;
+        backdropPalettes.Remove(pos);backdropPalettes.Add(pos,palette);return changed;
     }
     static BackdropPalette AdaptiveWallpaperPalette(Placement pos){
         BackdropPalette colors;
@@ -93,19 +233,100 @@ public partial class Desk {
         return AdaptiveWallpaperPalette(pos).Fill;
     }
     static Brush AdaptiveWallpaperOutline(Placement pos){return AdaptiveWallpaperPalette(pos).Edge;}
+
+    void CheckAdaptiveWallpaperGeometry(){
+        byte[] pixels={0,0,255,255, 255,0,0,255, 0,0,255,255, 255,0,0,255};
+        var swatch=new AdaptiveImage(BitmapSource.Create(2,2,96,96,PixelFormats.Bgra32,null,pixels,8),200,200);
+        var left=new Rect(-450,105,400,220);var right=new Rect(-50,105,800,400);
+        var displays=new[]{
+            new AdaptiveDisplayImage{Display=new DesktopWallpaperInstall.AdaptiveDisplay(left,null,4,NeutralAdaptive),Image=swatch},
+            new AdaptiveDisplayImage{Display=new DesktopWallpaperInstall.AdaptiveDisplay(right,null,4,NeutralAdaptive)}
+        };
+        var chosen=AdaptiveDisplayFor(new Rect(-90,155,140,75),displays);
+        CheckStudio(chosen.Display.Bounds==right,"Adaptive wallpaper follows the monitor occupying most of a widget");
+        var warm=AdaptiveSamples(swatch,left,new Rect(-420,170,75,60),4,NeutralAdaptive);
+        var cool=AdaptiveSamples(swatch,left,new Rect(-164,170,75,60),4,NeutralAdaptive);
+        var bar=AdaptiveWallpaperPixel(swatch,right,new Point(-48,180),3,NeutralAdaptive);
+        CheckStudio(warm.All(c=>c==Colors.Red)&&cool.All(c=>c==Colors.Blue)&&bar==NeutralAdaptive,
+            "Adaptive crop uses local wallpaper pixels and real desktop color in fit letterboxing");
+        var mixed=new[]{Colors.Black,Colors.White,Colors.Orange,Colors.Navy};
+        var average=AdaptiveAverage(mixed,NeutralAdaptive);
+        var palette=BuildBackdropPalette(average,average,.35,mixed);
+        var visible=WallpaperContrastSurfaces(mixed,palette.Top,palette.Bottom,palette.Fill.Opacity);
+        CheckStudio(WorstWallpaperContrast(palette.InkColor,visible)>=4.5&&WorstWallpaperContrast(palette.AccentColor,visible)>=4.5,
+            "Adaptive text contrasts with mixed bright and dark sampled areas");
+        CheckStudio(BuildBackdropPalette(average,average,0,mixed).Fill.Opacity==0&&
+            AdaptiveSamples(null,right,right,4,NeutralAdaptive).All(c=>c.R==c.G&&c.G==c.B),
+            "Adaptive wallpaper keeps explicit transparency and has an achromatic no-image fallback");
+    }
+
+    void SaveAdaptiveWallpaperFixture(string path){
+        const int width=1080,height=560;
+        var wallpaper=new DrawingVisual();
+        using(var dc=wallpaper.RenderOpen()){
+            dc.DrawRectangle(new LinearGradientBrush(new GradientStopCollection{
+                new GradientStop(Color.FromRgb(255,230,191),0),new GradientStop(Color.FromRgb(200,143,147),.43),
+                new GradientStop(Color.FromRgb(52,65,112),.67),new GradientStop(Color.FromRgb(22,35,60),1)
+            },new Point(0,.27),new Point(1,.70)),null,new Rect(0,0,width,height));
+            dc.DrawEllipse(FrozenTone(Color.FromRgb(255,214,158)),null,new Point(240,265),56,56);
+            dc.DrawGeometry(FrozenTone(Color.FromRgb(116,109,141)),null,Geometry.Parse("M0,420 L120,356 248,395 378,301 512,397 685,297 788,375 941,256 1080,379 V560 H0 Z"));
+            dc.DrawGeometry(FrozenTone(Color.FromRgb(37,53,79)),null,Geometry.Parse("M0,461 L123,437 292,462 436,393 614,448 726,400 861,435 991,340 1080,389 V560 H0 Z"));
+            dc.DrawGeometry(FrozenTone(Color.FromRgb(21,37,59)),null,Geometry.Parse("M0,502 L182,470 308,503 497,457 656,486 818,456 943,485 1080,422 V560 H0 Z"));
+        }
+        var scene=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        scene.Render(wallpaper);scene.Freeze();
+        var image=new AdaptiveImage(scene,width,height);
+        var screen=new Rect(0,0,width,height);
+        var comps=new[]{new Rect(110,98,265,118),new Rect(715,152,265,118)};
+        var final=new DrawingVisual();
+        using(var dc=final.RenderOpen()){
+            dc.DrawImage(scene,screen);
+            for(int i=0;i<comps.Length;i++){
+                var area=comps[i];var samples=AdaptiveSamples(image,screen,area,4,NeutralAdaptive);
+                Color main=AdaptiveAverage(samples,NeutralAdaptive),nearby=AdaptiveAverage(samples.Skip(samples.Length/2),main);
+                var palette=BuildBackdropPalette(main,nearby,.46,samples);
+                var draft=new Placement{Material="Под обои",MaterialOpacity=.46};
+                palette.Opacity=draft.MaterialOpacity;backdropPalettes.Add(draft,palette);
+                var ink=ThemeWidgetInk(draft);var accent=ThemeWidgetAccent(draft);
+                dc.DrawRoundedRectangle(AdaptiveWallpaperFill(draft,null),new Pen(AdaptiveWallpaperOutline(draft),1),area,18,18);
+                var culture=System.Globalization.CultureInfo.InvariantCulture;
+                dc.DrawText(new FormattedText("19:45",culture,FlowDirection.LeftToRight,
+                    new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),46,ink,1),
+                    new Point(area.X+20,area.Y+12));
+                dc.DrawText(new FormattedText(i==0?"СВЕТЛЫЙ УЧАСТОК":"ТЁМНЫЙ УЧАСТОК",culture,FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"),12,accent,1),new Point(area.X+22,area.Y+84));
+                dc.DrawEllipse(accent,null,new Point(area.Right-24,area.Top+25),4,4);
+            }
+            dc.DrawText(new FormattedText("SLOT   /   ПОД ОБОИ",System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"),15,Brushes.White,1),new Point(30,515));
+        }
+        var output=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        output.Render(final);
+        var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(output));
+        using(var stream=File.Create(path))encoder.Save(stream);
+    }
     void StartAdaptiveWallpaperWatch(){
-        if(IsDesignPreview||adaptiveWallpaperWatch!=null)return;
-        adaptiveWallpaperWatch=new DispatcherTimer{Interval=TimeSpan.FromSeconds(9)};
+        if(IsDesignPreview||IsDesignSelfTest||adaptiveWallpaperWatch!=null)return;
+        adaptiveWallpaperWatch=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         adaptiveWallpaperWatch.Tick+=async (s,e)=>{
+            adaptiveWallpaperWatch.Interval=TimeSpan.FromSeconds(7);
             if(adaptiveWallpaperQuery||quitting||WidgetsSuppressed||
                 !tiles.Any(w=>w.Value.IsVisible&&UsesAdaptiveWallpaper(p.Layout[w.Key])))return;
             adaptiveWallpaperQuery=true;
             try{
-                var backdrop=await DesktopWallpaperSource.TryGetBackdropAsync();
-                if(quitting)return;
+                var engine=DesktopWallpaperSource.TryGetBackdropAsync();
+                var displays=await DesktopWallpaperInstall.ReadAdaptiveDisplaysAsync();
+                if(quitting||WidgetsSuppressed)return;
+                var backdrop=await engine;
+                if(quitting||WidgetsSuppressed)return;
                 var still=backdrop==null?null:backdrop.Preview;
-                if(!ReferenceEquals(still,engineAdaptiveStill)){
-                    engineAdaptiveStill=still;engineAdaptiveBlur=still==null?null:MakeSoftWallpaper(still);
+                var previous=adaptiveDisplays;
+                var changedStill=!ReferenceEquals(still,engineAdaptiveStill);
+                var loaded=await Task.Run(()=>AdaptiveDisplayImages(displays,previous));
+                if(quitting||WidgetsSuppressed)return;
+                adaptiveDisplays=loaded;
+                if(changedStill){
+                    engineAdaptiveStill=still;engineAdaptiveImage=still==null?null:new AdaptiveImage(still,0,0);
                 }
                 bool changed=false;
                 foreach(var tile in tiles.ToArray()){
