@@ -350,7 +350,34 @@ public partial class Desk {
             ApplyMusicLayout(pos);ApplyVolumeAppearance(pos,Brushes.White);UpdatePlayer();
         }
     }
+    void CheckTransportHitTargets(){
+        foreach(string style in transportStyles){
+            var row=new StackPanel{Orientation=Orientation.Horizontal};
+            foreach(string glyph in new[]{prevGeometry,playGeometry,nextGeometry}){
+                bool primary=glyph==playGeometry;
+                var button=new Button();
+                Symbol(button,"Test",glyph,primary,style,Brushes.White,new Placement());
+                row.Children.Add(button);
+                button.ApplyTemplate();
+            }
+            row.Measure(new Size(160,48));row.Arrange(new Rect(0,0,160,48));row.UpdateLayout();
+            foreach(Button button in row.Children){
+                var disc=button.Template.FindName("clickDisc",button) as System.Windows.Shapes.Ellipse;
+                var brush=disc==null?null:disc.Fill as SolidColorBrush;
+                CheckStudio(disc!=null&&brush!=null&&brush.Color.A==1&&disc.ActualWidth==button.Width&&disc.ActualHeight==button.Height,
+                    "Each transport style has a full nearly invisible circular hit target: "+style);
+                var edge=new Point(disc.ActualWidth*.5,3);
+                CheckStudio(VisualTreeHelper.HitTest(disc,edge)!=null&&VisualTreeHelper.HitTest(disc,new Point(1,1))==null,
+                    "The circle accepts clicks away from the icon but not outside its shape: "+style);
+                var rowPoint=button.TranslatePoint(edge,row);
+                var hit=row.InputHitTest(rowPoint) as DependencyObject;
+                while(hit!=null&&!ReferenceEquals(hit,button))hit=VisualTreeHelper.GetParent(hit);
+                CheckStudio(ReferenceEquals(hit,button),"The point outside the glyph routes to the correct playback button: "+style);
+            }
+        }
+    }
     void CheckMusicLayoutPresets(){
+        CheckTransportHitTargets();
         var pos=p.Layout["music"];var original=pos.Look.Copy();var volumeWas=pos.Volume;
         try{
             var legacy=json.Deserialize<Placement>("{}");
