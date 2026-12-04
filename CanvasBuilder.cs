@@ -1046,5 +1046,15 @@ public partial class Desk {
         CheckStudio(unknown,"Widget file rejects unknown layer types");
         ShowStudioLibrary();
     }
-    void CardsRefresh(string key,string name){Border card;if(!covers.TryGetValue(key,out card))return;int i=cards.Children.IndexOf(card);cards.Children.Remove(card);Card(key,name,"⊞");var newer=covers[key];cards.Children.Remove(newer);cards.Children.Insert(i,newer);newer.Width=card.Width;newer.Height=card.Height;}
+    void CardsRefresh(string key,string name){
+        Border card;
+        if(!covers.TryGetValue(key,out card))return;
+        var parent=card.Parent as Panel;int index=parent==null?-1:parent.Children.IndexOf(card);
+        if(parent!=null)parent.Children.Remove(card);
+        Card(key,name,"⊞");var newer=covers[key];
+        if(parent!=null&&ReferenceEquals(newer.Parent,parent)&&index>=0){
+            parent.Children.Remove(newer);parent.Children.Insert(Math.Min(index,parent.Children.Count),newer);
+        }
+        newer.Width=card.Width;newer.Height=card.Height;
+    }
 }

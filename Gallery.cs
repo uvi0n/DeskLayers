@@ -15,7 +15,7 @@ public partial class Desk {
     static readonly ControlTemplate GalleryTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Name='edge' Background='{TemplateBinding Background}' BorderBrush='#394047' BorderThickness='1' CornerRadius='11' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='edge' Property='BorderBrush' Value='#86E9BA'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
     void SizeCards(double width){
         int columns=width>=780?3:width>=500?2:1;
-        foreach(Border card in cards.Children){
+        foreach(Border card in covers.Values){
             card.Width=Math.Max(224,(width-28)/columns-12);
             card.Height=Math.Max(222,Math.Min(315,card.Width*.81));
         }

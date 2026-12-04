@@ -43,17 +43,19 @@ public partial class Desk {
     void Filter(){
         if(search==null)return;
         string query=search.Text.Trim();
-        int placed=0,matched=0;
+        int placed=0,matched=0,addedMatches=0;
         foreach(var e in covers){
             string id=e.Key;
             bool extra=IsWidgetCopy(id)||p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
             if(active)placed++;
+            InsertLibraryCard(e.Value,id,active);
             bool kind=filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
             // Retire gallery templates without deleting existing widget instances or their settings.
             if(RetiredLibraryWidget(id)&&filter!=DesktopFilter)kind=false;
             bool visible=kind&&DisplayName(id).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
-            e.Value.Visibility=ShowIf(visible);if(visible)matched++;
+            e.Value.Visibility=ShowIf(visible);if(visible){matched++;if(active)addedMatches++;}
         }
+        ShowLibraryGroupHeaders(addedMatches,matched-addedMatches);
         RefreshLibraryResults(placed,matched,query.Length>0);
     }
 
