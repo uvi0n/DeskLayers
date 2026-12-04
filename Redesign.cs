@@ -121,7 +121,15 @@ public partial class Desk {
         searchShell.Children.Add(search);searchShell.Children.Add(placeholder);line.Children.Add(searchShell);
         search.TextChanged+=(s,e)=>{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;Filter();};
         view.Children.Add(BuildLibraryNotice());
-        var scroll=new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var grouped=new StackPanel();
+        libraryAddedHeader=StudioTitle(L("Добавленные","Added"),18);libraryAddedHeader.Name="LibraryAddedHeading";
+        libraryAvailableHeader=StudioTitle(L("Остальные виджеты","More widgets"),18);libraryAvailableHeader.Name="LibraryAvailableHeading";
+        libraryAddedHeader.Margin=new Thickness(0,0,10,9);libraryAvailableHeader.Margin=new Thickness(0,12,10,9);
+        cards.Name="LibraryAvailableCards";desktopAddedCards.Name="LibraryAddedCards";
+        grouped.Children.Add(libraryAddedHeader);grouped.Children.Add(desktopAddedCards);
+        grouped.Children.Add(libraryAvailableHeader);grouped.Children.Add(cards);
+        libraryAddedHeader.Visibility=libraryAvailableHeader.Visibility=Visibility.Collapsed;
+        var scroll=new ScrollViewer{Content=grouped,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         var results=new Grid();results.Children.Add(scroll);results.Children.Add(BuildLibraryEmpty());view.Children.Add(results);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
         return view;
     }
@@ -135,6 +143,22 @@ public partial class Desk {
     static int LibraryCardOrder(string id){return id=="textnote"?2:IsMedia(id)?1:0;}
     readonly Dictionary<string,Button> libraryFilters=new Dictionary<string,Button>();
     Border libraryNotice,libraryEmpty;
+    readonly WrapPanel desktopAddedCards=new WrapPanel();
+    TextBlock libraryAddedHeader,libraryAvailableHeader;
+    void InsertLibraryCard(Border card,string id,bool added){
+        var target=added?desktopAddedCards:cards;
+        if(ReferenceEquals(card.Parent,target))return;
+        var previous=card.Parent as Panel;if(previous!=null)previous.Children.Remove(card);
+        int order=LibraryCardOrder(id),index=0;
+        while(index<target.Children.Count&&LibraryCardOrder((string)((Border)target.Children[index]).Tag)<=order)index++;
+        target.Children.Insert(index,card);
+    }
+    void ShowLibraryGroupHeaders(int addedMatches,int availableMatches){
+        if(libraryAddedHeader==null||libraryAvailableHeader==null)return;
+        libraryAddedHeader.Visibility=ShowIf(addedMatches>0);
+        libraryAvailableHeader.Visibility=ShowIf(availableMatches>0);
+        libraryAvailableHeader.Margin=new Thickness(0,addedMatches>0?12:0,10,9);
+    }
     TextBlock libraryNoticeText,libraryEmptyTitle,libraryEmptyDetail;
     Button libraryUndo,libraryEmptyAction,libraryLeaveFocus,libraryDismiss;
     string libraryUndoId;
@@ -248,9 +272,7 @@ public partial class Desk {
         thumb.Cursor=Cursors.Hand;thumb.ToolTip=L("Открыть настройки","Open widget settings");
         thumb.MouseLeftButtonUp+=(s,e)=>EditWidget(id);
         var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=222;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);
-        int order=LibraryCardOrder(id),index=0;
-        while(index<cards.Children.Count&&LibraryCardOrder((string)((Border)cards.Children[index]).Tag)<=order)index++;
-        cards.Children.Insert(index,card);
+        InsertLibraryCard(card,id,p.Layout[id].Visible);
         covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);Filter();
     }
     void CheckCompactWidgetCard(){
