@@ -66,7 +66,7 @@ public partial class Desk {
     [DllImport("user32")]static extern int SetWindowLong(IntPtr hwnd,int index,int value);
     [DllImport("user32")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder text,int n);
-    void SwitchStyle(Window w){var h=new WindowInteropHelper(w).Handle;if(h==IntPtr.Zero)return;int v=GetWindowLong(h,-20);SetWindowLong(h,-20,p.HideSwitcher?(v|128)&~0x40000:(v&~128)|0x40000);}
+    void SwitchStyle(Window w){var h=new WindowInteropHelper(w).Handle;if(h==IntPtr.Zero)return;int v=GetWindowLong(h,-20);SetWindowLong(h,-20,(p.HideSwitcher||zoneSurfaces.ContainsKey(w))?(v|128)&~0x40000:(v&~128)|0x40000);}
     delegate void ForegroundEvent(IntPtr hook,uint evt,IntPtr window,int obj,int child,uint thread,uint time);
     [DllImport("user32")]static extern IntPtr SetWinEventHook(uint low,uint high,IntPtr module,ForegroundEvent callback,uint process,uint thread,uint flags);
     [DllImport("user32")]static extern bool UnhookWinEvent(IntPtr handle);
@@ -129,13 +129,20 @@ public partial class Desk {
         bool shellForeground=IsDesktop(foreground)||(DesktopWindowClass(foreground)=="#32768"&&IsDesktop(owner));
         desktopMode=WidgetDesktopMode(p.StayDesktop,desktopMode,shellForeground,activeWidget)&&!WidgetsSuppressed;
         var behind=desktopMode||WidgetsSuppressed?IntPtr.Zero:BottomOrdinaryApp(handles);
+        bool wantsZones=!WidgetsSuppressed&&tiles.Any(entry=>WidgetKind(entry.Key)==CanvasPanelId&&entry.Value.IsVisible&&PanelBelowIcons(p.Layout[entry.Key]));
+        if(wantsZones&&!zoneWatch.IsEnabled)zoneWatch.Start();
+        else if(!wantsZones&&zoneWatch.IsEnabled)zoneWatch.Stop();
+        var zoneHost=wantsZones?FindZoneHost():new ZoneHost();
+        var zoneAnchor=zoneHost.Icons;
         foreach(var entry in tiles.OrderBy(entry=>IsCanvasDecoration(entry.Key)?1:0)){
             Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
             var w=entry.Value;RefreshWidgetPointerSurface(entry.Key,w,pos);
+            if(desktopMode&&pos.Visible&&w.IsVisible&&w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
+            if(SyncZonePanel(entry.Key,w,pos,zoneHost,ref zoneAnchor))continue;
             bool top=WidgetTopmost(pos.AlwaysOnTop,desktopMode,pos.Visible&&w.IsVisible,WidgetsSuppressed);
             if(w.Topmost!=top)w.Topmost=top;
             if(!pos.Visible||!w.IsVisible||WidgetsSuppressed)continue;
-            if(desktopMode&&w.WindowState==WindowState.Minimized)w.WindowState=WindowState.Normal;
+
             if(top||behind==IntPtr.Zero||w.WindowState==WindowState.Minimized)continue;
             var hwnd=new WindowInteropHelper(w).Handle;
             // Do not move an active note or a widget with an open menu out from under the pointer.
@@ -188,6 +195,10 @@ public partial class Desk {
         }),DispatcherPriority.Background);
     }
     void StartDesktopWatcher(){
+        zoneWatch.Tick+=(s,e)=>ZoneWatchTick();
+        Application.Current.Exit+=(s,e)=>{
+            zoneWatch.Stop();foreach(var window in zoneSurfaces.Keys.ToArray())RemoveZoneSurface(window);
+        };
         desktopSettle.Tick+=(s,e)=>{
             desktopSettle.Stop();
             if(desktopFullscreenSettle){desktopFullscreenSettle=false;CheckFullscreenForegroundChange();}

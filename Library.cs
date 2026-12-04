@@ -181,7 +181,7 @@ public partial class Desk {
         ResizeEdges(w,shell,pos);RefreshFrostOnMove(id,w,shell,pos);
         MoveWidget(w,shell,pos);
         w.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(!quitting&&p.Layout.ContainsKey(id)){e.Cancel=true;if(pos.Visible)Toggle(id);}};
-        tiles[id]=w;RefreshWidgetPointerSurface(id,w,pos);w.SourceInitialized+=(sender,args)=>RefreshWidgetPointerSurface(id,w,pos);WireTile(w);
+        tiles[id]=w;RefreshWidgetPointerSurface(id,w,pos);w.SourceInitialized+=(sender,args)=>RefreshWidgetPointerSurface(id,w,pos);WireTile(w);WatchZoneWindow(id,w);
     }
     void ApplyTheme(){
         ApplyAppPalette();section.Foreground=StudioText;Background=StudioBase;
@@ -219,6 +219,7 @@ public partial class Desk {
         RenderMonth();RefreshBlocks();
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length==2&&args[0]=="--desktop-zone-smoke"){RunNativeZoneSmoke(args[1]);return;}
         englishSelfTest=args.Length==2&&args[0]=="--redesign-self-test-en";
         IsDesignSelfTest=englishSelfTest||args.Length==2&&args[0]=="--redesign-self-test";
         IsDesignPreview=IsDesignSelfTest||args.Contains("--redesign-preview");
