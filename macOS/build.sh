@@ -23,7 +23,7 @@ lipo -create "$stage/Slot-arm64" "$stage/Slot-x86_64" -output "$contents/MacOS/S
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-lipo -verify_arch arm64 x86_64 "$contents/MacOS/Slot"
+lipo "$contents/MacOS/Slot" -verify_arch arm64 x86_64
 "$contents/MacOS/Slot" --self-test
 "$contents/MacOS/Slot" --window-test
 rm -f -- "$out/Slot-macOS-0.1.0-preview.zip"
@@ -31,4 +31,5 @@ ditto -c -k --keepParent "$app" "$out/Slot-macOS-0.1.0-preview.zip"
 ditto -x -k "$out/Slot-macOS-0.1.0-preview.zip" "$stage/recheck"
 codesign --verify --deep --strict "$stage/recheck/Slot.app"
 "$stage/recheck/Slot.app/Contents/MacOS/Slot" --self-test
+"$stage/recheck/Slot.app/Contents/MacOS/Slot" --startup-test
 (cd "$out" && shasum -a 256 Slot-macOS-0.1.0-preview.zip > SHA256SUMS-macOS.txt)

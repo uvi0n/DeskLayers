@@ -111,19 +111,40 @@ final class TileWindow: NSWindow {
 @MainActor
 final class SlotDelegate: NSObject, NSApplicationDelegate {
     private var main: NSWindow?
+    private let startupTest = CommandLine.arguments.contains("--startup-test")
     private var status: NSStatusItem?
     private var model: StudioModel?
     private var tiles: [UUID: (Tile, TileWindow)] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let store = StudioModel(file: home.appendingPathComponent("Slot macOS/Layout.json"))
+        let profileURL = startupTest
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("slot-startup-" + UUID().uuidString)
+            : home.appendingPathComponent("Slot macOS/Layout.json")
+        let store = StudioModel(file: profileURL)
         store.onDesktopChange = { [weak self] in self?.refreshDesktop() }
         model = store
         setupMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         refreshDesktop()
         showStudio()
+        if startupTest {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { preconditionFailure("Missing application delegate") }
+                precondition(self.main?.isVisible == true && self.status?.menu?.items.count == 3)
+                precondition(self.tiles.count == (NSScreen.screens.isEmpty ? 0 : 2))
+                let ids = Set(store.profile.tiles.map { $0.id })
+                store.add(Tile.make(.panel))
+                let added = store.profile.tiles.first { !ids.contains($0.id) }
+                precondition(added?.kind == .panel)
+                store.flush()
+                let restored = try? Profile.load(from: profileURL)
+                precondition(restored == store.profile)
+                try? FileManager.default.removeItem(at: profileURL)
+                print("SLOT_STARTUP_OK")
+                NSApp.terminate(nil)
+            }
+        }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showStudio(); return false }
     func applicationWillTerminate(_ notification: Notification) { model?.flush() }
