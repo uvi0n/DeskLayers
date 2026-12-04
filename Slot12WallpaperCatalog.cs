@@ -258,28 +258,48 @@ public partial class Desk {
     }
     static BitmapSource DecodeSlotWall(byte[] data,int maximum,int? sourceWidth=null,int? sourceHeight=null){
         if(data==null||data.Length<8)return null;
-        bool jpg=data[0]==255&&data[1]==216&&data[2]==255;
-        bool png=data[0]==137&&data[1]==80&&data[2]==78&&data[3]==71&&data[4]==13&&data[5]==10&&data[6]==26&&data[7]==10;
+        using(var input=new MemoryStream(data,false))return DecodeSlotWallStream(input,maximum,sourceWidth,sourceHeight);
+    }
+    static BitmapSource DecodeSlotWallStream(Stream input,int maximum,int? sourceWidth=null,int? sourceHeight=null,bool pngOnly=false){
+        var head=new byte[8];
+        if(input.Read(head,0,head.Length)!=head.Length)return null;
+        bool jpg=!pngOnly&&head[0]==255&&head[1]==216&&head[2]==255;
+        bool png=head[0]==137&&head[1]==80&&head[2]==78&&head[3]==71&&head[4]==13&&head[5]==10&&head[6]==26&&head[7]==10;
         if(!jpg&&!png)return null;
-        using(var input=new MemoryStream(data,false)){
-            BitmapDecoder decoder=jpg?(BitmapDecoder)new JpegBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None):
-                new PngBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
-            if(decoder.Frames.Count!=1)return null;
-            int w=decoder.Frames[0].PixelWidth,h=decoder.Frames[0].PixelHeight;
-            if(!SlotWallGoodSize(w,h)||(sourceWidth.HasValue&&sourceWidth.Value!=w)||(sourceHeight.HasValue&&sourceHeight.Value!=h))return null;
-            input.Position=0;var result=new BitmapImage();
-            result.BeginInit();result.CacheOption=BitmapCacheOption.OnLoad;result.StreamSource=input;
-            if(w>=h&&w>maximum)result.DecodePixelWidth=maximum;
-            if(h>w&&h>maximum)result.DecodePixelHeight=maximum;
-            result.EndInit();result.Freeze();return result;
-        }
+        input.Position=0;
+        BitmapDecoder decoder=jpg?(BitmapDecoder)new JpegBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None):
+            new PngBitmapDecoder(input,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
+        if(decoder.Frames.Count!=1)return null;
+        int w=decoder.Frames[0].PixelWidth,h=decoder.Frames[0].PixelHeight;
+        if(!SlotWallGoodSize(w,h)||(sourceWidth.HasValue&&sourceWidth.Value!=w)||(sourceHeight.HasValue&&sourceHeight.Value!=h))return null;
+        input.Position=0;var result=new BitmapImage();
+        result.BeginInit();result.CacheOption=BitmapCacheOption.OnLoad;result.StreamSource=input;
+        if(w>=h&&w>maximum)result.DecodePixelWidth=maximum;
+        if(h>w&&h>maximum)result.DecodePixelHeight=maximum;
+        result.EndInit();result.Freeze();return result;
+    }
+    static Tuple<BitmapSource,string> SlotWallThumbnailResult(BitmapSource thumbnail,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        return thumbnail==null?null:Tuple.Create(thumbnail,SlotWallColor(thumbnail));
     }
     static Tuple<BitmapSource,string> DecodeSlotWallThumbnail(byte[] data,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
-        var thumbnail=DecodeSlotWall(data,640);
-        if(thumbnail==null)return null;
+        return SlotWallThumbnailResult(DecodeSlotWall(data,640),cancel);
+    }
+    static Tuple<BitmapSource,string> ReadSlotWallThumbnailFile(string path,CancellationToken cancel){
         cancel.ThrowIfCancellationRequested();
-        return Tuple.Create(thumbnail,SlotWallColor(thumbnail));
+        if(String.IsNullOrEmpty(path)||!DesktopWallpaperSource.NoReparsePoints(path))return null;
+        using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+            // Match the existing private catalog's maximum saved PNG size.
+            if(input.Length<8||input.Length>128L*1024*1024)return null;
+            return SlotWallThumbnailResult(DecodeSlotWallStream(input,640,pngOnly:true),cancel);
+        }
+    }
+    static Tuple<BitmapSource,string> ReadDownloadedSlotWallThumbnail(SlotWallItem item,CancellationToken cancel){
+        cancel.ThrowIfCancellationRequested();
+        var digest=CatalogWallpaperDigest(item);
+        if(!DesktopWallpaperInstall.CatalogWallpaperDownloaded(item.PageId,digest))return null;
+        return ReadSlotWallThumbnailFile(DesktopWallpaperInstall.CatalogWallpaperPath(item.PageId,digest),cancel);
     }
     static string SlotWallSha(byte[] data,bool hex){
         byte[] bytes;using(var hash=SHA1.Create())bytes=hash.ComputeHash(data);
@@ -900,9 +920,15 @@ public partial class Desk {
             try{
                 await previews.WaitAsync(token);acquired=true;
                 token.ThrowIfCancellationRequested();
-                var data=await SlotWallDownload(SlotWallThumbnail(source),SlotWallThumbCap,token);
-                token.ThrowIfCancellationRequested();
-                var decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
+                Tuple<BitmapSource,string> decoded;
+                if(downloadsOnly){
+                    // Saved wallpapers must remain browsable without network access.
+                    decoded=await Task.Run(()=>ReadDownloadedSlotWallThumbnail(source,token),token);
+                }else{
+                    var data=await SlotWallDownload(SlotWallThumbnail(source),SlotWallThumbCap,token);
+                    token.ThrowIfCancellationRequested();
+                    decoded=await Task.Run(()=>DecodeSlotWallThumbnail(data,token),token);
+                }
                 token.ThrowIfCancellationRequested();
                 if(decoded==null)return;
                 source.Color=decoded.Item2;source.Display=decoded.Item1;
@@ -1151,6 +1177,16 @@ public partial class Desk {
             WriteSlotWallpaperDownload(saveFixture,render,CancellationToken.None);
             WriteSlotWallpaperDownload(saveFixture,render,CancellationToken.None);
             CheckStudio(DecodeSlotWall(File.ReadAllBytes(saveFixture),7680,1,1)!=null,"Downloads save a valid PNG and support explicit replace");
+            var downloaded=Task.Run(()=>ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None)).GetAwaiter().GetResult();
+            CheckStudio(downloaded!=null&&downloaded.Item1.IsFrozen&&downloaded.Item1.PixelWidth==1&&downloaded.Item2=="warm",
+                "A downloaded wallpaper supplies its preview directly from the saved PNG without internet");
+            var large=BitmapSource.Create(800,450,96,96,PixelFormats.Bgr32,null,new byte[800*450*4],800*4);
+            WriteSlotWallpaperDownload(saveFixture,large,CancellationToken.None);
+            var scaled=ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None);
+            CheckStudio(scaled!=null&&scaled.Item1.PixelWidth==640&&scaled.Item1.PixelHeight==360,
+                "A saved wallpaper is downsampled to the thumbnail size without keeping the full-resolution image");
+            File.WriteAllBytes(saveFixture,new byte[12]);
+            CheckStudio(ReadSlotWallThumbnailFile(saveFixture,CancellationToken.None)==null,"Invalid private thumbnail content is ignored");
         }finally{if(File.Exists(saveFixture))File.Delete(saveFixture);}
         var preview=Task.Run(()=>DecodeSlotWallThumbnail(previewBytes,CancellationToken.None)).GetAwaiter().GetResult();
         CheckStudio(preview!=null&&preview.Item1.IsFrozen&&preview.Item1.PixelWidth==1&&preview.Item2=="warm",
