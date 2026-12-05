@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -37,7 +38,7 @@ public partial class Desk {
         var tile=tiles[id];
         var size=new Size(Math.Max(tile.MinWidth,Math.Min(tile.MaxWidth,requested.Width)),Math.Max(tile.MinHeight,Math.Min(tile.MaxHeight,requested.Height)));
         var actual=LayoutLiveTileSize(id);
-        if(Math.Abs(actual.Width-size.Width)<.5&&Math.Abs(actual.Height-size.Height)<.5)return layoutSizeDraft.Remove(id);
+        if(Math.Abs(actual.Width-size.Width)<.0001&&Math.Abs(actual.Height-size.Height)<.0001)return layoutSizeDraft.Remove(id);
         layoutSizeDraft[id]=size;return true;
     }
     static double DesktopSnap(double value,double origin,int step){
@@ -319,6 +320,28 @@ public partial class Desk {
         }
         return result;
     }
+    static bool TryDesktopDimension(string text,out double value){
+        return (Double.TryParse((text??"").Trim(),NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out value)||
+            Double.TryParse((text??"").Trim(),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value))&&ValidDesktopDimension(value);
+    }
+    int ApplyDesktopGroupSize(string[] group,Rect area,double? width,double? height){
+        if(group.Length==0||(!width.HasValue&&!height.HasValue))return 0;
+        var sizes=new Size[group.Length];
+        for(int i=0;i<group.Length;i++){
+            string id=group[i];if(!DesktopWidgetCanArrange(id))return 0;
+            var tile=tiles[id];var existing=LayoutTileSize(id);
+            double w=width??existing.Width,h=height??existing.Height;
+            if(!ValidDesktopDimension(w)||!ValidDesktopDimension(h)||
+                w<tile.MinWidth||w>tile.MaxWidth||h<tile.MinHeight||h>tile.MaxHeight)return 0;
+            sizes[i]=new Size(w,h);
+        }
+        // Validate the whole group before applying any draft, so a failed size is atomic.
+        for(int i=0;i<group.Length;i++){
+            string id=group[i];SetDesktopSizeDraft(id,sizes[i]);
+            SetLayoutDraft(id,LimitTilePosition(area,sizes[i],LayoutTilePoint(id)));
+        }
+        return group.Length;
+    }
     int ApplyDesktopGridCommand(string command,Rect area){
         string[] group=layoutSelection.Where(DesktopWidgetCanArrange).ToArray();
         if(group.Length<DesktopGridCommandMinimum(command))return 0;
@@ -331,36 +354,23 @@ public partial class Desk {
             return group.Length;
         }
         var leader=LayoutTilePoint(group[0]);var leaderSize=LayoutTileSize(group[0]);
-        bool horizontal=command=="left"||command=="width";
-        bool position=command=="left"||command=="top";
+        bool horizontal=command=="left";
         if(command=="snap"){
             foreach(var id in group)SetLayoutDraft(id,DesktopWidgetMapPoint(id,area,LayoutTilePoint(id),true));
             return group.Length;
         }
-        if(position){
-            double min=group.Max(id=>{
-                var size=LayoutTileSize(id);return horizontal?area.Left+Math.Min(36,Math.Min(size.Width,area.Width))-size.Width:
-                    area.Top+Math.Min(36,Math.Min(size.Height,area.Height))-size.Height;
-            });
-            double max=group.Min(id=>{
-                var size=LayoutTileSize(id);return horizontal?area.Right-Math.Min(36,Math.Min(size.Width,area.Width)):
-                    area.Bottom-Math.Min(36,Math.Min(size.Height,area.Height));
-            });
-            double line=DesktopPositionInRange(horizontal?leader.X:leader.Y,min,max,horizontal?area.Left:area.Top,layoutGridStep,layoutSnapGrid);
-            foreach(string id in group){
+        if(command=="left"||command=="top"){
+            double line=horizontal?leader.X:leader.Y;
+            // Keep the first widget fixed, and do not round explicit alignment to the drag grid.
+            var points=group.Select(id=>{
                 var current=LayoutTilePoint(id);
-                SetLayoutDraft(id,LimitTilePosition(area,LayoutTileSize(id),horizontal?new Point(line,current.Y):new Point(current.X,line)));
-            }
-        }else if(command=="width"||command=="height"){
-            double minimum=group.Max(id=>horizontal?tiles[id].MinWidth:tiles[id].MinHeight);
-            double maximum=group.Min(id=>horizontal?tiles[id].MaxWidth:tiles[id].MaxHeight);
-            if(maximum<minimum)return 0;
-            double size=DesktopPositionInRange(horizontal?leaderSize.Width:leaderSize.Height,minimum,maximum,0,layoutGridStep,layoutSnapGrid);
-            foreach(string id in group){
-                var previous=LayoutTileSize(id);
-                SetDesktopSizeDraft(id,horizontal?new Size(size,previous.Height):new Size(previous.Width,size));
-                SetLayoutDraft(id,LimitTilePosition(area,LayoutTileSize(id),LayoutTilePoint(id)));
-            }
+                return LimitTilePosition(area,LayoutTileSize(id),horizontal?new Point(line,current.Y):new Point(current.X,line));
+            }).ToArray();
+            if(points.Any(point=>Math.Abs((horizontal?point.X:point.Y)-line)>.0001))return 0;
+            for(int i=1;i<group.Length;i++)SetLayoutDraft(group[i],points[i]);
+        }else if(command=="width"||command=="height"||command=="size"){
+            return ApplyDesktopGroupSize(group,area,command=="height"?(double?)null:leaderSize.Width,
+                command=="width"?(double?)null:leaderSize.Height);
         }else return 0;
         return group.Length;
     }
@@ -432,7 +442,15 @@ public partial class Desk {
             DesktopHomeVisible(tucked,size,connected),
             "L-shaped monitor gaps do not count as a screen while a reachable tucked widget stays put");
     }
-    void CheckDesktopGrid(){
+    void CheckDesktopArrangementEnglish(){
+        var arrangement=StudioTestChildren(studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopArrangementBar");
+        CheckStudio(StudioTestChildren(arrangement).OfType<Button>().Any(b=>Equals(b.Content,"Match first size"))&&
+            StudioTestChildren(arrangement).OfType<Button>().Any(b=>Equals(b.Content,"Set size"))&&
+            StudioTestChildren(arrangement).OfType<TextBox>().Any(b=>b.Name=="DesktopExactWidth"&&
+                System.Windows.Automation.AutomationProperties.GetName(b)=="Width"),
+            "English arrangement commands and exact field accessibility labels");
+    }
+    void CheckDesktopGrid(Action captureArrangement=null){
         ShowStudioPlacements();
         var dock=StudioTestChildren(studioContent).OfType<Border>().Single(x=>x.Name=="DesktopMapSidebar");
         var bounds=DesktopMapWidgetBounds(new Rect(0,0,2560,1440),new Size(720,405),new Point(1700,-53),new Size(913,298));
@@ -466,7 +484,7 @@ public partial class Desk {
         CheckStudio(toolsPanel.Visibility==Visibility.Collapsed&&apply.Visibility==ShowIf(DesktopDraftCount()>0)&&discard.Visibility==apply.Visibility,
             "Desktop map starts with a compact toolbar and only shows commit actions for a draft");
         tools.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        CheckStudio(toolsPanel.Visibility==Visibility.Visible&&StudioTestChildren(toolsPanel).OfType<Button>().Count(x=>x.Name.StartsWith("DesktopGridCommand_"))==7,
+        CheckStudio(toolsPanel.Visibility==Visibility.Visible&&StudioTestChildren(toolsPanel).OfType<Button>().Count(x=>x.Name.StartsWith("DesktopGridCommand_"))==3,
             "Advanced map tools are accessible from one toggle");
         var gridToggle=StudioTestChildren(studioContent).OfType<CheckBox>().Single(x=>x.Name=="DesktopGridVisible");
         var magnet=StudioTestChildren(studioContent).OfType<CheckBox>().Single(x=>x.Name=="DesktopGridMagnet");
@@ -532,6 +550,37 @@ public partial class Desk {
             first.Visible=second.Visible=true;first.Locked=second.Locked=false;
             SetLayoutDraft("clock",new Point(-877,110));SetLayoutDraft("weather",new Point(240,330));
             SetDesktopSelection("clock",true);SetDesktopSelection("weather",true);
+            ShowStudioPlacements();
+            var arrangement=StudioTestChildren(studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopArrangementBar");
+            var advanced=StudioTestChildren(studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopMapAdvancedTools");
+            var widthBox=StudioTestChildren(arrangement).OfType<TextBox>().Single(x=>x.Name=="DesktopExactWidth");
+            var heightBox=StudioTestChildren(arrangement).OfType<TextBox>().Single(x=>x.Name=="DesktopExactHeight");
+            var setSize=StudioTestChildren(arrangement).OfType<Button>().Single(x=>x.Name=="DesktopExactSizeStage");
+            var match=StudioTestChildren(arrangement).OfType<Button>().Single(x=>x.Name=="DesktopGridCommand_size");
+            CheckStudio(arrangement.Visibility==Visibility.Visible&&advanced.Visibility==Visibility.Collapsed&&match.IsEnabled&&
+                StudioTestChildren(arrangement).OfType<TextBlock>().Any(x=>x.Text.Contains(L("Образец: ","Reference: ")+DisplayName("clock"))),
+                "Selecting two widgets exposes exact sizing and identifies the first reference without opening advanced tools");
+            var width=Math.Max(tiles["clock"].MinWidth,tiles["weather"].MinWidth)+39.25;
+            var height=Math.Max(tiles["clock"].MinHeight,tiles["weather"].MinHeight)+39.25;
+            widthBox.Text=width.ToString(CultureInfo.InvariantCulture);heightBox.Text=height.ToString(CultureInfo.InvariantCulture);
+            setSize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(LayoutTileSize("clock")==new Size(width,height)&&LayoutTileSize("weather")==new Size(width,height)&&
+                LayoutLiveTileSize("clock")==beforeFirst&&LayoutLiveTileSize("weather")==beforeSecond,
+                "Exact size UI previews both widgets but leaves live windows unchanged until Apply");
+            SetDesktopSizeDraft("weather",new Size(width+15,height+15));
+            match.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(LayoutTileSize("clock")==new Size(width,height)&&LayoutTileSize("weather")==new Size(width,height),
+                "Match first size button restores equal width and height in one step");
+            if(captureArrangement!=null){
+                var actualDesktop=RealLayoutBounds();
+                var mapX=actualDesktop.Left+actualDesktop.Width*.25;
+                var mapY=actualDesktop.Top+actualDesktop.Height*.2;
+                SetLayoutDraft("clock",new Point(mapX,mapY));
+                SetLayoutDraft("weather",new Point(mapX,mapY+Math.Max(height+18,actualDesktop.Height*.18)));
+                ShowStudioPlacements();
+                captureArrangement();
+            }
+            SetLayoutDraft("clock",new Point(-877,110));SetLayoutDraft("weather",new Point(240,330));
             var start=new[]{"clock","weather"}.ToDictionary(id=>id,LayoutTilePoint);
             layoutSnapEdges=false;
             MoveDesktopSelection("clock",start,area,new Vector(32,32),new[]{area},1,1);
@@ -539,13 +588,24 @@ public partial class Desk {
                 "Group drag keeps offsets rather than separately rounding widgets");
             layoutSnapEdges=savedEdges;
             SetLayoutDraft("clock",start["clock"]);SetLayoutDraft("weather",start["weather"]);
-            CheckStudio(ApplyDesktopGridCommand("left",area)==2&&LayoutTilePoint("clock").X==-880&&LayoutTilePoint("weather").X==-880,
+            CheckStudio(ApplyDesktopGridCommand("left",area)==2&&LayoutTilePoint("clock").X==-877&&LayoutTilePoint("weather").X==-877,
                 "Align left uses the first selected widget and keeps both coordinates identical");
             CheckStudio(ApplyDesktopGridCommand("top",area)==2&&LayoutTilePoint("clock").Y==LayoutTilePoint("weather").Y,
                 "Align top works across negative and positive desktop positions");
-            CheckStudio(ApplyDesktopGridCommand("width",area)==2&&LayoutTileSize("clock").Width==LayoutTileSize("weather").Width&&
-                ApplyDesktopGridCommand("height",area)==2&&LayoutTileSize("clock").Height==LayoutTileSize("weather").Height,
-                "Equal dimensions honor both widgets' minimum size");
+            var common=new Size(Math.Max(tiles["clock"].MinWidth,tiles["weather"].MinWidth)+31.25,
+                Math.Max(tiles["clock"].MinHeight,tiles["weather"].MinHeight)+31.25);
+            SetDesktopSizeDraft("clock",common);
+            CheckStudio(ApplyDesktopGridCommand("size",area)==2&&LayoutTileSize("clock")==common&&LayoutTileSize("weather")==common,
+                "Match size copies both reference dimensions exactly, without drag-grid rounding");
+            var manual=new Size(common.Width+16.25,common.Height+11.25);
+            CheckStudio(ApplyDesktopGroupSize(new[]{"clock","weather"},area,manual.Width,manual.Height)==2&&
+                LayoutTileSize("clock")==manual&&LayoutTileSize("weather")==manual,
+                "Manual group dimensions preserve exact values for both widgets");
+            CheckStudio(ApplyDesktopGroupSize(new[]{"clock","weather"},area,1,1)==0&&LayoutTileSize("clock")==manual&&LayoutTileSize("weather")==manual,
+                "An unsupported dimension leaves the entire draft unchanged");
+            double number;
+            CheckStudio(TryDesktopDimension("301.25",out number)&&number==301.25&&!TryDesktopDimension("NaN",out number)&&!TryDesktopDimension("0",out number),
+                "Exact dimensions reject nonfinite and zero input");
             CheckStudio(LayoutLiveTileSize("clock")==beforeFirst&&LayoutLiveTileSize("weather")==beforeSecond,
                 "Size commands are staged without changing the desktop");
             second.Locked=true;CheckStudio(ApplyDesktopGridCommand("left",area)==0&&!SetDesktopSizeDraft("weather",new Size(600,400)),

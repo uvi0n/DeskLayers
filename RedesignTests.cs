@@ -129,7 +129,7 @@ public partial class Desk {
             StudioTestClick(drawer,"Lyrics");
             CheckStudio(StudioTestChildren(drawer).OfType<Expander>().Any(e=>Equals(e.Header,"Lyrics")),"English music and lyrics");
             StudioTestClick(drawer,"← Back");
-            d.ShowStudioPlacements();CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Apply layout")),"English layouts");
+            d.ShowStudioPlacements();CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"Apply layout")),"English layouts");d.CheckDesktopArrangementEnglish();
             d.Builder(null);StudioTestClick(d.studioContent,"Time & Weather");
             CheckStudio(StudioTestChildren(d.studioContent).OfType<Button>().Any(b=>Equals(b.Content,"＋ Time")),"English builder");
             d.ShowStudioLibrary();d.ShowWelcome(false);capture("en-welcome");
@@ -677,7 +677,9 @@ public partial class Desk {
             d.layoutDraft.Clear();
             log.Add("PASS layout staging, discard, apply, lock and negative monitor coordinates");
             log.Add("PASS named presets, duplicate name guard and safe restore");
-            d.CheckDesktopGrid();CheckDesktopMapScaledVisual();log.Add("PASS clock pixels match desktop at custom scales below and above 100%");
+            d.CheckDesktopGrid(()=>{measure();capture("39-desktop-arrangement");});CheckDesktopMapScaledVisual();
+            log.Add("PASS desktop arrangement: first reference, exact size, alignment, draft and locked widgets");
+            log.Add("PASS clock pixels match desktop at custom scales below and above 100%");
             d.CheckWallpaperLayoutStorage(fakeNotes);d.CheckWallpaperLayoutRoute();d.CheckNewWallpaperPresetForm();
             d.CheckStaticWallpaperMonitors(fakeNotes);d.CheckSlotWallpaperRoutines(fakeNotes);d.CheckWallpaperFitTools();d.CheckPortableSetup();d.CheckAmbientHalo();d.CheckCoverPaletteMode();d.SaveAlbumPaletteProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"music-cover-colors.png"));d.CheckIndependentThemeAndMaterial();d.CheckAdaptiveWallpaperGeometry();d.SaveAdaptiveWallpaperFixture(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"38-adaptive-wallpaper.png"));
             d.SaveDesktopPanelGlassProof(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"desktop-panel-glass.png"));
