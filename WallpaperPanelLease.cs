@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
 // Records ownership of one generated image before touching Windows. Tests can
@@ -7,6 +8,7 @@ using System.Web.Script.Serialization;
 internal sealed class WallpaperPanelLease {
     internal sealed class Record {
         public string Monitor,Original,Generated,Widget,Stamp;
+        public Dictionary<string,string> Members;
     }
     readonly string folder,journal;
     readonly Func<string,string> read;
@@ -57,11 +59,11 @@ internal sealed class WallpaperPanelLease {
         File.Delete(journal);
         return true;
     }
-    internal bool Apply(string monitor,string expectedOriginal,string generated,string widget=null,string stamp=null){
+    internal bool Apply(string monitor,string expectedOriginal,string generated,string widget=null,string stamp=null,Dictionary<string,string> members=null){
         if(Load()!=null||String.IsNullOrWhiteSpace(monitor)||!Owns(generated)||!File.Exists(generated)||
             !Path.IsPathRooted(expectedOriginal??"")||!File.Exists(expectedOriginal)
             ||Same(expectedOriginal,generated)||!Same(read(monitor),expectedOriginal))return false;
-        var state=new Record{Monitor=monitor,Original=expectedOriginal,Generated=generated,Widget=widget,Stamp=stamp};
+        var state=new Record{Monitor=monitor,Original=expectedOriginal,Generated=generated,Widget=widget,Stamp=stamp,Members=members};
         Save(state);
         try{
             if(!Same(read(monitor),expectedOriginal))return false;
