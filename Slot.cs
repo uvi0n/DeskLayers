@@ -477,8 +477,8 @@ public partial class Desk : Window {
         advanced.Children.Add(BuildSlotUpdatePanel(w));
         var trackCredits=Option(advanced,L("Дополнять исполнителей Spotify","Complete Spotify artist credits"),p.StudioTrackCredits);
         trackCredits.Name="SpotifyArtistCredits";
-        advanced.Children.Add(GuideText(L("Если Spotify передаёт не всех исполнителей, Slot ищет название трека и исполнителя в MusicBrainz. Можно выключить.",
-            "When Spotify does not supply all artists, Slot searches MusicBrainz using the track title and artist. Turn this off to stop lookups."),12,StudioMuted));
+        advanced.Children.Add(GuideText(L("Если Spotify передаёт не всех исполнителей, Slot ищет название трека и исполнителя в MusicBrainz или Deezer. Можно выключить.",
+            "When Spotify does not supply all artists, Slot searches MusicBrainz or Deezer using the track title and artist. Turn this off to stop lookups."),12,StudioMuted));
 
         advanced.Children.Add(StudioButton(L("Скачать Slot вручную","Download Slot manually"),()=>OpenDeskLink("https://github.com/uvi0n/Slot/releases/latest/download/Slot.exe")));
         if(IsDesignPreview){startup.IsEnabled=false;updates.IsEnabled=false;advanced.Children.Add(Label(L("В тестовом режиме эти параметры не меняются.","These settings cannot be changed in preview mode."),13,StudioMuted));}

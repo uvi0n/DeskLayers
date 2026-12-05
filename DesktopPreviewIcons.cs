@@ -19,6 +19,15 @@ public partial class Desk {
     sealed class DesktopPreviewIconSnapshot {
         public Rect Desktop; public Rect[] Screens; public DesktopPreviewIcon[] Icons;
     }
+    // A panel can sit below an icon while its wrapped caption still reaches it.
+    static bool DesktopIconAreaIntersects(Rect art,int cellWidth,int cellHeight,Rect[] targetAreas,bool includeLabel){
+        if(targetAreas==null)return true;
+        if(!includeLabel)return targetAreas.Any(area=>area.IntersectsWith(art));
+        double cell=Math.Max(art.Width+8,Math.Min(640,cellWidth));
+        double height=Math.Max(art.Height+64,Math.Min(640,cellHeight));
+        var reach=new Rect(art.Left+(art.Width-cell)/2-4,art.Top-4,cell+8,height+8);
+        return targetAreas.Any(area=>area.IntersectsWith(reach));
+    }
     bool desktopMapShowIcons;
     int desktopMapIconRequest;
 
@@ -149,7 +158,7 @@ public partial class Desk {
                     var pixel=new Point((double)origin.X+at.X,(double)origin.Y+at.Y);
                     var itemArea=new Rect(pixel,new Size(iconSize,iconSize));
                     if(!screens.Any(s=>s.IntersectsWith(itemArea))||
-                        (targetAreas!=null&&!targetAreas.Any(s=>s.IntersectsWith(itemArea))))continue;
+                        !DesktopIconAreaIntersects(itemArea,spacing.X,spacing.Y,targetAreas,silhouette))continue;
                     var iid=typeof(DesktopShellItem).GUID;
                     if(SHCreateItemWithParent(IntPtr.Zero,folder,pidl,ref iid,out item)<0||item==null)continue;
                     string label=null;IntPtr name=IntPtr.Zero;

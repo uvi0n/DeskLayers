@@ -206,9 +206,10 @@ public partial class Desk {
         var snapshot=CaptureDesktopPreviewIcons(()=>false,true,panels);
         if(snapshot==null||snapshot.Icons==null||snapshot.Icons.Length==0)return items;
         var masks=new List<Rect>(items.Length*14);
-        foreach(var bounds in items){
-            var pick=snapshot.Icons.Where(i=>bounds.Contains(i.Pixel.X+i.Size/2.0,i.Pixel.Y+i.Size/2.0))
-                .OrderBy(i=>Math.Abs(i.Pixel.X+i.Size/2.0-(bounds.Left+bounds.Width/2))).FirstOrDefault();
+        var matched=MatchZoneIcons(items,snapshot.Icons);
+        for(int item=0;item<items.Length;item++){
+            var bounds=items[item];
+            var pick=matched[item];
             Rect art=Rect.Empty;
             if(pick!=null)art=new Rect(pick.Pixel,new Size(pick.Size,pick.Size));
             if(pick==null||art.Top<bounds.Top-4||art.Bottom>bounds.Bottom||art.Left<bounds.Left-4||art.Right>bounds.Right+4){
@@ -225,23 +226,175 @@ public partial class Desk {
             }
             // Explorer bounds include a complete grid cell for many icon layouts. Protect
             // a separate tight label band rather than clearing the column beside the icon.
+
             if(!String.IsNullOrEmpty(pick.Label)){
                 var labelTop=Math.Min(art.Bottom-1,bounds.Bottom-1);
-                var labelWidth=bounds.Width;
+                var band=new Rect(bounds.Left,labelTop,bounds.Width,bounds.Bottom-labelTop+2);
+                Rect[] letters=null;
                 try{
-                    var typeface=new Typeface(SystemFonts.IconFontFamily,SystemFonts.IconFontStyle,
-                        SystemFonts.IconFontWeight,FontStretches.Normal);
-                    var familySize=SystemFonts.IconFontSize;
-                    var text=new FormattedText(pick.Label,System.Globalization.CultureInfo.CurrentUICulture,
-                        FlowDirection.LeftToRight,typeface,familySize,Brushes.White,1);
                     double dpi=Math.Max(1,Math.Min(2.5,GetDpiForWindow(list)/96.0));
-                    double drift=Math.Abs((art.Left+art.Width/2)-(bounds.Left+bounds.Width/2));
-                    labelWidth=Math.Min(bounds.Width,Math.Ceiling(text.WidthIncludingTrailingWhitespace*dpi)+12*dpi+2*drift);
+                    letters=ZoneLabelSpans(pick.Label,band,dpi);
                 }catch(ArgumentException){} catch(EntryPointNotFoundException){}
-                masks.Add(new Rect(bounds.Left+(bounds.Width-labelWidth)/2,labelTop,labelWidth,bounds.Bottom-labelTop+2));
+                if(letters==null)masks.Add(band);
+                else masks.AddRange(letters);
             }
         }
         return masks.ToArray();
+    }
+
+    // Draw the label off-screen, using the system icon font, so the mask follows
+    // letters and their shadow rather than clearing the entire label rectangle.
+    // Match each Explorer item at most once. Overlapping UIA bounds can
+    // both contain the same icon centre, including when two items coincide.
+    static DesktopPreviewIcon[] MatchZoneIcons(Rect[] bounds,DesktopPreviewIcon[] icons){
+        var choices=new int[bounds.Length][];
+        var owner=Enumerable.Repeat(-1,icons.Length).ToArray();
+        for(int i=0;i<bounds.Length;i++){
+            Rect b=bounds[i];
+            choices[i]=Enumerable.Range(0,icons.Length).Where(j=>{
+                var p=icons[j];
+                return b.Contains(p.Pixel.X+p.Size/2.0,p.Pixel.Y+p.Size/2.0)&&
+                    p.Pixel.X>=b.Left-4&&p.Pixel.Y>=b.Top-4&&
+                    p.Pixel.X+p.Size<=b.Right+4&&p.Pixel.Y+p.Size<=b.Bottom;
+            }).OrderBy(j=>{
+                var p=icons[j];var dx=p.Pixel.X+p.Size/2.0-(b.Left+b.Width/2.0);
+                var dy=p.Pixel.Y-b.Top;
+                return dx*dx+dy*dy;
+            }).ThenBy(j=>j).ToArray();
+        }
+        foreach(int i in Enumerable.Range(0,bounds.Length).OrderBy(n=>choices[n].Length))
+            MatchZoneIcon(i,choices,owner,new bool[icons.Length]);
+        var result=new DesktopPreviewIcon[bounds.Length];
+        for(int i=0;i<owner.Length;i++)if(owner[i]>=0)result[owner[i]]=icons[i];
+        return result;
+    }
+    static bool MatchZoneIcon(int item,int[][] choices,int[] owner,bool[] visited){
+        foreach(var icon in choices[item]){
+            if(!visited[icon]&&owner[icon]<0){owner[icon]=item;return true;}
+        }
+        foreach(var icon in choices[item]){
+            if(visited[icon])continue;
+            visited[icon]=true;
+            if(MatchZoneIcon(owner[icon],choices,owner,visited)){owner[icon]=item;return true;}
+        }
+        return false;
+    }
+    [DllImport("gdi32")] static extern bool PtInRegion(IntPtr region,int x,int y);
+    static bool SubtractZoneIconMask(IntPtr region,int left,int top,int right,int bottom){
+        var hole=CreateRectRgn(left,top,right,bottom);
+        if(hole==IntPtr.Zero)return false;
+        try{return CombineRgn(region,region,hole,4)!=0;} // RGN_DIFF
+        finally{DeleteObject(hole);}
+    }
+    static void RunZoneOverlapSmoke(string path){
+        if(!System.IO.Path.IsPathRooted(path))return;
+        var report=new List<string>();
+        try{
+            var a=new DesktopPreviewIcon{Pixel=new Point(16,12),Size=24};
+            var b=new DesktopPreviewIcon{Pixel=new Point(25,16),Size=24};
+            var shared=new Rect(10,9,47,85);
+            var pair=MatchZoneIcons(new[]{shared,shared},new[]{a,b});
+            if(pair.Count(i=>i==a)!=1||pair.Count(i=>i==b)!=1)
+                throw new InvalidOperationException("Identical accessibility bounds reused a single icon");
+            pair=MatchZoneIcons(new[]{shared,new Rect(9,8,31,76)},new[]{a,b});
+            if(pair[0]!=b||pair[1]!=a)
+                throw new InvalidOperationException("Overlapping bounds took the only match of a neighboring icon");
+            report.Add("PASS overlapping and identical Explorer bounds preserve distinct icons");
+            var artBounds=new Rect(60,40,30,30);
+            var labelOnly=new[]{new Rect(45,82,19,15)};
+            if(!DesktopIconAreaIntersects(artBounds,82,100,labelOnly,true)||
+                DesktopIconAreaIntersects(artBounds,82,100,labelOnly,false)||
+                DesktopIconAreaIntersects(artBounds,82,100,new[]{new Rect(500,500,40,40)},true))
+                throw new InvalidOperationException("Label-only overlap was dropped or a distant icon was enumerated");
+            report.Add("PASS label-only panel intersection retains the icon source");
+            var left=ZoneLabelSpans("One long label",new Rect(10,48,100,34),1);
+            var right=ZoneLabelSpans("Two long labels",new Rect(48,52,100,34),1);
+            if(left==null||right==null||!left.Any(x=>right.Any(y=>x.IntersectsWith(y)&&Rect.Intersect(x,y).Width>0&&Rect.Intersect(x,y).Height>0)))
+                throw new InvalidOperationException("Fixture labels must overlap");
+            var masks=left.Concat(right).Concat(new[]{new Rect(30,40,15,12),new Rect(37,44,10,15)}).ToArray();
+            foreach(var order in new[]{masks,masks.Reverse().ToArray()}){
+                var region=CreateRectRgn(0,0,180,100);
+                if(region==IntPtr.Zero)throw new InvalidOperationException("Could not allocate test region");
+                try{
+                    foreach(var r in order)if(!SubtractZoneIconMask(region,(int)r.Left,(int)r.Top,(int)r.Right,(int)r.Bottom))
+                        throw new InvalidOperationException("Native region subtraction failed");
+                    int visible=0,protectedPixels=0;
+                    for(int y=0;y<100;y++)for(int x=0;x<180;x++){
+                        bool expected=masks.Any(r=>r.Contains(x+.5,y+.5));
+                        if(expected==PtInRegion(region,x,y))throw new InvalidOperationException("Overlap depends on mask order or erased background");
+                        if(expected)protectedPixels++;else visible++;
+                    }
+                    if(protectedPixels<100||visible<10000)throw new InvalidOperationException("Unrepresentative coverage");
+                }finally{DeleteObject(region);}
+            }
+            report.Add("PASS overlapping icon and label masks protect their union regardless of order, leaving other glass intact");
+        }catch(Exception e){report.Add("FAIL: "+e.Message);Environment.ExitCode=1;}
+        finally{System.IO.File.WriteAllLines(path,report);}
+    }
+    static Rect[] ZoneLabelSpans(string label,Rect band,double dpi){
+        int width=(int)Math.Ceiling(band.Width),height=(int)Math.Ceiling(band.Height);
+        if(width<14||height<11||width>640||height>192||label.Length>512||
+            label.IndexOfAny(new[]{'\r','\n','\t'})>=0)return null;
+        var typeface=new Typeface(SystemFonts.IconFontFamily,SystemFonts.IconFontStyle,
+            SystemFonts.IconFontWeight,FontStretches.Normal);
+        var text=new FormattedText(label,System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,typeface,SystemFonts.IconFontSize*dpi,Brushes.White,1);
+        text.MaxTextWidth=Math.Max(8,width-6*dpi);
+        text.MaxLineCount=Math.Min(2,Math.Max(1,(int)Math.Round((height-3*dpi)/(SystemFonts.IconFontSize*dpi*1.18))));
+        text.TextAlignment=TextAlignment.Center;
+        text.Trimming=TextTrimming.CharacterEllipsis;
+        if(text.Height>height+1)return null;
+        var visual=new DrawingVisual();
+        RenderOptions.SetClearTypeHint(visual,ClearTypeHint.Auto);
+        using(var dc=visual.RenderOpen())dc.DrawText(text,new Point((width-text.MaxTextWidth)/2,Math.Max(0,height-text.Height-3*dpi)));
+        var target=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        target.Render(visual);
+        int stride=width*4;
+        var pixel=new byte[stride*height];target.CopyPixels(pixel,stride,0);
+        var mask=new bool[width*height];int count=0,pad=Math.Max(3,(int)Math.Ceiling(dpi*1.35));
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+            if(pixel[y*stride+x*4+3]<8)continue;
+            count++;
+            // Explorer's hinting and shadow may extend further above and to the
+            // right than the WPF raster. Feather the tolerance as a rounded shape
+            // so blank corners and margins still show the panel.
+            bool extra=dpi>=1.4&&dpi<=1.65&&text.Height<SystemFonts.IconFontSize*dpi*1.6; int upper=extra?pad+5:pad,right=extra?pad+6:pad;
+            for(int j=Math.Max(0,y-upper);j<Math.Min(height,y+pad+2);j++)
+                for(int i=Math.Max(0,x-pad);i<Math.Min(width,x+right+1);i++){
+                    double dx=(i-x)/(double)(i>x?right:pad),dy=(j-y)/(double)(j<y?upper:pad+1);
+                    if((!extra||dx*dx+dy*dy<=1.09) && (j>=3 || (i>=3 && i<width-3)))mask[j*width+i]=true;
+                }
+        }
+        if(count==0||mask.Count(v=>v)>width*height*.8)return null;
+        var result=new List<Rect>();
+        for(int y=0;y<height;y++)for(int x=0;x<width;){
+            if(!mask[y*width+x]){x++;continue;}
+            int start=x;
+            while(x<width&&mask[y*width+x])x++;
+            result.Add(new Rect(band.Left+start,band.Top+y,x-start,1));
+        }
+        return result.ToArray();
+    }
+    static void RunZoneLabelMaskSmoke(string path){
+        if(!System.IO.Path.IsPathRooted(path))return;
+        var report=new List<string>();
+        try{
+            foreach(double scale in new[]{1.0,1.25,1.5,2.0}){
+                foreach(string label in new[]{"Test Folder","\u0415\u0413\u042d \u0440\u0443\u0441","Slot \u2014 \u043f\u0440\u043e\u0435\u043a\u0442 \u0438 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b"}){
+                    var box=new Rect(-100,150,Math.Ceiling(95*scale),Math.Ceiling(32*scale));
+                    var mask=ZoneLabelSpans(label,box,scale);
+                    if(mask==null||mask.Length<4||mask.Any(r=>!box.Contains(r))||
+                        mask.Sum(r=>r.Width*r.Height)>box.Width*box.Height*.78||
+                        mask.Any(r=>r.Contains(box.Left+1,box.Top+1)))
+                        throw new InvalidOperationException("Label mask must preserve blank pixels and protect glyphs at scale "+scale+"; glyph count "+label.Length+"; coverage "+(mask==null?-1:mask.Sum(r=>r.Width*r.Height)/(box.Width*box.Height))+"; corner masked "+(mask!=null&&mask.Any(r=>r.Contains(box.Left+1,box.Top+1))));
+                }
+                report.Add("PASS Latin, Cyrillic and wrapped label masks preserve background at scale "+scale);
+            }
+            if(ZoneLabelSpans("bad\nlabel",new Rect(0,0,50,24),1)!=null)
+                throw new InvalidOperationException("Unsupported label should keep safe fallback");
+            report.Add("PASS unsupported labels keep safe fallback");
+        }catch(Exception e){report.Add("FAIL: "+e.Message);Environment.ExitCode=1;}
+        finally{System.IO.File.WriteAllLines(path,report);}
     }
     static Rect[] ZoneAlphaSpans(BitmapSource image,Rect art){
         if(image==null||image.PixelWidth<8||image.PixelHeight<8||image.PixelWidth>256||image.PixelHeight>256)return null;
@@ -313,10 +466,9 @@ public partial class Desk {
                     full=CreateRectRgn(0,0,bounds.Right-bounds.Left,bounds.Bottom-bounds.Top);
                     if(full==IntPtr.Zero)return false;
                 }
-                var hole=CreateRectRgn(Math.Max(0,(int)Math.Floor(crop.Left-bounds.Left)),
-                    Math.Max(0,(int)Math.Floor(crop.Top-bounds.Top)),(int)Math.Ceiling(crop.Right-bounds.Left),(int)Math.Ceiling(crop.Bottom-bounds.Top));
-                if(hole==IntPtr.Zero)return false;
-                try{if(CombineRgn(full,full,hole,4)==0)return false;}finally{DeleteObject(hole);} // RGN_DIFF
+                if(!SubtractZoneIconMask(full,Math.Max(0,(int)Math.Floor(crop.Left-bounds.Left)),
+                    Math.Max(0,(int)Math.Floor(crop.Top-bounds.Top)),(int)Math.Ceiling(crop.Right-bounds.Left),
+                    (int)Math.Ceiling(crop.Bottom-bounds.Top)))return false;
             }
             bool masked=full!=IntPtr.Zero;
             if(masked||zone.HasIconCutouts){
@@ -1030,6 +1182,16 @@ public partial class Desk {
             if(protectedPoints.Count<16)throw new InvalidOperationException("The selected icon was partially covered by another app.");
             var before=protectedPoints.Select(CompositedPixel).ToArray();
             var cornerBefore=CompositedPixel(formerHole);var borderBefore=CompositedPixel(border);
+            var labelGap=new ZonePoint();bool haveLabelGap=false;
+            for(int y=Math.Max((int)icon.Top+26,(int)icon.Bottom-30);y<(int)icon.Bottom-4&&!haveLabelGap;y++)
+                for(int x=(int)(icon.Left+icon.Width*.24);x<(int)(icon.Right-icon.Width*.24);x++){
+                    if(masks.Any(m=>m.Contains(x+.5,y+.5)))continue;
+                    var pt=new ZonePoint{X=x,Y=y};
+                    if(!IsClearDesktopTestPoint(pt))continue;
+                    labelGap=pt;haveLabelGap=true;break;
+                }
+            if(!haveLabelGap)throw new InvalidOperationException("No clear pixel within the former label rectangle");
+            var labelGapBefore=CompositedPixel(labelGap);
             var color=Color.FromRgb(19,237,97);
             var art=new Border {Width=right-left,Height=bottom-top,Background=new SolidColorBrush(color)};
             art.Measure(new Size(art.Width,art.Height));art.Arrange(new Rect(0,0,art.Width,art.Height));
@@ -1044,6 +1206,9 @@ public partial class Desk {
                         ", outside color="+CompositedPixel(border).ToArgb().ToString("X"));
                 if(CompositedPixel(formerHole).G<=cornerBefore.G+20)throw new InvalidOperationException("The old cutout corner still hides the panel.");
                 report.Add("PASS old icon cell corner now shows the panel uninterrupted; "+icon+" / "+masks.Count(m=>m.IntersectsWith(icon))+" mask bands");
+                if(CompositedPixel(labelGap).G<=labelGapBefore.G+20)
+                    throw new InvalidOperationException("Background is still missing inside the former label rectangle.");
+                report.Add("PASS former label rectangle now shows the panel between the glyph masks");
                 report.Add("PASS real icon and label remain untinted: "+matched+"/"+after.Length+" screen sample pixels; panel stays visible around them");
                 if(protectedPoints.Any(point=>WindowFromPoint(point)==zone.Handle))throw new InvalidOperationException("The panel intercepted an icon.");
                 if(!ApplyZoneIconCutouts(zone,bounds,NoZoneIconRects))throw new InvalidOperationException("Cannot clear former icon footprint.");

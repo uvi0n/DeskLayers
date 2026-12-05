@@ -10,13 +10,14 @@ using System.Web.Script.Serialization;
 public partial class Desk {
     static readonly Lazy<HttpClient> musicCreditHttp=new Lazy<HttpClient>(() => {
         var client=new HttpClient{Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=640*1024};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Slot/1.3.26 (+https://github.com/uvi0n/Slot)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Slot/1.3.30 (+https://github.com/uvi0n/Slot)");
         return client;
     });
     sealed class CreditCacheEntry {public DateTime Until;public string Credits;}
     readonly Dictionary<string,CreditCacheEntry> trackCreditCache=new Dictionary<string,CreditCacheEntry>(StringComparer.Ordinal);
     bool checkingTrackCredits;
     DateTime nextCreditRequest;
+    string retryCreditKey;
     static string CreditField(IDictionary<string,object> node,string key){
         object value;
         return node!=null&&node.TryGetValue(key,out value)?(value as string??"").Trim():"";
@@ -59,6 +60,9 @@ public partial class Desk {
         return "https://musicbrainz.org/ws/2/recording?fmt=json&limit=12&query="+Uri.EscapeDataString(query);
     }
     static string ExtractTrackCredits(string raw,string title,string primary,string album,int seconds){
+        bool ambiguous;return ExtractTrackCredits(raw,title,primary,album,seconds,out ambiguous);
+    }
+    static string ExtractTrackCredits(string raw,string title,string primary,string album,int seconds,out bool ambiguous){
         var root=new JavaScriptSerializer().DeserializeObject(raw) as IDictionary<string,object>;
         var expectedTitle=CreditRecordingKey(title);var expectedArtist=CreditKeyText(primary);var expectedAlbum=CreditRecordingKey(album);
         var matches=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -74,11 +78,76 @@ public partial class Desk {
             var ids=artists.Select(CreditKeyText).Distinct(StringComparer.Ordinal).ToArray();
             if(ids.Length!=artists.Length)continue;
             string signature=String.Join("\n",ids);
+            artists[0]=primary.Trim(); // Keep the active player spelling, as for the secondary catalog.
             if(!matches.ContainsKey(signature))matches.Add(signature,artists.Length>1?String.Join(", ",artists):null);
         }
         // Even a solo credit on another equally plausible match makes the result ambiguous.
+        ambiguous=matches.Count>1;
         return matches.Count==1?matches.Values.First():null;
     }
+    static IDictionary<string,object> CreditChild(IDictionary<string,object> row,string key){
+        object value;
+        return row!=null&&row.TryGetValue(key,out value)?value as IDictionary<string,object>:null;
+    }
+    static long CreditInt(IDictionary<string,object> row,string key){
+        object value;
+        return row!=null&&row.TryGetValue(key,out value)?(value is int?(int)value:value is long?(long)value:-1):-1;
+    }
+    static bool DeezerIdentity(IDictionary<string,object> row,string title,string lead,string album,int seconds){
+        var duration=CreditInt(row,"duration");
+        return duration>0&&Math.Abs(duration-seconds)<=2&&CreditField(row,"title_version").Length==0&&
+            CreditRecordingKey(CreditField(row,"title"))==CreditRecordingKey(title)&&
+            CreditRecordingKey(CreditField(CreditChild(row,"album"),"title"))==CreditRecordingKey(album)&&
+            CreditKeyText(CreditField(CreditChild(row,"artist"),"name"))==CreditKeyText(lead);
+    }
+    static IDictionary<string,object> ReadDeezer(string raw){
+        var row=new JavaScriptSerializer().DeserializeObject(raw) as IDictionary<string,object>;
+        if(row==null||CreditChild(row,"error")!=null)throw new InvalidOperationException("Secondary credit catalog unavailable.");
+        return row;
+    }
+    static string[] DeezerArtists(IDictionary<string,object> row,long id,string title,string lead,string album,int seconds){
+        if(CreditInt(row,"id")!=id||!DeezerIdentity(row,title,lead,album,seconds))return null;
+        var artists=CreditChildren(row,"contributors").Where(x=>{
+            var role=CreditKeyText(CreditField(x,"role"));
+            return role=="MAIN"||role=="FEATURING"||role=="FEATURED";
+        }).Select(x=>CreditField(x,"name")).ToArray();
+        if(artists.Length<1||artists.Length>8||artists.Any(x=>x.Length==0||x.Length>100||x.Any(Char.IsControl)))return null;
+        var names=artists.Select(CreditKeyText).ToArray();
+        if(names[0]!=CreditKeyText(lead)||names.Distinct(StringComparer.Ordinal).Count()!=artists.Length)return null;
+        artists[0]=lead;
+        return artists;
+    }
+    static string AgreeDeezerCredits(string[][] details){
+        if(details.Length==0||details.Any(x=>x==null))return null;
+        var agreement=details.Select(xs=>String.Join("\n",xs.Select(CreditKeyText))).Distinct(StringComparer.Ordinal);
+        return agreement.Count()==1&&details[0].Length>1?String.Join(", ",details[0]):null;
+    }
+    static async Task<string> LookupDeezerCredits(string title,string lead,string album,int seconds){
+        var raw=await musicCreditHttp.Value.GetStringAsync("https://api.deezer.com/search?limit=12&q="+
+            Uri.EscapeDataString(title+" "+lead)).ConfigureAwait(false);
+        var ids=CreditChildren(ReadDeezer(raw),"data").Where(row=>DeezerIdentity(row,title,lead,album,seconds))
+            .Select(row=>CreditInt(row,"id")).Where(id=>id>0).Distinct().Take(4).ToArray();
+        if(ids.Length==0||ids.Length>3)return null;
+        var details=await Task.WhenAll(ids.Select(async id=>{
+            var body=await musicCreditHttp.Value.GetStringAsync("https://api.deezer.com/track/"+
+                id.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            return DeezerArtists(ReadDeezer(body),id,title,lead,album,seconds);
+        })).ConfigureAwait(false);
+        return AgreeDeezerCredits(details);
+    }
+    static async Task<string> LookupTrackCredits(string title,string lead,string album,int seconds){
+        try{
+            var raw=await musicCreditHttp.Value.GetStringAsync(RecordingCreditsUrl(title,lead)).ConfigureAwait(false);
+            bool ambiguous;
+            var credits=ExtractTrackCredits(raw,title,lead,album,seconds,out ambiguous);
+            if(ambiguous||credits!=null)return credits;
+        }catch(HttpRequestException){}
+        catch(TaskCanceledException){}
+        catch(ArgumentException){}
+        catch(InvalidOperationException){}
+        return await LookupDeezerCredits(title,lead,album,seconds).ConfigureAwait(false);
+    }
+
     string CurrentCreditKey(){
         if(!p.StudioTrackCredits||IsDesignPreview||IsDesignSelfTest||WidgetsSuppressed||quitting||
             readingTrack||!studioTrackHasMetadata||session==null||!ReferenceEquals(session,presentedMedia))return null;
@@ -121,13 +190,15 @@ public partial class Desk {
             string credits=null;
             TimeSpan lifetime=TimeSpan.FromMinutes(20);
             try{
-                var raw=await musicCreditHttp.Value.GetStringAsync(RecordingCreditsUrl(t,a));
-                credits=await Task.Run(()=>ExtractTrackCredits(raw,t,a,album,seconds));
+                credits=await LookupTrackCredits(t,a,album,seconds);
                 if(credits!=null)lifetime=TimeSpan.FromHours(6);
-            }catch(HttpRequestException){nextCreditRequest=DateTime.UtcNow.AddSeconds(45);lifetime=TimeSpan.FromMinutes(2);}
-            catch(TaskCanceledException){nextCreditRequest=DateTime.UtcNow.AddSeconds(45);lifetime=TimeSpan.FromMinutes(2);}
-            catch(ArgumentException){}
-            catch(InvalidOperationException){}
+            }catch(Exception e){
+                if(!(e is HttpRequestException||e is TaskCanceledException||e is ArgumentException||e is InvalidOperationException))throw;
+                nextCreditRequest=DateTime.UtcNow.AddSeconds(45);lifetime=TimeSpan.FromMinutes(1);
+                // A temporary provider outage must not replace a confirmed credit with an empty result.
+                if(old!=null&&old.Credits!=null){credits=old.Credits;lifetime=TimeSpan.FromMinutes(10);}
+                else if(retryCreditKey!=key){retryCreditKey=key;RetryTrackCredits(key);}
+            }
             if(trackCreditCache.Count>=256)trackCreditCache.Remove(trackCreditCache.OrderBy(x=>x.Value.Until).First().Key);
             trackCreditCache[key]=new CreditCacheEntry{Credits=credits,Until=DateTime.UtcNow+lifetime};
             if(key==CurrentCreditKey())PaintTrackCredit();
@@ -137,18 +208,35 @@ public partial class Desk {
             if(current!=null&&current!=key)QueueTrackCredits();
         }
     }
+    async void RetryTrackCredits(string key){
+        await Task.Delay(TimeSpan.FromSeconds(62));
+        if(key==CurrentCreditKey())QueueTrackCredits();
+    }
     // Optional live regression for the public recording shown in the bug report.
     // The usual offline self-test remains deterministic and never contacts a catalog.
     static void RunTrackCreditsSmoke(string path){
         if(!System.IO.Path.IsPathRooted(path))return;
         try{
             const string title="Групи",artist="Платина",album="Сладких снов",expected="Платина, OG Buda";
-            var raw=musicCreditHttp.Value.GetStringAsync(RecordingCreditsUrl(title,artist)).GetAwaiter().GetResult();
-            if(ExtractTrackCredits(raw,title,artist,album,174)!=expected||
-                ExtractTrackCredits(raw,title,artist,album,192)!=null||
-                ExtractTrackCredits(raw,title,artist,album+" (Remix)",174)!=null)
-                throw new InvalidOperationException("The live catalog did not resolve the exact track safely.");
-            System.IO.File.WriteAllText(path,"PASS: Групи — "+expected+"; rejects other editions and durations.");
+            const string nextTitle="\u0414\u0418\u041D\u0410\u0421\u0422\u0418\u042F",nextLead="VILLIAN",
+                nextAlbum="\u041A\u0440\u0430\u0441\u0438\u0432\u043E\u0435 \u0417\u043B\u043E",nextExpected="VILLIAN, madk1d";
+            var report=new List<string>();
+            Action<string,string,string,string,int,string> smoke=(which,t,a,b,s,expectedArtists)=>{
+                try{
+                    var found=(which=="secondary"?LookupDeezerCredits(t,a,b,s):LookupTrackCredits(t,a,b,s)).GetAwaiter().GetResult();
+                    bool ok=found==expectedArtists;
+                    report.Add((ok?"PASS: ":"FAIL: ")+which+" "+t+" "+s+(ok?" verified":found==null?" no match":" inconsistent"));
+                    if(!ok)Environment.ExitCode=1;
+                }catch(Exception e){
+                    report.Add("FAIL: "+which+" "+t+" "+s+" "+e.GetType().Name+" "+e.Message);
+                    Environment.ExitCode=1;
+                }
+            };
+            smoke("secondary",title,artist,album,174,expected);
+            smoke("secondary",nextTitle,nextLead,nextAlbum,150,nextExpected);
+            smoke("production",title,artist,album,174,expected);
+            smoke("production",nextTitle,nextLead,nextAlbum,150,nextExpected);
+            System.IO.File.WriteAllLines(path,report);
         }catch(Exception e){
             System.IO.File.WriteAllText(path,"FAIL: "+e.Message);Environment.ExitCode=1;
         }
@@ -171,6 +259,16 @@ public partial class Desk {
             ExtractTrackCredits(realShape,track,lead,"Сладких снов 2",174)==null&&
             ExtractTrackCredits(realShape,track,lead,album,179)==null&&ExtractTrackCredits(realShape,track,"OG Buda",album,174)==null,
             "Mixed-script album metadata keeps both performers without matching unrelated editions or artists");
+        var secondary=ReadDeezer("{\"id\":4174083162,\"title\":\"Track\",\"duration\":150,\"album\":{\"title\":\"Album\"},\"artist\":{\"name\":\"villian\"},\"contributors\":[{\"name\":\"villian\",\"role\":\"Main\"},{\"name\":\"madk1d\",\"role\":\"Main\"},{\"name\":\"A Producer\",\"role\":\"Producer\"}]}");
+        var names=DeezerArtists(secondary,4174083162L,"Track","VILLIAN","Album",150);
+        CheckStudio(names!=null&&String.Join(", ",names)=="VILLIAN, madk1d"&&
+            DeezerArtists(secondary,4,"Track","VILLIAN","Album",150)==null&&
+            DeezerArtists(secondary,4174083162L,"Track","VILLIAN","Album",161)==null&&
+            DeezerArtists(secondary,4174083162L,"Track","VILLIAN","Wrong Album",150)==null&&
+            AgreeDeezerCredits(new[]{names,new[]{"VILLIAN"}})==null&&
+            AgreeDeezerCredits(new[]{names,new[]{"VILLIAN","Another Guest"}})==null&&
+            AgreeDeezerCredits(new[]{names,null})==null,
+            "Secondary credit source verifies exact identity and rejects conflicting artists");
         var conflict="{\"recordings\":["+credit+","+credit.Replace("9mice","Someone else")+"]}";
         CheckStudio(ExtractTrackCredits(conflict,"AQUAFINA","Kai Angel","HEAVY METAL",170)==null,
             "Conflicting credits never replace the local artist");

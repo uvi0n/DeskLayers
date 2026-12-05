@@ -222,6 +222,8 @@ public partial class Desk {
         RenderMonth();RefreshBlocks();
     }
     [STAThread] public static void Main(string[] args){
+        if(args.Length==2&&args[0]=="--zone-overlap-smoke"){RunZoneOverlapSmoke(args[1]);return;}
+        if(args.Length==2&&args[0]=="--label-mask-smoke"){RunZoneLabelMaskSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--desktop-icons-smoke"){RunDesktopIconPreviewSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--icon-mask-smoke"){RunZoneIconMaskSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--zone-compositor-smoke"){RunZoneCompositorSmoke(args[1]);return;}
