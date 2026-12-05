@@ -168,6 +168,13 @@ public partial class Desk {
             measure();
             CheckStudio(d.Title=="Slot"&&System.Diagnostics.FileVersionInfo.GetVersionInfo(OwnPath).ProductName=="Slot","Slot product name in the UI and executable metadata");
             CheckBakedWallpaperPanel();log.Add("PASS baked glass panel compositor leaves surrounding wallpaper untouched");
+            d.EditWidget(CanvasPanelId);measure();
+            var glassSettings=StudioTestChildren(d.stage.Children[1]).OfType<Button>().ToList();
+            CheckStudio(glassSettings.Any(x=>x.Name=="BakeDesktopGlassPanel"&&x.Visibility==Visibility.Visible),
+                "Desktop panel appearance has a direct action for glass behind the icons");
+            CheckStudio(glassSettings.Any(x=>x.Name=="RestoreDesktopGlassPanel"&&x.Visibility==Visibility.Collapsed),
+                "Restoration is not offered before this panel is active");
+            d.editor.Close();measure();
             CheckStudio(Sample("Mark").PixelWidth==128,"Updated embedded Slot mark");
             CheckStudio(d.tiles["music"].Width==344&&d.tiles["clock"].Width==218&&d.tiles["textnote"].Height==215,"Per-widget starting sizes");
             d.p.Layout["note-fixture"]=new Placement{Width=401,Height=291};

@@ -164,8 +164,11 @@ public partial class Desk {
         if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null||DesktopDraftCount()!=0)
             return L("Сохрани раскладку и выбери одну стеклянную панель под значками.","Save the layout and select one glass panel behind the icons.");
         if(!BakedPanelStaticDesktop())return L("Нужны статичные обои Windows. Слайд-шоу и Wallpaper Engine не меняю.","Use a static Windows wallpaper. Slideshows and Wallpaper Engine are not changed.");
+        Window win;
+        if(!tiles.TryGetValue(id,out win))
+            return L("Сначала добавь панель на рабочий стол.","Add the panel to the desktop first.");
         var model=p.Layout[id].Draft();
-        var stamp=BakedPanelStamp(p.Layout[id]);var win=tiles[id];
+        var stamp=BakedPanelStamp(p.Layout[id]);
         var handle=new System.Windows.Interop.WindowInteropHelper(win).Handle;
         ZoneRect raw;
         if(handle==IntPtr.Zero||!ZoneWindowRect(handle,out raw)||raw.Right<=raw.Left||raw.Bottom<=raw.Top)
@@ -228,25 +231,48 @@ public partial class Desk {
         CheckStudio(touched>200,"Wallpaper compositor draws a real frosted panel");
         p.AlwaysOnTop=true;CheckStudio(!CanBakePanelAppearance(p),"Pinned panels are ineligible");
     }
-    void AddBakedPanelActions(StackPanel host,Func<string> selection){
+    void AddBakedPanelActions(StackPanel host,Func<string> selection,bool widgetSettings=false){
         var controls=new StackPanel{Margin=new Thickness(0,8,0,4)};
-        var caption=GuideText(L("Стекло без вырезов: доступно для статичных обоев Windows. Исходник можно вернуть.",
+        if(widgetSettings)controls.Children.Add(StudioTitle(L("Стекло под значками","Glass behind icons"),15));
+        var caption=GuideText(widgetSettings? L("Включи «Стекло» и «Под значками Windows», затем сохрани настройки. Работает со статичными обоями Windows.",
+            "Choose Glass and Behind Windows icons, then save your settings. Works with static Windows wallpaper."):
+            L("Стекло без вырезов: доступно для статичных обоев Windows. Исходник можно вернуть.",
             "Cutout-free glass for static Windows wallpaper. The original can be restored."),11,StudioMuted);
         caption.TextWrapping=TextWrapping.Wrap;
         var feedback=GuideText("",11,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;
-        var apply=StudioButton(L("Встроить панель в обои","Bake panel into wallpaper"),async ()=>{
+        Button apply=null,restore=null;
+        Action refresh=()=>{
+            if(!widgetSettings)return;
+            bool active=BakedPanelCurrent(selection());
+            bool other=bakedPanelState!=null&&!active;
+            apply.Visibility=ShowIf(!active);restore.Visibility=ShowIf(active);
+            apply.IsEnabled=!other&&!bakedPanelBusy;restore.IsEnabled=!bakedPanelBusy;
+            apply.ToolTip=other?L("Сначала выключи стекло на другой панели.","Turn off glass on the other panel first."):null;
+        };
+        apply=StudioButton(widgetSettings?L("Включить стекло под значками","Enable glass behind icons"):
+            L("Встроить панель в обои","Bake panel into wallpaper"),async ()=>{
             if(bakedPanelBusy)return;
             feedback.Text=L("Готовлю копию обоев…","Rendering the wallpaper copy…");
-            feedback.Text=await BakeSelectedPanel(selection());
+            try{
+                var task=BakeSelectedPanel(selection());refresh();
+                feedback.Text=await task;
+            }catch(Exception){feedback.Text=L("Не удалось включить стекло. Исходные обои не удалены.","Could not enable glass. The original wallpaper was not deleted.");}
+            finally{refresh();}
         });apply.Name="BakeDesktopGlassPanel";
-        var restore=StudioButton(L("Вернуть обычную панель","Restore normal panel"),()=>{
+        restore=StudioButton(L("Вернуть обычную панель","Restore normal panel"),()=>{
             if(bakedPanelBusy)return;
-            try{feedback.Text=EndBakedPanel(false)?L("Исходные обои проверены.","Original wallpaper verified."):
+            if(widgetSettings&&!BakedPanelCurrent(selection())){refresh();return;}
+            try{feedback.Text=EndBakedPanel(false)?L("Обычная панель восстановлена.","Normal panel restored."):
                 L("Экран недоступен. Исходник сохранён.","The display is unavailable. The original is retained.");}
             catch(Exception){feedback.Text=L("Не удалось вернуть обои.","Unable to restore the wallpaper.");}
+            finally{refresh();}
         });restore.Name="RestoreDesktopGlassPanel";
         controls.Children.Add(caption);controls.Children.Add(apply);controls.Children.Add(restore);controls.Children.Add(feedback);
-        controls.Visibility=ShowIf(bakedPanelState!=null||p.Layout.Keys.Any(CanBakePanelSelection));
+        controls.Visibility=ShowIf(widgetSettings||bakedPanelState!=null||p.Layout.Keys.Any(CanBakePanelSelection));
+        if(widgetSettings){
+            refresh();
+            controls.IsVisibleChanged+=(s,e)=>refresh();
+        }
         host.Children.Add(controls);
     }
 }
