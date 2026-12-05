@@ -915,8 +915,8 @@ public partial class Desk {
             apply.Visibility=cancel.Visibility=ShowIf(changes>0);
             apply.IsEnabled=cancel.IsEnabled=changes>0;pickAll.IsEnabled=tiles.Keys.Any(DesktopWidgetCanArrange);unselect.IsEnabled=selected>0;
             foreach(var pair in buttons)pair.Value.IsEnabled=selected>=DesktopGridCommandMinimum(pair.Key);
-            string mapHint=L("Ctrl + колесо: масштаб · средняя кнопка или пробел + перетаскивание: панорама",
-                "Ctrl + wheel: zoom · middle mouse or Space + drag: pan");
+            string mapHint=L("Ctrl + колесо: масштаб · тяните за пустой фон: панорама",
+                "Ctrl + wheel: zoom · drag empty background to pan");
             arrangeBar.Visibility=ShowIf(selected>0);
             if(selected>0){
                 var first=layoutSelection[0];var size=LayoutTileSize(first);

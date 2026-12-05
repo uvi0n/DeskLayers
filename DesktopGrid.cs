@@ -230,6 +230,24 @@ public partial class Desk {
         return new Point(Bound(newPadX+x*newMap.Width-pointer.X,0,Math.Max(0,newMap.Width-newView.Width)),
             Bound(newPadY+y*newMap.Height-pointer.Y,0,Math.Max(0,newMap.Height-newView.Height)));
     }
+    enum DesktopPanGesture { None, Background, Explicit }
+    static bool IsDesktopPanBackground(object source,Canvas map,Grid center){
+        return ReferenceEquals(source,map)||ReferenceEquals(source,center);
+    }
+    static DesktopPanGesture DesktopMapPanGesture(MouseButton button,bool space,ModifierKeys modifiers,bool background,bool canScroll){
+        if(!canScroll)return DesktopPanGesture.None;
+        if(button==MouseButton.Middle||(button==MouseButton.Left&&space&&(modifiers&ModifierKeys.Control)==0))
+            return DesktopPanGesture.Explicit;
+        if(button==MouseButton.Left&&background&&modifiers==ModifierKeys.None)return DesktopPanGesture.Background;
+        return DesktopPanGesture.None;
+    }
+    static bool DesktopPanPastThreshold(Vector delta,bool horizontal,bool vertical){
+        return (horizontal&&Math.Abs(delta.X)>=SystemParameters.MinimumHorizontalDragDistance)||
+            (vertical&&Math.Abs(delta.Y)>=SystemParameters.MinimumVerticalDragDistance);
+    }
+    static Point DesktopPanScrollOffset(Point start,Vector delta,double width,double height){
+        return new Point(Bound(start.X-delta.X,0,width),Bound(start.Y-delta.Y,0,height));
+    }
     ScrollViewer CreateDesktopMapViewport(Canvas map,Size size,Action<double> scaleChanged,out Action<double> centerZoom){
         var transform=new ScaleTransform(1,1);map.LayoutTransform=transform;map.HorizontalAlignment=HorizontalAlignment.Center;map.VerticalAlignment=VerticalAlignment.Center;
         var center=new Grid{Background=StudioNeutral};center.Children.Add(map);
@@ -276,26 +294,52 @@ public partial class Desk {
             if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;
             doZoom(layoutMapZoom*Math.Pow(1.24,args.Delta/120.0),args.GetPosition(scroll));args.Handled=true;
         };
-        bool panning=false,space=false;MouseButton panButton=MouseButton.Middle;Point panStart=new Point(),panOffset=new Point();
+        bool panning=false,pending=false,space=false;MouseButton panButton=MouseButton.Middle;
+        Point panStart=new Point(),panOffset=new Point();
+        Func<bool> scrolls=()=>scroll.ScrollableWidth>.5||scroll.ScrollableHeight>.5;
         Action finish=()=>{
-            if(!panning)return;panning=false;scroll.Cursor=null;if(scroll.IsMouseCaptured)scroll.ReleaseMouseCapture();
+            pending=false;if(!panning)return;
+            panning=false;scroll.Cursor=null;if(scroll.IsMouseCaptured)scroll.ReleaseMouseCapture();
+        };
+        Func<bool> start=()=>{
+            pending=false;
+            if(Mouse.Captured!=null&&!scroll.IsMouseCaptured)return false;
+            if(!scroll.CaptureMouse())return false;
+            panning=true;scroll.Focus();scroll.Cursor=Cursors.SizeAll;return true;
+        };
+        System.Windows.Automation.AutomationProperties.SetHelpText(scroll,L(
+            "При увеличении перетаскивайте пустой фон мышью. Также работает средняя кнопка или пробел + перетаскивание.",
+            "When zoomed in, drag empty background to pan. Middle mouse or Space + drag also works."));
+        scroll.QueryCursor+=(sender,args)=>{
+            if(panning||!scrolls()||Keyboard.Modifiers!=ModifierKeys.None||
+                !IsDesktopPanBackground(args.OriginalSource,map,center))return;
+            args.Cursor=Cursors.Hand;args.Handled=true;
         };
         scroll.PreviewKeyDown+=(sender,args)=>{if(args.Key==Key.Space&&(Keyboard.Modifiers&ModifierKeys.Control)==0){space=true;args.Handled=true;}};
         scroll.PreviewKeyUp+=(sender,args)=>{if(args.Key==Key.Space)space=false;};
         scroll.LostKeyboardFocus+=(sender,args)=>{if(!scroll.IsKeyboardFocusWithin)space=false;};
         scroll.PreviewMouseDown+=(sender,args)=>{
-            if(args.ChangedButton!=MouseButton.Middle&&(args.ChangedButton!=MouseButton.Left||!(space||Keyboard.IsKeyDown(Key.Space))))return;
-            panning=true;panButton=args.ChangedButton;panStart=args.GetPosition(scroll);panOffset=new Point(scroll.HorizontalOffset,scroll.VerticalOffset);
-            scroll.Focus();scroll.Cursor=Cursors.SizeAll;scroll.CaptureMouse();args.Handled=true;
+            if(panning||pending)return;
+            var gesture=DesktopMapPanGesture(args.ChangedButton,space||Keyboard.IsKeyDown(Key.Space),Keyboard.Modifiers,
+                IsDesktopPanBackground(args.OriginalSource,map,center),scrolls());
+            if(gesture==DesktopPanGesture.None)return;
+            panButton=args.ChangedButton;panStart=args.GetPosition(scroll);panOffset=new Point(scroll.HorizontalOffset,scroll.VerticalOffset);
+            if(gesture==DesktopPanGesture.Background)pending=true; // Leave a normal empty-space click untouched.
+            else if(start())args.Handled=true;
         };
         scroll.PreviewMouseMove+=(sender,args)=>{
-            if(!panning)return;
+            if(!panning&&!pending)return;
             if((panButton==MouseButton.Middle?args.MiddleButton:args.LeftButton)!=MouseButtonState.Pressed){finish();return;}
             var delta=args.GetPosition(scroll)-panStart;
-            scroll.ScrollToHorizontalOffset(panOffset.X-delta.X);scroll.ScrollToVerticalOffset(panOffset.Y-delta.Y);args.Handled=true;
+            if(pending&&(!DesktopPanPastThreshold(delta,scroll.ScrollableWidth>.5,scroll.ScrollableHeight>.5)||!start()))return;
+            var at=DesktopPanScrollOffset(panOffset,delta,scroll.ScrollableWidth,scroll.ScrollableHeight);
+            scroll.ScrollToHorizontalOffset(at.X);scroll.ScrollToVerticalOffset(at.Y);args.Handled=true;
         };
-        scroll.PreviewMouseUp+=(sender,args)=>{if(panning&&args.ChangedButton==panButton){finish();args.Handled=true;}};
-        scroll.LostMouseCapture+=(sender,args)=>{if(ReferenceEquals(args.OriginalSource,scroll)){panning=false;scroll.Cursor=null;}};
+        scroll.PreviewMouseUp+=(sender,args)=>{
+            if((pending||panning)&&args.ChangedButton==panButton){if(panning)args.Handled=true;finish();}
+        };
+        scroll.MouseLeave+=(sender,args)=>{if(!panning)pending=false;};
+        scroll.LostMouseCapture+=(sender,args)=>{if(ReferenceEquals(args.OriginalSource,scroll)){pending=panning=false;scroll.Cursor=null;}};
         scroll.Unloaded+=(sender,args)=>{space=false;finish();};
         return scroll;
     }
@@ -510,6 +554,43 @@ public partial class Desk {
         fit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));CheckStudio(layoutMapZoom==1,"Fit resets the zoom ratio");
         edgeToggle.IsChecked=false;CheckStudio(!layoutSnapEdges&&layoutSnapGrid==beforeSnap,"Edge snap can be turned off separately");
         edgeToggle.IsChecked=savedEdges;layoutMapZoom=savedZoom;
+        var panCenter=(Grid)viewer.Content;var panMap=(Canvas)panCenter.Children[0];
+        var hitMap=new Canvas{Width=120,Height=100,Background=Brushes.Black};
+        var hitCenter=new Grid{Width=150,Height=130,Background=Brushes.Black};hitCenter.Children.Add(hitMap);
+        hitMap.Children.Add(new Border{Width=120,Height=100,Background=Brushes.Gray,IsHitTestVisible=false});
+        var widgetTarget=new Button{Width=35,Height=30};Canvas.SetLeft(widgetTarget,12);Canvas.SetTop(widgetTarget,12);hitMap.Children.Add(widgetTarget);
+        var hitThumbStyle=new ControlTemplate(typeof(System.Windows.Controls.Primitives.Thumb));
+        var hitThumbBorder=new FrameworkElementFactory(typeof(Border));hitThumbBorder.SetValue(Border.BackgroundProperty,Brushes.Transparent);
+        hitThumbStyle.VisualTree=hitThumbBorder;
+        var resizeTarget=new System.Windows.Controls.Primitives.Thumb{Width=20,Height=20,Template=hitThumbStyle};
+        Canvas.SetLeft(resizeTarget,70);Canvas.SetTop(resizeTarget,12);hitMap.Children.Add(resizeTarget);
+        hitCenter.Measure(new Size(150,130));hitCenter.Arrange(new Rect(0,0,150,130));
+        // This fixture is intentionally not shown. Use WPF visual hit testing and skip
+        // passive visuals, since InputHitTest requires a presented (visible) tree.
+        Func<Point,object> hit=point=>{
+            object result=null;
+            VisualTreeHelper.HitTest(hitMap,o=>o is UIElement&&!((UIElement)o).IsHitTestVisible?
+                HitTestFilterBehavior.ContinueSkipSelfAndChildren:HitTestFilterBehavior.Continue,
+                target=>{result=target.VisualHit;return HitTestResultBehavior.Stop;},new PointHitTestParameters(point));
+            return result;
+        };
+        var emptyHit=hit(new Point(18,70));var widgetHit=hit(new Point(21,21));var resizeHit=hit(new Point(78,20));
+        CheckStudio(IsDesktopPanBackground(panMap,panMap,panCenter)&&IsDesktopPanBackground(panCenter,panMap,panCenter)&&
+            IsDesktopPanBackground(emptyHit,hitMap,hitCenter)&&widgetHit!=null&&!IsDesktopPanBackground(widgetHit,hitMap,hitCenter)&&
+            resizeHit!=null&&!IsDesktopPanBackground(resizeHit,hitMap,hitCenter)&&
+            !IsDesktopPanBackground(new System.Windows.Controls.Primitives.ScrollBar(),panMap,panCenter),"WPF hits confirm only map background/padding qualify, not widget, resize handle or scrollbar: "+emptyHit+" / "+widgetHit+" / "+resizeHit);
+        CheckStudio(DesktopMapPanGesture(MouseButton.Left,false,ModifierKeys.None,true,true)==DesktopPanGesture.Background&&
+            DesktopMapPanGesture(MouseButton.Left,false,ModifierKeys.None,false,true)==DesktopPanGesture.None&&
+            DesktopMapPanGesture(MouseButton.Left,false,ModifierKeys.Control,true,true)==DesktopPanGesture.None&&
+            DesktopMapPanGesture(MouseButton.Left,false,ModifierKeys.None,true,false)==DesktopPanGesture.None&&
+            DesktopMapPanGesture(MouseButton.Middle,false,ModifierKeys.None,false,true)==DesktopPanGesture.Explicit&&
+            DesktopMapPanGesture(MouseButton.Left,true,ModifierKeys.None,false,true)==DesktopPanGesture.Explicit,
+            "Plain dragging requires blank scrollable space; widget selection and existing explicit gestures are preserved");
+        CheckStudio(!DesktopPanPastThreshold(new Vector(.1,.1),true,true)&&
+            !DesktopPanPastThreshold(new Vector(50,0),false,true)&&
+            DesktopPanPastThreshold(new Vector(0,SystemParameters.MinimumVerticalDragDistance+1),false,true)&&
+            DesktopPanScrollOffset(new Point(40,25),new Vector(17,-120),100,90)==new Point(23,90),
+            "An empty click or motion on a non-scrollable axis does not pan; real drag moves content and clamps to the viewport");
         var pan=DesktopZoomAnchor(new Point(123,68),new Size(300,200),new Size(300,150),new Point(),new Size(300,200),new Size(600,300));
         CheckStudio(Math.Abs(pan.X-123)<.0001&&Math.Abs(pan.Y-18)<.0001,"Zoom keeps the same point under the cursor across centering and scroll offsets");
         var moving=new[]{new Rect(-960,-40,120,56)};var targets=new[]{new Rect(-784,-45,60,55)};
