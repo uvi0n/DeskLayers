@@ -95,15 +95,15 @@ public partial class Desk {
             });chip.Tag=mode;if(mode=="Стекло")chip.Name="WidgetMaterialGlass";modeRow.Children.Add(chip);
         }
         materials.SelectionChanged+=(s,e)=>{if(!settingInheritedMaterial)draft.FollowsLibrarySurface=false;recolor();};recolor();
-        CheckBox cleanGlass=null;
+        CheckBox cleanGlass=null,outlineOnly=null;Slider panelBlur=null;
         if(kind==CanvasPanelId){
             cleanGlass=Option(box,L("Чистое стекло: без бликов и рамки","Clean glass: no highlights or border"),CanvasFlag(draft,PanelCleanGlassFlag));
             cleanGlass.Name="DesktopPanelCleanGlass";
             var blurPanel=new StackPanel{Margin=new Thickness(0,3,0,5)};
             box.Children.Add(blurPanel);
-            var blur=AddLyricRange(blurPanel,"DesktopPanelGlassBlur",L("Размытие","Blur"),0,100,10,PanelGlassBlurPercent(draft),
+            panelBlur=AddLyricRange(blurPanel,"DesktopPanelGlassBlur",L("Размытие","Blur"),0,100,10,PanelGlassBlurPercent(draft),
                 x=>draft.Extra.Numbers[PanelGlassBlurKey]=x,x=>x.ToString("0")+"%",()=>{if(redraw!=null)redraw();});
-            System.Windows.Automation.AutomationProperties.SetName(blur,L("Размытие стекла","Glass blur"));
+            System.Windows.Automation.AutomationProperties.SetName(panelBlur,L("Размытие стекла","Glass blur"));
             Action refreshGlass=()=>cleanGlass.Visibility=blurPanel.Visibility=Equals(materials.SelectedItem,"Стекло")?Visibility.Visible:Visibility.Collapsed;
             materials.SelectionChanged+=(s,e)=>refreshGlass();refreshGlass();
             RoutedEventHandler changeGlass=(s,e)=>{
@@ -120,7 +120,8 @@ public partial class Desk {
         var backgroundSwatch=AddStudioColorSwatch(paintPanel,primaryColor,"WidgetBackgroundColorSwatch");
         Action refreshBackgroundSwatch=()=>backgroundSwatch.Background=ColorBrush(WidgetColor(draft,"background")??"#222931");
         refreshBackgroundSwatch();
-        primaryColor.TextChanged+=(s,e)=>{string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");refreshBackgroundSwatch();if(redraw!=null)redraw();return;}
+        bool syncingReadyStyle=false;
+        primaryColor.TextChanged+=(s,e)=>{if(syncingReadyStyle)return; string value=primaryColor.Text.Trim();if(value.Length==0){draft.Look.Colors.Remove("background");refreshBackgroundSwatch();if(redraw!=null)redraw();return;}
             value=NormalizeColorInput(value);if(value==null)return;draft.Look.Colors["background"]=value;refreshBackgroundSwatch();draft.FollowsLibrarySurface=false;recolor();
             if(!Equals(materials.SelectedItem,"Сплошной цвет"))selectSurface("Сплошной цвет");else if(redraw!=null)redraw();
         };
@@ -160,7 +161,7 @@ public partial class Desk {
         if(!presetMode&&kind==CanvasPanelId){
             var underIcons=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelBehindIcons");
             if(underIcons!=null)ConnectDesktopPanelLayerOptions(underIcons,pinAbove);
-            var outlineOnly=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelOutlineOnly");
+            outlineOnly=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelOutlineOnly");
             if(outlineOnly!=null&&cleanGlass!=null){
                 cleanGlass.Checked+=(s,e)=>{if(outlineOnly.IsChecked==true)outlineOnly.IsChecked=false;};
                 outlineOnly.Checked+=(s,e)=>{if(cleanGlass.IsChecked==true)cleanGlass.IsChecked=false;};
@@ -172,11 +173,11 @@ public partial class Desk {
         foreach(var option in elements.Children.OfType<CheckBox>().Where(x=>x.Tag is string))visibility[(string)option.Tag]=option;
         if(elements.Children.Count>0)box.Children.Add(elements);
         var typePanel=new StackPanel{Name="WidgetInspectorTypography",Tag="widget-typography"};
-        FrameworkElement fontSection;
+        FrameworkElement fontSection;Action refreshFromStyle;
         var chooseColor=AddWidgetLook(typePanel,id,draft,()=>redraw(),key=>{
             var inspector=preview.Tag as Action<string>;
             if(inspector!=null)inspector("color:"+key);else highlight(key);
-        },out fontSection);box.Children.Add(typePanel);
+        },out fontSection,out refreshFromStyle);box.Children.Add(typePanel);
         var options=new List<CheckBox>();
         var gapAtOpen=kind=="music"?MusicControlGap(pos):0;
         if(kind=="music"){
@@ -205,6 +206,25 @@ public partial class Desk {
         };
         foreach(var check in options.Concat(new[]{inherit,locked,pinAbove,grid,monday,weekends})){check.Checked+=(s,e)=>redraw();check.Unchecked+=(s,e)=>redraw();}
         scale.ValueChanged+=(s,e)=>{if(inherit.IsChecked==true)inherit.IsChecked=false;else redraw();};theme.SelectionChanged+=(s,e)=>redraw();materials.SelectionChanged+=(s,e)=>redraw();opacity.ValueChanged+=(s,e)=>{opacityCaption.Text=L("Непрозрачность фона · ","Background opacity · ")+Math.Round(opacity.Value*100)+" %";redraw();};radius.ValueChanged+=(s,e)=>redraw();redraw();
+        box.Children.Add(ReadyWidgetStyles(id,style=>{
+            syncingReadyStyle=true;
+            try{
+                CopyReadyWidgetStyle(kind,style,draft);
+                // Theme/material/slider events redraw, so keep the selected values separately.
+                var readyTheme=draft.Theme;var readyMaterial=draft.Material;
+                var readyOpacity=draft.MaterialOpacity;var readyRadius=draft.MaterialRadius;
+                bool readyClean=CanvasFlag(draft,PanelCleanGlassFlag),readyOutline=CanvasFlag(draft,CanvasOutlineFlag);
+                int readyBlur=PanelGlassBlurPercent(draft);
+                theme.SelectedItem=readyTheme??"Общее";if(theme.SelectedIndex<0)theme.SelectedIndex=0;
+                materials.SelectedItem=readyMaterial;opacity.Value=readyOpacity;radius.Value=readyRadius;
+                primaryColor.Text=WidgetColor(draft,"background")??"";
+                if(outlineOnly!=null)outlineOnly.IsChecked=readyOutline;
+                if(cleanGlass!=null)cleanGlass.IsChecked=readyClean;
+                if(panelBlur!=null)panelBlur.Value=readyBlur;
+                refreshBackgroundSwatch();refreshFromStyle();recolor();
+            }finally{syncingReadyStyle=false;}
+            redraw();
+        }));
         box.Children.Add(ActionButton(pos.Visible?L("Сохранить","Save"):L("На рабочий стол","Add to desktop"),delegate {
             if(kind=="music" && !options.Any(o=>o.IsChecked==true)){MessageBox.Show(this,L("Выберите хотя бы один элемент.","Select at least one player element."));return;}
             if(presetMode){

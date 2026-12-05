@@ -160,14 +160,14 @@ public partial class Desk {
         appearance.Margin=new Thickness(0);
         panels["appearance"]=appearance;
         var labels=new Dictionary<string,string>{
-            {"appearance",L("Оформление","Appearance")},{"widget-size",L("Размер и положение","Size and position")},
+            {"appearance",L("Оформление","Appearance")},{"widget-ready-styles",L("Готовые стили","Ready styles")},{"widget-size",L("Размер и положение","Size and position")},
             {"widget-elements",IsMedia(id)||IsBuilder(id)?L("Содержимое","Content"):L("Элементы","Elements")},
             {"widget-typography",WidgetKind(id)=="music"?L("Текст","Text"):L("Шрифт и цвета","Font and colors")},
             {"music-layout",L("Компоновка","Layout")},{"music-cover",L("Обложка","Album art")},
             {"music-controls",L("Кнопки","Controls")},{"music-lyrics",L("Текст песни","Lyrics")},
             {"music-effects",L("Подсветка","Lighting")},{"music-wave",L("Волны","Waves")}
         };
-        var order=new[]{"appearance","widget-size","widget-elements","widget-typography","music-layout","music-cover","music-controls","music-lyrics","music-effects","music-wave"};
+        var order=new[]{"appearance","widget-ready-styles","widget-size","widget-elements","widget-typography","music-layout","music-cover","music-controls","music-lyrics","music-effects","music-wave"};
         var names=VisualColors(id).Concat(VisualParts(id)).GroupBy(x=>x[0]).ToDictionary(x=>x.Key,x=>x.First()[1]);
         var roleRoutes=new Dictionary<string,string>{
             {"background","appearance"},{"album-art","music-cover"},{"waves","music-wave"},{"player-controls","music-controls"},{"player-volume","music-controls"},
@@ -249,6 +249,7 @@ public partial class Desk {
             StackPanel panel;
             if(!panels.TryGetValue(key,out panel)||panel.Children.Count==0)continue;
             var choice=StudioButton(labels[key],()=>select(key,null));
+            if(key=="widget-ready-styles")choice.Name="WidgetReadyStylesTab";
             choice.Tag=key;choice.Padding=new Thickness(10,5,10,5);choice.HorizontalContentAlignment=HorizontalAlignment.Left;choice.Margin=new Thickness(0,0,5,5);
             if(key.StartsWith("music-",StringComparison.Ordinal))musicTabs.Children.Add(choice);
             else tabs.Children.Add(choice);

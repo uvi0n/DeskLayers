@@ -119,7 +119,10 @@ public partial class Desk {
             CheckStudio(StudioTestChildren(colorPopup).OfType<StackPanel>().Any(x=>x.Name=="WidgetColorSwatchPalette"&&x.Children.Count>0),
                 "Clicking the swatch builds the actual color tools");
             colorPopup.IsOpen=false;
-            capture("en-inspector");StudioTestClick(drawer,"← Back");
+            capture("en-inspector");
+            StudioTestClick(drawer,"Ready styles");
+            CheckStudio(StudioTestChildren(drawer).OfType<Button>().Any(item=>item.Name=="WidgetReadyStyleGlass"),"English ready styles inspector tab");
+            capture("en-ready-styles");StudioTestClick(drawer,"← Back");
             d.EditWidget("music");drawer=d.stage.Children[1];
             var musicSections=StudioTestChildren(drawer).OfType<WrapPanel>().Single(x=>x.Name=="WidgetInspectorMusicSections");
             var toggleSections=StudioTestChildren(drawer).OfType<Button>().Single(x=>x.Name=="WidgetInspectorMusicToggle");
@@ -886,6 +889,7 @@ public partial class Desk {
                 priorWidgets.SetEquals(d.p.Layout.Keys)&&WidgetColor(d.p.Layout["clock"],"background")==originalClockColor,
                 "Saving in the gallery updates the persisted starter without creating or changing desktop widgets");
             d.editor.Close();d.p.StarterStyleOverrides.Remove(glassStarter);
+            d.CheckReadyWidgetStyles(name=>{measure();capture(name);});
             d.EditWidget("weather");measure();StudioTestClick(d.stage,"Элементы");measure();capture("37-weather-icons");d.editor.Close();
             d.ShowStudioLibrary();d.EditWidget("s12-mixer");measure();
             CheckStudio(d.editor!=null&&StudioTestChildren(d.stage).OfType<FrameworkElement>().Any(x=>x.Name=="PinnedWidgetPreview"),"1.2 mixer opens from the library in the standard editable inspector");

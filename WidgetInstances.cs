@@ -102,9 +102,164 @@ public partial class Desk {
             TrackBar=source.TrackBar,StudioMusicArt=source.StudioMusicArt,StudioMusicGlow=source.StudioMusicGlow,
             StudioMusicLight=source.StudioMusicLight,StudioLyrics=source.StudioLyrics,Pulse=(source.Pulse??new PulseOptions()).Copy(),
             CopyCalendarGrid=source.CopyCalendarGrid,CopyCalendarMonday=source.CopyCalendarMonday,CopyCalendarWeekends=source.CopyCalendarWeekends};
+        if(CanvasFlag(source,CanvasOutlineFlag)||CanvasFlag(source,PanelCleanGlassFlag)||PanelGlassBlurPercent(source)!=20)
+            CopyReadyPanelSurface(source,copy);
         CopyMusicInactiveBehavior(source,copy);if(source.Tasks!=null){copy.Tasks.ShowCompleted=source.Tasks.ShowCompleted;copy.Tasks.ShowProgress=source.Tasks.ShowProgress;}
         if(source.Markets!=null){copy.Markets.Columns=source.Markets.Columns;copy.Markets.ShowUpdated=source.Markets.ShowUpdated;copy.Markets.ShowUsd=source.Markets.ShowUsd;}
         return copy;
+    }
+    // Ready styles deliberately copy visual fields, not complete widget templates.
+    // Saved presets can also contain content, visibility rules, sizes and positions.
+    static void CopyReadyWidgetStyle(string kind,Placement style,Placement draft){
+        if(style==null||draft==null)return;
+        var source=(style.Look??new WidgetLook()).Copy();
+        if(draft.Look==null)draft.Look=new WidgetLook();
+        draft.Theme=style.Theme;
+        draft.Material=MaterialValues.Contains(style.Material)?style.Material:"Тема";
+        draft.MaterialOpacity=Double.IsNaN(style.MaterialOpacity)||Double.IsInfinity(style.MaterialOpacity)?1:Bound(style.MaterialOpacity,0,1);
+        draft.MaterialRadius=Double.IsNaN(style.MaterialRadius)||Double.IsInfinity(style.MaterialRadius)?16:
+            Bound(style.MaterialRadius,0,kind==CanvasPanelId?PanelGlassRadiusLimit:32);
+        draft.FollowsLibrarySurface=false;
+        draft.Look.Font=source.Font;
+        draft.Look.ElementFonts=new Dictionary<string,string>(source.ElementFonts);
+        draft.Look.Colors=source.Colors.Where(pair=>ValidAccent(pair.Value)).ToDictionary(pair=>pair.Key,pair=>pair.Value);
+        if(kind==CanvasPanelId){
+            CopyReadyPanelSurface(style,draft);
+            if(draft.Material!="Стекло")draft.Extra.Flags[PanelCleanGlassFlag]=false;
+        }
+    }
+    static void CopyReadyPanelSurface(Placement source,Placement target){
+        if(target.Extra==null)target.Extra=new Slot12Options();
+        target.Extra.Flags[CanvasOutlineFlag]=CanvasFlag(source,CanvasOutlineFlag);
+        target.Extra.Flags[PanelCleanGlassFlag]=CanvasFlag(source,PanelCleanGlassFlag)&&!CanvasFlag(source,CanvasOutlineFlag);
+        target.Extra.Numbers[PanelGlassBlurKey]=PanelGlassBlurPercent(source);
+    }
+    StackPanel ReadyWidgetStyles(string id,Action<Placement> apply){
+        var section=new StackPanel{Name="WidgetReadyStyles",Tag="widget-ready-styles"};
+        var hint=GuideText(L("Выберите стиль. Он сразу появится в предпросмотре. Размер, расположение и содержимое не меняются.",
+            "Choose a style to preview it. Size, position and content stay unchanged."),12,StudioMuted);
+        hint.TextWrapping=TextWrapping.Wrap;section.Children.Add(hint);
+        var selected=GuideText("",11,StudioMint);
+        selected.TextWrapping=TextWrapping.Wrap;selected.Margin=new Thickness(0,5,0,4);section.Children.Add(selected);
+        string kind=WidgetKind(id),presetKind=WidgetPresetSourceKind(id);
+        var choices=new List<Button>();
+        Action<string,string,Placement> add=(key,name,style)=>{
+            Button button=null;
+            button=StudioButton(name,()=>{
+                apply(style);
+                selected.Text=L("В предпросмотре: ","In preview: ")+name;
+                foreach(var option in choices){
+                    bool on=ReferenceEquals(option,button);
+                    option.Background=on?StudioSelected:StudioPanel;
+                    System.Windows.Automation.AutomationProperties.SetItemStatus(option,on?L("Выбран","Selected"):"");
+                }
+            });
+            button.Name=key;button.Tag=style;button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            button.Margin=new Thickness(0,2,0,3);button.Padding=new Thickness(9,7,9,7);
+            var row=new DockPanel{LastChildFill=true};
+            var sample=new Border{Width=34,Height=20,CornerRadius=new CornerRadius(5),Margin=new Thickness(0,0,8,0),
+                BorderBrush=StudioEdge,BorderThickness=new Thickness(1),VerticalAlignment=VerticalAlignment.Center};
+            var ink=ColorBrush(WidgetColor(style,"text")??"#ECF4FF");
+            string fillHex=WidgetColor(style,"background");
+            if(style.Material=="Прозрачный")fillHex=WidgetColor(style,"text")=="#172538"?"#E2EDF7":"#314359";
+            sample.Background=fillHex==null?(Brush)new LinearGradientBrush(ColorBrush("#273747").Color,ColorBrush("#546F85").Color,38):ColorBrush(fillHex);
+            sample.Child=new TextBlock{Text="Aa",Foreground=ink,FontSize=11,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            DockPanel.SetDock(sample,Dock.Left);row.Children.Add(sample);
+            row.Children.Add(new TextBlock{Text=name,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center});
+            button.Content=row;
+            System.Windows.Automation.AutomationProperties.SetName(button,name);
+            choices.Add(button);section.Children.Add(button);
+        };
+        Func<string,string,double,double,string,string,string,Placement> make=(material,theme,opacity,radius,fill,ink,accent)=>{
+            var style=StarterWidgetStyle("","", "", "",theme,material,radius,0,0,fill,ink,accent,null).Appearance;
+            style.MaterialOpacity=opacity;return style;
+        };
+        section.Children.Add(StudioTitle(L("Для любого виджета","For any widget"),14));
+        add("WidgetReadyStyleClearLight",L("Прозрачный · белый текст","Clear · light text"),make("Прозрачный","Glacier",0,15,null,"#F5F8FF","#CEDFF2"));
+        add("WidgetReadyStyleClearDark",L("Прозрачный · тёмный текст","Clear · dark text"),make("Прозрачный","Paper",0,15,null,"#172538","#384F6B"));
+        add("WidgetReadyStyleDark",L("Графит","Graphite"),make("Сплошной цвет","Midnight",1,16,"#202B39","#EAF0F8","#A8C3DF"));
+        add("WidgetReadyStylePaper",L("Светлая бумага","Light paper"),make("Сплошной цвет","Paper",1,16,"#F4F0E7","#262D3B","#4E6382"));
+        var glass=make("Стекло","Glacier",.82,22,null,"#F1F7FF","#C4DAF4");
+        if(kind==CanvasPanelId){glass.Extra.Flags[PanelCleanGlassFlag]=true;glass.Extra.Numbers[PanelGlassBlurKey]=30;}
+        add("WidgetReadyStyleGlass",kind==CanvasPanelId?L("Чистое стекло","Clean glass"):L("Стекло","Glass"),glass);
+        add("WidgetReadyStyleWallpaper",L("Под обои","Match wallpaper"),make("Под обои","Glacier",.78,18,null,null,null));
+        var tailored=BuiltInWidgetStyles().Where(item=>item.Kind==presetKind).ToArray();
+        if(tailored.Length>0){
+            section.Children.Add(StudioTitle(L("Для этого виджета","For this widget"),14));
+            foreach(var item in tailored)add("WidgetReadyStyleBuiltIn",item.Name,item.Appearance);
+        }
+        var personal=(p.SavedWidgetStyles??new List<SavedWidgetStyle>()).Where(item=>item!=null&&item.Appearance!=null&&item.Kind==presetKind).Take(WidgetStyleLimit).ToArray();
+        if(personal.Length>0){
+            section.Children.Add(StudioTitle(L("Мои сохранённые стили","My saved styles"),14));
+            foreach(var item in personal)add("WidgetReadyStylePersonal",item.Name,item.Appearance);
+        }
+        return section;
+    }
+    void CheckReadyWidgetStyles(Action<string> capture){
+        var source=new Placement{Theme="Paper",Material="Сплошной цвет",MaterialOpacity=.9,Width=800,Height=500,
+            X=900,Y=700,StudioLyrics=false,StudioAutoLyrics=false,Visible=false,Locked=false,MediaPath="fixture-source"};
+        source.Look.Font="Georgia";source.Look.Colors["text"]="#223344";
+        source.Look.Parts["caption"]=false;
+        var target=new Placement{Theme="Glacier",Material="Прозрачный",X=31,Y=42,Width=280,Height=130,
+            StudioLyrics=true,StudioAutoLyrics=true,Visible=true,Locked=true,MediaPath="fixture-retained"};
+        target.Extra.Flags[CanvasIconsFlag]=true;target.Look.Parts["caption"]=true;
+        CopyReadyWidgetStyle(CanvasPanelId,source,target);
+        CheckStudio(target.X==31&&target.Y==42&&target.Width==280&&target.Height==130&&target.Visible&&target.Locked&&
+            target.MediaPath=="fixture-retained"&&target.StudioLyrics&&target.StudioAutoLyrics&&target.Look.Parts["caption"]&&
+            CanvasFlag(target,CanvasIconsFlag)&&WidgetColor(target,"text")=="#223344"&&target.Look.Font=="Georgia",
+            "A ready style applies appearance without changing widget state, dimensions, content or selected elements");
+        target.Look.Colors["text"]="#112233";
+        CheckStudio(WidgetColor(source,"text")=="#223344","Ready styles do not mutate saved profiles");
+        var glassStyle=new Placement{Material="Стекло"};glassStyle.Extra.Flags[PanelCleanGlassFlag]=true;glassStyle.Extra.Numbers[PanelGlassBlurKey]=40;
+        var reloadedGlass=WidgetPresetAppearance(glassStyle);
+        CheckStudio(CanvasFlag(reloadedGlass,PanelCleanGlassFlag)&&PanelGlassBlurPercent(reloadedGlass)==40,
+            "Saved panel styles retain clean glass and blur");
+
+        var oldClock=p.Layout["clock"];string oldMaterial=oldClock.Material;
+        var style=new SavedWidgetStyle{Kind="clock",Id="ready-test-fixture",Name="Fixture ready style",Appearance=source};
+        WidgetStylePresets().Add(style);
+        try{
+            EditWidget("clock");
+            var workspace=stage.Children[1];
+            StudioTestClick(workspace,L("Готовые стили","Ready styles"));
+            var available=StudioTestChildren(workspace).OfType<Button>().ToArray();
+            CheckStudio(available.Count(item=>item.Name=="WidgetReadyStyleBuiltIn")>=3&&
+                available.Count(item=>item.Name=="WidgetReadyStylePersonal")==1,
+                "The real clock inspector exposes compatible built-in and personal styles");
+            available.Single(item=>item.Name=="WidgetReadyStylePersonal").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(oldClock.Material==oldMaterial,"Choosing a style only updates the draft");
+            capture("40-ready-styles");
+            StudioTestClick(workspace,L("Оформление","Appearance"));
+            var color=StudioTestChildren(workspace).OfType<TextBox>().Single(item=>item.Name=="WidgetBackgroundColorHex");
+            var material=StudioTestChildren(workspace).OfType<ComboBox>().Single(item=>ReferenceEquals(item.ItemsSource,MaterialValues));
+            CheckStudio(material.SelectedItem.Equals("Сплошной цвет")&&color.Text.Length==0,"Appearance controls synchronize with draft style");
+            editor.Close();
+            CheckStudio(oldClock.Material==oldMaterial,"Closing the inspector discards the selected draft style");
+
+            var saved=p.Layout["clock"].Draft();var frame=new Rect(saved.X,saved.Y,saved.Width,saved.Height);
+            try{
+                EditWidget("clock");workspace=stage.Children[1];
+                StudioTestClick(workspace,L("Готовые стили","Ready styles"));
+                StudioTestChildren(workspace).OfType<Button>().Single(item=>item.Name=="WidgetReadyStyleDark").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                StudioTestChildren(workspace).OfType<Button>().Single(item=>item.Name=="WidgetInspectorSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var applied=p.Layout["clock"];
+                CheckStudio(applied.Material=="Сплошной цвет"&&WidgetColor(applied,"background")=="#202B39"&&
+                    new Rect(applied.X,applied.Y,applied.Width,applied.Height)==frame,"Inspector Save applies the selected style without shifting or resizing the widget");
+                editor.Close();
+            }finally{p.Layout["clock"]=saved;ApplyTheme();}
+
+            foreach(string kind in new[]{"music","weather","calendar","media",CanvasPanelId}){
+                if(!p.Layout.ContainsKey(kind))continue;
+                EditWidget(kind);workspace=stage.Children[1];
+                StudioTestClick(workspace,L("Готовые стили","Ready styles"));
+                CheckStudio(StudioTestChildren(workspace).OfType<Button>().Any(item=>item.Name=="WidgetReadyStyleGlass"),
+                    "Ready styles are reachable for "+kind);
+                editor.Close();
+            }
+        }finally{
+            WidgetStylePresets().Remove(style);
+            if(editor!=null)editor.Close();
+        }
     }
     static StudioBlock WidgetPresetLayer(StudioBlock source){
         var layer=source.Copy();

@@ -104,7 +104,7 @@ public partial class Desk {
         .Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray());
     static readonly DataTemplate fontChoice=(DataTemplate)System.Windows.Markup.XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding}' FontFamily='{Binding}' Padding='2,3'/></DataTemplate>");
-    Action<string> AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor,out FrameworkElement fontSection){
+    Action<string> AddWidgetLook(StackPanel box,string id,Placement draft,Action redraw,Action<string> selectPreviewColor,out FrameworkElement fontSection,out Action refreshFromStyle){
         id=WidgetKind(id);
         if(draft.Look==null)draft.Look=new WidgetLook();
         var fontBody=new StackPanel();box.Children.Add(fontBody);fontSection=fontBody;
@@ -294,6 +294,13 @@ public partial class Desk {
         }
         var resetRole=StudioButton(L("Вернуть цвет темы","Reset to theme color"),()=>{if(role.SelectedIndex>=0)clearColor(descriptors[role.SelectedIndex][0]);});
         resetRole.Name="ResetSelectedWidgetColor";body.Children.Add(resetRole);
+        refreshFromStyle=()=>{
+            refreshTarget();
+            changing=true;
+            try{chip.Text=role.SelectedIndex>=0?(WidgetColor(draft,descriptors[role.SelectedIndex][0])??""):"";}
+            finally{changing=false;}
+            paintSwatch();
+        };
         return key=>{int i=Array.FindIndex(descriptors,x=>x[0]==key);if(i>=0)role.SelectedIndex=i;};
     }
     static void ApplyCalendarColorScheme(Placement draft,bool light){
