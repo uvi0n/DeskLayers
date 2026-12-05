@@ -193,8 +193,14 @@ public partial class Desk {
         if(!IsDesktop(shell)||GetWindowThreadProcessId(shell,out shellPid)==0)return new ZoneHost();
         var icons=ZoneFindChild(shell,"SHELLDLL_DefView",shellPid);
         if(icons!=IntPtr.Zero&&(GetWindowLong(shell,-20)&ZoneNoRedirection)!=0&&
-            (GetWindowLong(icons,-20)&ZoneLayered)!=0)
-            return new ZoneHost(shell,icons); // Windows 11 raised desktop: between icon view and wallpaper.
+            (GetWindowLong(icons,-20)&ZoneLayered)!=0){
+            // The raised DefView is itself a full-screen redirected surface. DWM can
+            // discard art underneath it even when the child accepts every WM_PAINT.
+            // Inside DefView, insertion below the real icon list preserves the icon
+            // hit targets but avoids the opaque outer surface. Never move Explorer's windows.
+            var list=ZoneFindChild(icons,"SysListView32",shellPid);
+            return list==IntPtr.Zero?new ZoneHost():new ZoneHost(icons,list);
+        }
         // Classic shell: a separate wallpaper WorkerW can already be present behind the icon host.
         // Never send undocumented requests to create it or reorder any Explorer window.
         bool passedIcons=false;
@@ -709,4 +715,109 @@ public partial class Desk {
         window.IsVisibleChanged+=(s,e)=>{if(!window.IsVisible){RemoveZoneSurface(window);RemoveCanvasOverhang(window);}};
         window.Closed+=(s,e)=>{RemoveZoneSurface(window);RemoveCanvasOverhang(window);};
     }
+
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(ZonePoint p);
+    [DllImport("dwmapi")] static extern int DwmFlush();
+    [DllImport("user32",EntryPoint="GetDC")] static extern IntPtr CompositionDC(IntPtr hwnd);
+    [DllImport("user32",EntryPoint="ReleaseDC")] static extern int ReleaseCompositionDC(IntPtr hwnd,IntPtr dc);
+    static bool IsClearDesktopTestPoint(ZonePoint at){
+        var hwnd=WindowFromPoint(at);
+        var root=hwnd==IntPtr.Zero?IntPtr.Zero:GetAncestor(hwnd,2);
+        return IsDesktop(root);
+    }
+    static void ZoneCompositorWait(){
+        var frame=new DispatcherFrame();
+        var timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(220)};
+        timer.Tick+=(s,e)=>{timer.Stop();frame.Continue=false;};
+        timer.Start();Dispatcher.PushFrame(frame);DwmFlush();
+    }
+    static System.Drawing.Color CompositedPixel(ZonePoint at){
+        using(var b=new System.Drawing.Bitmap(1,1,System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
+            using(var g=System.Drawing.Graphics.FromImage(b)){
+                var screen=CompositionDC(IntPtr.Zero);
+                if(screen==IntPtr.Zero)throw new InvalidOperationException("No screen DC");
+                var target=g.GetHdc();
+                try{if(!BitBlt(target,0,0,1,1,screen,at.X,at.Y,0x40cc0020))throw new InvalidOperationException("No composited test pixel");}
+                finally{g.ReleaseHdc(target);ReleaseCompositionDC(IntPtr.Zero,screen);}
+            }
+            return b.GetPixel(0,0);
+        }
+    }
+    static ZonePoint ChooseZoneTestPoint(){
+        foreach(var display in System.Windows.Forms.Screen.AllScreens){
+            var work=display.WorkingArea;
+            for(int y=work.Top+75;y<work.Bottom-40;y+=47)for(int x=work.Right-55;x>work.Left+40;x-=53){
+                var center=new ZonePoint{X=x,Y=y};
+                if(IsClearDesktopTestPoint(new ZonePoint{X=x-17,Y=y-11})&&
+                    IsClearDesktopTestPoint(center)&&IsClearDesktopTestPoint(new ZonePoint{X=x+17,Y=y+11}))
+                    return center;
+            }
+        }
+        throw new InvalidOperationException("No uncovered part of the Windows desktop; keep a corner visible during this test.");
+    }
+    static bool ZoneNearPixel(System.Drawing.Color measured,Color expected,int tolerance){
+        return Math.Abs(measured.R-expected.R)<=tolerance&&Math.Abs(measured.G-expected.G)<=tolerance&&
+            Math.Abs(measured.B-expected.B)<=tolerance;
+    }
+    static Color ZoneBlendColor(Color fg,System.Drawing.Color bg,double a){
+        return Color.FromRgb((byte)Math.Round(fg.R*a+bg.R*(1-a)),(byte)Math.Round(fg.G*a+bg.G*(1-a)),(byte)Math.Round(fg.B*a+bg.B*(1-a)));
+    }
+    // A native handle can pass every z-order/paint check and still be absent from
+    // the composed desktop. Sample only synthetic fixture pixels, never screenshots.
+    static void RunZoneCompositorSmoke(string path){
+        if(!System.IO.Path.IsPathRooted(path))return;
+        var report=new List<string>();
+        try{
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var host=FindZoneHost();
+            if(host.Parent==IntPtr.Zero)throw new InvalidOperationException("No compatible shell host");
+            if(host.Icons!=IntPtr.Zero&&(DesktopWindowClass(host.Parent)!="SHELLDLL_DefView"||DesktopWindowClass(host.Icons)!="SysListView32"))
+                throw new InvalidOperationException("The panel must be inside Explorer's raised icon view, not behind its full-screen surface.");
+            var point=ChooseZoneTestPoint();
+            var bounds=new ZoneRect{Left=point.X-20,Top=point.Y-14,Right=point.X+20,Bottom=point.Y+14};
+            var baseline=CompositedPixel(point);
+            var art=new Border{Width=40,Height=28};
+            art.Measure(new Size(40,28));art.Arrange(new Rect(0,0,40,28));
+            var green=Color.FromRgb(19,237,97);
+            var red=Color.FromRgb(241,35,132);
+            using(var zone=CreateZoneSurface(host,art)){
+                if(zone==null)throw new InvalidOperationException("No native panel");
+                Action<Brush,Color,int,string> check=(brush,tone,tolerance,phase)=>{
+                    art.Background=brush;zone.MarkDirty();
+                    if(!PositionZoneSurface(zone,host.Icons,bounds)||!ZoneFrameReady(zone,host,host.Icons,bounds))
+                        throw new InvalidOperationException("Native placement failed: "+phase);
+                    RepaintRedirectedZone(zone);ZoneCompositorWait();
+                    if(!IsClearDesktopTestPoint(point)||WindowFromPoint(point)==zone.Handle)
+                        throw new InvalidOperationException("Desktop was covered or the panel intercepted clicks.");
+                    var sample=CompositedPixel(point);
+                    if(!ZoneNearPixel(sample,tone,tolerance))throw new InvalidOperationException("Composited pixel incorrect: "+phase+" "+sample.ToArgb().ToString("X"));
+                    report.Add("PASS "+phase);
+                };
+                check(new SolidColorBrush(green),green,6,"solid background visible below icons");
+                check(new SolidColorBrush(red),red,6,"live background color change");
+                ShowWindow(zone.Handle,0);ZoneCompositorWait();
+                check(new SolidColorBrush(green),green,6,"background reappears after hide and show");
+                var glass=new Placement{Material="Стекло",MaterialOpacity=.55};
+                check(DesktopPanelGlassFill(new SolidColorBrush(red),glass,true),ZoneBlendColor(red,baseline,.55),12,"clean glass alpha on actual desktop");
+                check(Brushes.Transparent,Color.FromRgb(baseline.R,baseline.G,baseline.B),9,"fully clear mode is still clear");
+                check(new SolidColorBrush(green),green,6,"switch from clear back to solid");
+                if(host.Icons!=IntPtr.Zero){
+                    var label=new TextBlock{Text="Slot",Foreground=Brushes.White,FontSize=18,FontWeight=FontWeights.Bold};
+                    art.Child=label;art.Measure(new Size(40,28));art.Arrange(new Rect(0,0,40,28));
+                    var labelRaster=RenderZoneCaptionBitmap(label,40,28);
+                    var data=new byte[40*28*4];labelRaster.CopyPixels(data,40*4,0);
+                    var pixel=Enumerable.Range(0,40*28).First(i=>data[i*4+3]>245);
+                    if(!PositionZoneCaption(host,art,label,bounds,ref zone.HeadingLayer)||zone.HeadingLayer==null||
+                        !IsZoneAboveIcons(zone.HeadingLayer.Handle,host.Icons))
+                        throw new InvalidOperationException("Label did not attach above icons");
+                    ZoneCompositorWait();
+                    var whiteAt=new ZonePoint{X=bounds.Left+pixel%40,Y=bounds.Top+pixel/40};
+                    if(!ZoneNearPixel(CompositedPixel(whiteAt),Colors.White,20))throw new InvalidOperationException("Caption not present in the composed desktop");
+                    report.Add("PASS caption visible above icon list while the background stays below it");
+                }
+            }
+        }catch(Exception e){report.Add("FAIL: "+e.Message);Environment.ExitCode=1;}
+        finally{System.IO.File.WriteAllLines(path,report);}
+    }
+
 }

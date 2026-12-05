@@ -223,6 +223,7 @@ public partial class Desk {
     }
     [STAThread] public static void Main(string[] args){
         if(args.Length==2&&args[0]=="--desktop-icons-smoke"){RunDesktopIconPreviewSmoke(args[1]);return;}
+        if(args.Length==2&&args[0]=="--zone-compositor-smoke"){RunZoneCompositorSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--desktop-zone-smoke"){RunNativeZoneSmoke(args[1]);return;}
         if(args.Length==2&&args[0]=="--track-credits-smoke"){
             System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
