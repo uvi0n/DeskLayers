@@ -58,6 +58,7 @@ public partial class Desk {
         var w=new Window {Title=DisplayName(id)};editor=w;
         w.Closed+=(sender,args)=>{if(ReferenceEquals(editor,w))editor=null;};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
+        if(!presetMode&&kind==CanvasPanelId)AddBakedPanelActions(box,()=>id,true);
         box.Children.Add(StudioTitle(L("Тема виджета","Widget theme"),15));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
