@@ -143,6 +143,8 @@ public partial class Desk {
         if(preset==null||preset.Appearance==null||String.IsNullOrEmpty(preset.Kind)||
             !p.Layout.TryGetValue(preset.Kind,out template)||template==null)return null;
         var copy=WidgetPresetAppearance(preset.Appearance);
+        if(preset.Kind=="music"&&preset.Id=="starter-glass"&&!WidgetStylePresets().Contains(preset))
+            copy.StudioAutoLyrics=copy.StudioLyrics&&template.StudioAutoLyrics;
         copy.X=template.X;copy.Y=template.Y;
         var layers=preset.Kind=="custom"&&preset.Layers!=null?preset.Layers.Where(x=>x!=null).Take(BuilderLayerLimit).Select(WidgetPresetLayer).ToArray():null;
         return CreateWidgetReplica(preset.Kind,copy,null,layers,WidgetPresetName(preset.Name));
@@ -160,7 +162,7 @@ public partial class Desk {
     }
     bool ApplyWidgetPresetEdit(SavedWidgetStyle preset,Placement edited,bool personal){
         if(preset==null||edited==null)return false;
-        if(!personal)return SpawnWidgetStyle(new SavedWidgetStyle{Kind=preset.Kind,Name=preset.Name,Appearance=edited,Layers=preset.Layers})!=null;
+        if(!personal)return SpawnWidgetStyle(new SavedWidgetStyle{Id=preset.Id,Kind=preset.Kind,Name=preset.Name,Appearance=edited,Layers=preset.Layers})!=null;
         if(!WidgetStylePresets().Contains(preset))return false;
         var old=preset.Appearance;preset.Appearance=WidgetPresetAppearance(edited);
         if(SaveProfile()||IsDesignSelfTest)return true;
@@ -200,7 +202,7 @@ public partial class Desk {
         month.Look.Colors["calendar-neighbor"]="#82736B";month.Look.Colors["calendar-today-marker"]="#B52D3C";
         var glass=StarterWidgetStyle("glass","music",L("Стеклянный альбом","Glass album"),"Segoe UI Variable","Glacier","Стекло",23,340,380,null,"#F0F6FF","#9BDBFF","#6A91BD");
         var player=glass.Appearance;player.Look.PlayerLayout="cover";player.Look.MusicCoverRound=18;
-        player.StudioLyrics=false;player.Player=false;player.Volume=false;player.Look.WaveOn=false;
+        player.StudioLyrics=true;player.Player=false;player.Volume=false;player.Look.WaveOn=false;
         var hud=StarterWidgetStyle("hud","music",L("Музыкальный HUD","Music HUD"),"Consolas","Glacier",clear,0,420,116,null,"#EFF5FF","#BDD6F2",null);
         var terminal=hud.Appearance;terminal.Look.PlayerLayout="compact";terminal.Look.MusicCoverRound=0;terminal.Look.TransportStyle="square";
         terminal.StudioLyrics=false;terminal.StudioMusicGlow=false;terminal.Player=false;terminal.Volume=false;terminal.Look.WaveOn=false;
@@ -421,7 +423,7 @@ public partial class Desk {
         readonly TextBlock elapsed=Label("",11,white),total=Label("",11,white),teaser=Label("",12,white);
         readonly Button previous,toggle,next,mute;
         readonly Grid timeline=new Grid();
-        readonly Slider seek=new Slider{Minimum=0,Maximum=1,SmallChange=.025,LargeChange=.1,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,0)};
+        readonly MusicSeekBar seek=new MusicSeekBar();
         readonly DockPanel volume;
         readonly Slider volumeSlider;
         readonly StackPanel lyricArea=new StackPanel();
@@ -445,8 +447,7 @@ public partial class Desk {
             timeline.ColumnDefinitions.Add(new ColumnDefinition());
             timeline.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
             timeline.Children.Add(elapsed);Grid.SetColumn(seek,1);timeline.Children.Add(seek);Grid.SetColumn(total,2);timeline.Children.Add(total);
-            System.Windows.Automation.AutomationProperties.SetName(seek,L("Позиция в треке","Track position"));
-            seek.PreviewMouseLeftButtonUp+=(sender,args)=>Seek();seek.KeyUp+=(sender,args)=>{if(args.Key==Key.Left||args.Key==Key.Right||args.Key==Key.Home||args.Key==Key.End)Seek();};
+            seek.PositionCommit=desk.BeginMusicSeek;
             teaser.Opacity=.5;teaser.TextWrapping=TextWrapping.Wrap;lyricArea.Children.Add(teaser);lyricArea.Children.Add(lyrics);
             lyricArea.SizeChanged+=(sender,args)=>lyrics.FitWithin(Math.Max(1,lyricArea.ActualWidth),Pos.Look!=null&&LyricRegionHeight(Pos)>0?LyricRegionHeight(Pos):320);
             speaker=new System.Windows.Shapes.Path{Data=SpeakerOffGeometry,StrokeThickness=1.6,Stretch=Stretch.Uniform,Width=14,Height=14};
@@ -459,12 +460,6 @@ public partial class Desk {
             window.IsVisibleChanged+=(sender,args)=>SyncCoverPulse();
         }
         void WriteVolume(){if(volumeSlider.IsEnabled)desk.StoreVolume(desk.CurrentVolumeSource(),volumeSlider.Value);}
-        async void Seek(){
-            var item=desk.session;if(item==null||!desk.canSeek)return;
-            var fraction=Bound(seek.Value,0,1);
-            try{var times=item.GetTimelineProperties();await item.TryChangePlaybackPositionAsync(times.StartTime.Ticks+(long)((times.EndTime-times.StartTime).Ticks*fraction));}
-            catch(Exception){}desk.UpdatePlayer();
-        }
         void ApplyCoverRoles(){
             var pos=Pos;
             ink=WidgetBrush(pos,"text",desk.ThemeWidgetInk(pos));accent=desk.ThemeWidgetAccent(pos);transportInk=WidgetBrush(pos,"transport",ink);
@@ -529,7 +524,7 @@ public partial class Desk {
             string timeFormat=duration>=3600?@"h\:mm\:ss":@"m\:ss";
             elapsed.Text=duration>0?TimeSpan.FromSeconds(Bound(seconds,0,duration)).ToString(timeFormat):"";
             total.Text=duration>0?desk.duration.ToString(timeFormat):"";
-            if(!seek.IsMouseCaptureWithin)seek.Value=duration>0?Bound(seconds/duration,0,1):0;
+            if(!seek.Scrubbing)seek.Value=duration>0?Bound(seconds/duration,0,1):0;
             volume.Visibility=ShowIf(pos.Volume);
             lastVolume=desk.session!=null?desk.volumePaintedLevel:null;if(lastVolume.HasValue&&!volumeSlider.IsMouseCaptureWithin)volumeSlider.Value=lastVolume.Value;
             mute.IsEnabled=volumeSlider.IsEnabled=lastVolume.HasValue;
@@ -813,6 +808,24 @@ public partial class Desk {
             catalog.GroupBy(x=>x.Kind).Count()==3&&!catalog.Any(ForgetWidgetStyle),
             "Eight independent ready-made styles span clocks, a calendar and music, and are not deletable personal presets");
         CheckTriptychHud(catalog.Single(x=>x.Id=="starter-triptych"));
+        var glass=catalog.Single(x=>x.Id=="starter-glass");
+        var template=p.Layout["music"];bool auto=template.StudioAutoLyrics;
+        try{
+            CheckStudio(glass.Appearance.StudioLyrics,"Glass Album visibly enables lyrics by default");
+            foreach(bool allowed in new[]{false,true}){
+                template.StudioAutoLyrics=allowed;
+                string glassId=SpawnWidgetStyle(glass);
+                CheckStudio(glassId!=null&&p.Layout[glassId].StudioLyrics&&p.Layout[glassId].StudioAutoLyrics==allowed,
+                    "Glass Album inherits existing automatic lyrics permission without creating an opt-in");
+                RemoveWidgetCopy(glassId);
+            }
+            var disabled=glass.Appearance.Draft();disabled.StudioLyrics=false;
+            var custom=new SavedWidgetStyle{Kind=glass.Kind,Name=glass.Name,Id=glass.Id,Appearance=disabled};
+            string disabledId=SpawnWidgetStyle(custom);
+            CheckStudio(disabledId!=null&&!p.Layout[disabledId].StudioLyrics&&!p.Layout[disabledId].StudioAutoLyrics,
+                "Glass Album custom off state survives adding");
+            RemoveWidgetCopy(disabledId);
+        }finally{template.StudioAutoLyrics=auto;}
         var ink=catalog.Single(x=>x.Id=="starter-ink");var hud=catalog.Single(x=>x.Id=="starter-hud");
         CheckStudio(ink.Appearance.Look.ClockLayout=="weekday-hero"&&MusicLayoutKey(hud.Appearance)=="compact"&&
             MusicCoverRoundPercent(hud.Appearance)==0,"Reference-inspired clock and music presets use the intended production layout");

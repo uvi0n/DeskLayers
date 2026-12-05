@@ -287,12 +287,12 @@ public partial class Desk {
         if(fullscreenPaused||quitting)return;
         var pos=p.Layout["music"];
         title.Visibility=ShowIf(pos.Title);artist.Visibility=ShowIf(pos.Artist);playerName.Visibility=ShowIf(pos.Player);
-        ApplyMusicTimelineMetrics(timeline,elapsed,(FrameworkElement)track.Parent,endTime,pos.Time,pos.TrackBar);
+        ApplyMusicTimelineMetrics(timeline,elapsed,track,endTime,pos.Time,pos.TrackBar);
         transport.Visibility=ShowIf(pos.Controls);volume.Visibility=ShowIf(pos.Volume);RefreshMiniPlayerState(transport);
         var sourceSession=session;
         UpdateVolumePolling(sourceSession!=null&&!WidgetsSuppressed&&(pos.Visible&&pos.Volume||ReplicaMusicUsesVolume()));
         if(sourceSession==null){
-            previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=false;canSeek=playing=false;
+            previous.IsEnabled=toggle.IsEnabled=next.IsEnabled=track.IsEnabled=false;canSeek=playing=false;
             RefreshMusicVisualizer(pos,null);
             progress.Stop();duration=position=TimeSpan.Zero;sampled=default(DateTimeOffset);
             playerName.Text="";RefreshMusicInactivity();PaintTime();PaintVolume(null);RefreshMusicScenery();return;
@@ -312,6 +312,7 @@ public partial class Desk {
         RefreshMusicInactivity();PaintTime();
         var refresh=TimeSpan.FromMilliseconds(!pos.StudioLyrics&&!AnyReplicaLyrics(false)?1000:LyricStyle(pos)=="karaoke"||ReplicaFastLyrics()?90:160);
         if(progress.Interval!=refresh)progress.Interval=refresh;
+        track.IsEnabled=canSeek;
         bool needsProgress=playing&&!WidgetsSuppressed&&(pos.Visible&&(pos.Time||pos.TrackBar||pos.StudioLyrics)||ReplicaMusicNeedsProgress());
         if(needsProgress&&!progress.IsEnabled)progress.Start();
         else if(!needsProgress&&progress.IsEnabled)progress.Stop();
@@ -323,14 +324,14 @@ public partial class Desk {
         PaintReplicaMusic(seconds);
         if(duration.TotalSeconds<=0){
             if(elapsed.Text!=""||endTime.Text!=""){elapsed.Text="";endTime.Text="";}
-            if(dragSource==null&&track.Value!=0)track.Value=0;
+            if(!track.Scrubbing&&track.Value!=0)track.Value=0;
             return;
         }
         var cursor=TimeSpan.FromSeconds(Math.Max(0,Math.Min(duration.TotalSeconds,seconds)));
         string format=duration.TotalHours>=1?@"h\:mm\:ss":@"m\:ss";
         string current=cursor.ToString(format),total=duration.ToString(format);
         if(elapsed.Text!=current)elapsed.Text=current;if(endTime.Text!=total)endTime.Text=total;
-        if(dragSource==null)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
+        if(!track.Scrubbing)track.Value=cursor.TotalSeconds/duration.TotalSeconds;
     }
 }
 

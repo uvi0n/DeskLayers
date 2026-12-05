@@ -117,25 +117,29 @@ public partial class Desk {
         updateSwatch();
     }
     Grid timeline;
-    ProgressBar track;
+    MusicSeekBar track;
     TextBlock endTime;
-    GlobalSystemMediaTransportControlsSession dragSource;
     bool canSeek;
+    // Pin each seek gesture to its originating media session; a player switch cannot seek the next source.
+    Action<double> BeginMusicSeek(){
+        var source=session;
+        if(!canSeek||source==null)return null;
+        return async fraction=>{
+            if(source!=session||!canSeek)return;
+            try{
+                var t=source.GetTimelineProperties();
+                if(t.EndTime>t.StartTime)
+                    await source.TryChangePlaybackPositionAsync(t.StartTime.Ticks+(long)((t.EndTime-t.StartTime).Ticks*fraction));
+            }catch(Exception){}
+            UpdatePlayer();
+        };
+    }
     void BuildTimeline(StackPanel parent){
         timeline=new Grid {Margin=new Thickness(0,5,0,6)};
         timeline.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});timeline.ColumnDefinitions.Add(new ColumnDefinition());timeline.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
         elapsed=Label("",11,white);endTime=Label("",11,white);Grid.SetColumn(endTime,2);
-        var hit=new Border {Height=22,Background=Brushes.Transparent,Margin=new Thickness(7,0,7,0),Focusable=true};
-        track=new ProgressBar {Minimum=0,Maximum=1,Height=5,Foreground=Brushes.White,Background=ColorBrush("#697380"),BorderThickness=new Thickness(0),VerticalAlignment=VerticalAlignment.Center};
-        track.Template=(ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ProgressBar'><Grid Name='PART_Track'><Border Background='{TemplateBinding Background}' CornerRadius='3'/><Border Name='PART_Indicator' HorizontalAlignment='Left' Background='{TemplateBinding Foreground}' CornerRadius='3'/></Grid></ControlTemplate>");
-        hit.Child=track;Grid.SetColumn(hit,1);timeline.Children.Add(elapsed);timeline.Children.Add(hit);timeline.Children.Add(endTime);parent.Children.Add(timeline);
-        Action<MouseEventArgs> preview=e=>track.Value=Math.Max(0,Math.Min(1,e.GetPosition(hit).X/Math.Max(1,hit.ActualWidth)));
-        hit.MouseLeftButtonDown+=(s,e)=>{if(canSeek){dragSource=session;hit.CaptureMouse();preview(e);}e.Handled=true;};
-        hit.MouseMove+=(s,e)=>{if(hit.IsMouseCaptured)preview(e);};
-        hit.MouseLeftButtonUp+=async (s,e)=>{if(!hit.IsMouseCaptured)return;var source=dragSource;double fraction=track.Value;hit.ReleaseMouseCapture();e.Handled=true;
-            if(source==null || source!=session || !canSeek)return;
-            try{var t=source.GetTimelineProperties();long target=t.StartTime.Ticks+(long)((t.EndTime-t.StartTime).Ticks*fraction);await source.TryChangePlaybackPositionAsync(target);}catch(Exception){}UpdatePlayer();};
-        hit.LostMouseCapture+=(s,e)=>{dragSource=null;};
+        track=new MusicSeekBar{Foreground=Brushes.White,IsEnabled=false,PositionCommit=BeginMusicSeek};
+        Grid.SetColumn(track,1);timeline.Children.Add(elapsed);timeline.Children.Add(track);timeline.Children.Add(endTime);parent.Children.Add(timeline);
     }
     static Brush PixelPaper(){
         var drawing=new DrawingGroup();

@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 
 public partial class Desk {
@@ -360,6 +362,69 @@ public partial class Desk {
         if(liveMusicLyrics!=null)height+=Math.Max(liveMusicLyrics.DesiredSize.Height,lyricHeight==0?0:Math.Max(36,lyricHeight)+(ShowMusicLyricsDivider(pos)?23:3));
         return Math.Max(48,height*(pos.Scale>0?pos.Scale:p.Scale));
     }
+    // Keep progress appearance independent of slider chrome and shared by live widgets and previews.
+    const string MusicTimelineBackground="#68717D";
+    const string MusicTimelineXamlNs="http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    const string MusicTimelineProgressMarkup="<ControlTemplate TargetType='ProgressBar'><Grid Name='PART_Track' ClipToBounds='True'>"+
+        "<Border Name='MusicTimelineRemainder' Background='{TemplateBinding Background}' CornerRadius='3'/>"+
+        "<Border Name='PART_Indicator' HorizontalAlignment='Left' Background='{TemplateBinding Foreground}' CornerRadius='3'/></Grid></ControlTemplate>";
+    static readonly Lazy<ControlTemplate> musicProgressTemplate=new Lazy<ControlTemplate>(()=>
+        (ControlTemplate)XamlReader.Parse(MusicTimelineProgressMarkup.Replace("<ControlTemplate ","<ControlTemplate xmlns='"+MusicTimelineXamlNs+"' ")));
+    static readonly Lazy<ControlTemplate> musicSeekTemplate=new Lazy<ControlTemplate>(()=>
+        (ControlTemplate)XamlReader.Parse("<ControlTemplate xmlns='"+MusicTimelineXamlNs+"' TargetType='Slider'><Grid Background='Transparent'>"+
+            "<ProgressBar IsHitTestVisible='False' Height='5' VerticalAlignment='Center' Background='{TemplateBinding Background}' Foreground='{TemplateBinding Foreground}' "+
+            "Minimum='{TemplateBinding Minimum}' Maximum='{TemplateBinding Maximum}' Value='{TemplateBinding Value}'><ProgressBar.Template>"+
+            MusicTimelineProgressMarkup+"</ProgressBar.Template></ProgressBar>"+
+            "<Border Name='KeyboardCue' Visibility='Collapsed' CornerRadius='4' BorderThickness='1' BorderBrush='{TemplateBinding Foreground}' Opacity='.6' IsHitTestVisible='False'/>"+
+            "</Grid><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='KeyboardCue' Property='Visibility' Value='Visible'/></Trigger>"+
+            "</ControlTemplate.Triggers></ControlTemplate>"));
+    sealed class MusicSeekBar : Slider {
+        public Func<Action<double>> PositionCommit;
+        Action<double> dragCommit;
+        public bool Scrubbing {get{return dragCommit!=null&&IsMouseCaptured;}}
+        public MusicSeekBar(){
+            Minimum=0;Maximum=1;SmallChange=.025;LargeChange=.1;Height=22;
+            VerticalAlignment=VerticalAlignment.Center;Background=ColorBrush(MusicTimelineBackground);
+            Template=musicSeekTemplate.Value;
+            System.Windows.Automation.AutomationProperties.SetName(this,L("Позиция в треке","Track position"));
+        }
+        void SeekToPointer(MouseEventArgs e){Value=Bound(e.GetPosition(this).X/Math.Max(1,ActualWidth),0,1);}
+        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e){
+            var action=PositionCommit==null?null:PositionCommit();
+            if(IsEnabled&&action!=null&&CaptureMouse()){dragCommit=action;Focus();SeekToPointer(e);}
+            e.Handled=true;
+        }
+        protected override void OnPreviewMouseMove(MouseEventArgs e){
+            if(!Scrubbing)return;
+            SeekToPointer(e);e.Handled=true;
+        }
+        protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e){
+            if(!Scrubbing)return;
+            SeekToPointer(e);
+            var action=dragCommit;double value=Value;
+            ReleaseMouseCapture();e.Handled=true;
+            action(value);
+        }
+        protected override void OnLostMouseCapture(MouseEventArgs e){dragCommit=null;base.OnLostMouseCapture(e);}
+        public bool SeekByKey(Key key){
+            double value;
+            switch(key){
+                case Key.Left:case Key.Down:value=Value-SmallChange;break;
+                case Key.Right:case Key.Up:value=Value+SmallChange;break;
+                case Key.PageDown:value=Value-LargeChange;break;
+                case Key.PageUp:value=Value+LargeChange;break;
+                case Key.Home:value=Minimum;break;
+                case Key.End:value=Maximum;break;
+                default:return false;
+            }
+            var action=PositionCommit==null?null:PositionCommit();
+            if(IsEnabled&&action!=null){Value=Bound(value,Minimum,Maximum);action(Value);}
+            return true;
+        }
+        protected override void OnPreviewKeyDown(KeyEventArgs e){
+            if(SeekByKey(e.Key))e.Handled=true;else base.OnPreviewKeyDown(e);
+        }
+    }
     const double MusicTimestampGap=5;
     static void ApplyMusicTimelineMetrics(Grid row,TextBlock elapsed,FrameworkElement bar,TextBlock end,bool showTime,bool showBar){
         row.Visibility=ShowIf(showTime||showBar);
@@ -379,7 +444,7 @@ public partial class Desk {
         row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         var elapsed=Label("0:57",11,ink);row.Children.Add(MarkDraftRole(elapsed,"timestamps timeline accent"));
         var end=Label("2:30",11,ink);Grid.SetColumn(end,2);row.Children.Add(MarkDraftRole(end,"timestamps timeline accent"));
-        var progress=new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=5,Foreground=ink};
+        var progress=new ProgressBar{Minimum=0,Maximum=150,Value=57,Height=5,Foreground=ink,Background=ColorBrush(MusicTimelineBackground),Template=musicProgressTemplate.Value};
         Grid.SetColumn(progress,1);row.MinHeight=draft.TrackBar?22:0;row.Children.Add(progress);
         ApplyMusicTimelineMetrics(row,elapsed,progress,end,draft.Time,draft.TrackBar);return row;
     }
@@ -503,7 +568,7 @@ public partial class Desk {
             pos.Look.MusicSourcePosition="under-wave";pos.Look.WaveOn=false;ApplyMusicLayout(pos);
             CheckStudio(ReferenceEquals(playerName.Parent,liveMusicHeader),"Disabled wave falls back to the existing name placement");
             elapsed.Text="0:57";endTime.Text="2:30";
-            var seekHost=(FrameworkElement)track.Parent;
+            var seekHost=track;
             ApplyMusicTimelineMetrics(timeline,elapsed,seekHost,endTime,true,true);
             CheckMusicTimestampGeometry(timeline,elapsed,seekHost,endTime,"live");
             var copyTimeline=StudioTestChildren(copyBody).OfType<Grid>().Single(g=>g.Children.OfType<Slider>().Any());
@@ -513,6 +578,29 @@ public partial class Desk {
             var previewTimeline=(Grid)MusicTimelinePreview(draft,Brushes.White);
             var previewTimes=previewTimeline.Children.OfType<TextBlock>().ToArray();
             CheckMusicTimestampGeometry(previewTimeline,previewTimes[0],previewTimeline.Children.OfType<ProgressBar>().Single(),previewTimes[1],"preview");
+            var copySeek=copyTimeline.Children.OfType<MusicSeekBar>().Single();
+            var previewSeek=previewTimeline.Children.OfType<ProgressBar>().Single();
+            foreach(var bar in new[]{track,copySeek}){
+                double before=bar.Value;
+                bar.Value=.42;bar.ApplyTemplate();
+                var root=(FrameworkElement)VisualTreeHelper.GetChild(bar,0);
+                var progress=((Grid)root).Children.OfType<ProgressBar>().Single();
+                progress.ApplyTemplate();
+                CheckStudio(bar.Focusable&&bar.Height>=22&&progress.Height==5&&
+                    Math.Abs(progress.Value-.42)<.00001&&progress.Template.FindName("PART_Indicator",progress) is Border&&
+                    bar.Template.FindName("PART_Track",bar)==null,"Live and copied track widgets use a full hit target with a fill and no square knob");
+                bar.Value=before;
+            }
+            double committed=-1;var keyboardFixture=new MusicSeekBar{Value=.5,PositionCommit=()=>value=>committed=value};
+            CheckStudio(keyboardFixture.SeekByKey(Key.Right)&&Math.Abs(committed-.525)<.00001&&
+                keyboardFixture.SeekByKey(Key.PageDown)&&Math.Abs(committed-.425)<.00001&&
+                keyboardFixture.SeekByKey(Key.End)&&committed==1&&keyboardFixture.SeekByKey(Key.Home)&&committed==0&&
+                !keyboardFixture.SeekByKey(Key.Tab),"Knobless seek supports stepping, endpoints, and standard Tab traversal");
+            keyboardFixture.IsEnabled=false;
+            CheckStudio(keyboardFixture.SeekByKey(Key.End)&&committed==0,"Unavailable seek cannot send playback changes");
+            previewSeek.ApplyTemplate();
+            CheckStudio(previewSeek.Height==5&&previewSeek.Template.FindName("PART_Indicator",previewSeek) is Border,
+                "Preview timeline uses the same rounded fill");
             ApplyMusicTimelineMetrics(timeline,elapsed,seekHost,endTime,false,true);
             CheckStudio(elapsed.Visibility==Visibility.Collapsed&&endTime.Visibility==Visibility.Collapsed&&timeline.ColumnDefinitions[0].MinWidth==0&&
                 timeline.ColumnDefinitions[2].MinWidth==0&&seekHost.Margin.Left==0&&seekHost.Margin.Right==0,"Hiding times gives the seekbar the complete row");
