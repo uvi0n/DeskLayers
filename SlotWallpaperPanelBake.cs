@@ -160,8 +160,8 @@ public partial class Desk {
         if(bakedPanelState==null)return;
         try{EndBakedPanel(true);}catch(Exception){}
     }
-    async System.Threading.Tasks.Task<string> BakeSelectedPanel(string id){
-        if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null||DesktopDraftCount()!=0)
+    async System.Threading.Tasks.Task<string> BakeSelectedPanel(string id,bool useSavedPosition=false){
+        if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null||(!useSavedPosition&&DesktopDraftCount()!=0))
             return L("Сохрани раскладку и выбери одну стеклянную панель под значками.","Save the layout and select one glass panel behind the icons.");
         if(!BakedPanelStaticDesktop())return L("Нужны статичные обои Windows. Слайд-шоу и Wallpaper Engine не меняю.","Use a static Windows wallpaper. Slideshows and Wallpaper Engine are not changed.");
         Window win;
@@ -234,8 +234,8 @@ public partial class Desk {
     void AddBakedPanelActions(StackPanel host,Func<string> selection,bool widgetSettings=false){
         var controls=new StackPanel{Margin=new Thickness(0,8,0,4)};
         if(widgetSettings)controls.Children.Add(StudioTitle(L("Стекло под значками","Glass behind icons"),15));
-        var caption=GuideText(widgetSettings? L("Включи «Стекло» и «Под значками Windows», затем сохрани настройки. Работает со статичными обоями Windows.",
-            "Choose Glass and Behind Windows icons, then save your settings. Works with static Windows wallpaper."):
+        var caption=GuideText(widgetSettings? L("Работает со статичными обоями Windows. Использует сохранённое положение панели. Если менял оформление, сначала нажми «Сохранить».",
+            "Works with static Windows wallpaper and uses the saved panel position. Save any appearance changes first."):
             L("Стекло без вырезов: доступно для статичных обоев Windows. Исходник можно вернуть.",
             "Cutout-free glass for static Windows wallpaper. The original can be restored."),11,StudioMuted);
         caption.TextWrapping=TextWrapping.Wrap;
@@ -254,7 +254,7 @@ public partial class Desk {
             if(bakedPanelBusy)return;
             feedback.Text=L("Готовлю копию обоев…","Rendering the wallpaper copy…");
             try{
-                var task=BakeSelectedPanel(selection());refresh();
+                var task=BakeSelectedPanel(selection(),widgetSettings);refresh();
                 feedback.Text=await task;
             }catch(Exception){feedback.Text=L("Не удалось включить стекло. Исходные обои не удалены.","Could not enable glass. The original wallpaper was not deleted.");}
             finally{refresh();}
