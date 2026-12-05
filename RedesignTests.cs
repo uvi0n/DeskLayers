@@ -167,6 +167,7 @@ public partial class Desk {
             Action measure=()=>{d.stage.Measure(new Size(1100,740));d.stage.Arrange(new Rect(0,0,1100,740));d.stage.UpdateLayout();};
             measure();
             CheckStudio(d.Title=="Slot"&&System.Diagnostics.FileVersionInfo.GetVersionInfo(OwnPath).ProductName=="Slot","Slot product name in the UI and executable metadata");
+            CheckBakedWallpaperPanel();log.Add("PASS baked glass panel compositor leaves surrounding wallpaper untouched");
             CheckStudio(Sample("Mark").PixelWidth==128,"Updated embedded Slot mark");
             CheckStudio(d.tiles["music"].Width==344&&d.tiles["clock"].Width==218&&d.tiles["textnote"].Height==215,"Per-widget starting sizes");
             d.p.Layout["note-fixture"]=new Placement{Width=401,Height=291};

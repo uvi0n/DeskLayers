@@ -62,12 +62,12 @@ public partial class Desk {
         tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate { OpenLibrary(); };
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { if(!quitting){e.Cancel=true;Hide();} };
         Dispatcher.BeginInvoke(new Action(async delegate {
-            StartFullscreenWatch();StartDisplayLayoutWatch();StartAdaptiveWallpaperWatch();StartSlotWallpaperRoutines();UpdateSuppressedWindows();
+            StartFullscreenWatch();StartDisplayLayoutWatch();StartAdaptiveWallpaperWatch();StartSlotWallpaperRoutines();StartBakedPanelWatch();UpdateSuppressedWindows();
             if(!background) OpenLibrary();
             Tick(); ConfigureUpdates(); await Connect();
         }));
     }
-    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;StopSlotWallpaperRoutines();StopAdaptiveWallpaperWatch();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
+    void Quit(bool alreadySaved=false){if(quitting)return;quitting=true;RestoreBakedPanelOnQuit();StopSlotWallpaperRoutines();StopAdaptiveWallpaperWatch();StopDisplayLayoutWatch();StopFullscreenWatch();if(!alreadySaved){foreach(var note in notes.Values)note.Flush();Save();}minute.Stop();tray.Dispose();ApplyPendingUpdateOnExit();Application.Current.Shutdown();}
     void OpenLibrary(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();MaybeShowWelcome();CheckUpdateOnLibraryOpen();}
     void Sync(string id){ SyncStudioCard(id);if(switches.ContainsKey(id))switches[id].Content=p.Layout[id].Visible?L("Скрыть","Hide"):L("На рабочий стол","Add to desktop"); }
     void Toggle(string id){

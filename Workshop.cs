@@ -168,7 +168,9 @@ public partial class Desk {
         var zoneAnchor=zoneHost.Icons;
         foreach(var entry in tiles.OrderBy(entry=>IsCanvasDecoration(entry.Key)?1:0)){
             Placement pos;if(!p.Layout.TryGetValue(entry.Key,out pos))continue;
-            var w=entry.Value;RefreshWidgetPointerSurface(entry.Key,w,pos);
+            var w=entry.Value;
+            if(BakedPanelCurrent(entry.Key)){RemoveZoneSurface(w);RemoveCanvasOverhang(w);if(w.IsVisible)w.Hide();continue;}
+            RefreshWidgetPointerSurface(entry.Key,w,pos);
             var hwnd=new WindowInteropHelper(w).Handle;
             if(desktopMode&&pos.Visible&&w.IsVisible)RestoreDesktopWidget(hwnd);
             if(SyncZonePanel(entry.Key,w,pos,zoneHost,ref zoneAnchor))continue;

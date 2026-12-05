@@ -194,6 +194,38 @@ static class DesktopWallpaperInstall {
         if(result!=0)throw new IOException("Cannot read the current display background.");
         return path;
     }
+    internal sealed class BakedPanelDisplay {
+        public readonly string Id;
+        public readonly AdaptiveDisplay Display;
+        public BakedPanelDisplay(string id,AdaptiveDisplay display){Id=id;Display=display;}
+    }
+    internal static BakedPanelDisplay GetBakedPanelDisplay(Rect panel){
+        return WithDesktopWallpaper(desktop=>{
+            int position;uint raw;
+            if(desktop.GetPosition(out position)!=0||position!=4)return null; // static Fill only
+            if(desktop.GetBackgroundColor(out raw)!=0)raw=0x202020;
+            var ids=ReadWindowsMonitorIds(desktop);
+            if(ids==null)return null;
+            foreach(string id in ids){
+                DesktopRect b;
+                if(desktop.GetMonitorRECT(id,out b)!=0||!ValidDesktopBounds(b))continue;
+                var screen=new Rect(b.Left,b.Top,b.Right-b.Left,b.Bottom-b.Top);
+                if(!screen.Contains(panel)||screen.Width*screen.Height>18000000)continue;
+                string file=ReadCatalogMonitorWallpaper(desktop,id);
+                if(!DesktopWallpaperSource.IsFixedLocalPath(file)||!File.Exists(file)||
+                    !DesktopWallpaperSource.NoReparsePoints(file))return null;
+                return new BakedPanelDisplay(id,new AdaptiveDisplay(screen,file,position,Color.FromRgb((byte)raw,(byte)(raw>>8),(byte)(raw>>16))));
+            }
+            return null;
+        },(BakedPanelDisplay)null);
+    }
+    internal static string ReadBakedPanelWallpaper(string id){
+        return WithDesktopWallpaper(desktop=>CatalogMonitorAttached(desktop,id)?ReadCatalogMonitorWallpaper(desktop,id):null,(string)null);
+    }
+    internal static bool SetBakedPanelWallpaper(string id,string path){
+        if(!DesktopWallpaperSource.IsFixedLocalPath(path)||!File.Exists(path)||!DesktopWallpaperSource.NoReparsePoints(path))return false;
+        return WithDesktopWallpaper(desktop=>CatalogMonitorAttached(desktop,id)&&desktop.SetWallpaper(id,path)==0,false);
+    }
     static bool CatalogMonitorAttached(IDesktopWallpaper desktop,string id){
         DesktopRect bounds;
         return desktop.GetMonitorRECT(id,out bounds)==0&&ValidDesktopBounds(bounds);

@@ -945,6 +945,7 @@ public partial class Desk {
             if(studioFocus){var msg=Label(L("Фокус активен. Позиции сохранены.","Focus is on. Positions are saved."),12,StudioMint);msg.TextWrapping=TextWrapping.Wrap;right.Children.Add(msg);}
             right.Children.Add(StudioButton(L("＋ Добавить виджет","＋ Add a widget"),ShowStudioLibrary));
             right.Children.Add(removeCopies);
+            var bakedCommands=new StackPanel();AddBakedPanelActions(bakedCommands,()=>layoutSelection.Count==1?layoutSelection[0]:null);right.Children.Add(bakedCommands);
             if(active.Length==0)right.Children.Add(Label(L("На столе пока пусто.","Nothing on your desktop yet."),13,StudioMuted));
             foreach(string k in active){
                 string key=k;var pos=p.Layout[key];var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
