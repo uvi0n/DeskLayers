@@ -58,7 +58,7 @@ public partial class Desk {
         var w=new Window {Title=DisplayName(id)};editor=w;
         w.Closed+=(sender,args)=>{if(ReferenceEquals(editor,w))editor=null;};
         var box=new StackPanel {Margin=new Thickness(20)};w.Content=box;
-        if(!presetMode&&kind==CanvasPanelId)AddBakedPanelActions(box,()=>id,true);
+        if(!presetMode&&kind==CanvasPanelId)AddBakedPanelActions(box,id);
         box.Children.Add(StudioTitle(L("Тема виджета","Widget theme"),15));
         var theme=new ComboBox {ItemsSource=new[]{"Общее"}.Concat(palettes).Concat(IsNote(id)?new[]{Lemon,Mint,Rose}:new string[0]).ToArray(),SelectedItem=pos.Theme??"Общее"};box.Children.Add(theme);
         var materials=new ComboBox{ItemsSource=MaterialValues,SelectedItem=pos.Material??"Тема",Margin=new Thickness(0,3,0,8)};
@@ -160,8 +160,6 @@ public partial class Desk {
         if(!presetMode&&kind=="tasks")AddTodayTasksOptions(elements,draft,()=>redraw());
         if(!presetMode){if(kind=="battery")AddBatteryOptions(elements,draft,()=>redraw());AddSlot12Options(id,elements,draft,()=>redraw());if(kind=="network")AddNetworkHealthOptions(elements,draft,()=>redraw());}
         if(!presetMode&&kind==CanvasPanelId){
-            var underIcons=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelBehindIcons");
-            if(underIcons!=null)ConnectDesktopPanelLayerOptions(underIcons,pinAbove);
             outlineOnly=elements.Children.OfType<CheckBox>().FirstOrDefault(check=>check.Name=="DesktopPanelOutlineOnly");
             if(outlineOnly!=null&&cleanGlass!=null){
                 cleanGlass.Checked+=(s,e)=>{if(outlineOnly.IsChecked==true)outlineOnly.IsChecked=false;};

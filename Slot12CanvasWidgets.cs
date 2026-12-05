@@ -300,13 +300,6 @@ public partial class Desk {
             pos.Extra.Values[key]=ids[field.SelectedIndex];if(redraw!=null)redraw();
         };
     }
-    static void ConnectDesktopPanelLayerOptions(CheckBox underIcons,CheckBox pinAbove){
-        // The two options use different editor sections. Keep both controls in sync so
-        // the size section cannot restore an old topmost flag when the draft is saved.
-        if(pinAbove.IsChecked==true)underIcons.IsChecked=false;
-        underIcons.Checked+=(s,e)=>{if(pinAbove.IsChecked==true)pinAbove.IsChecked=false;};
-        pinAbove.Checked+=(s,e)=>{if(underIcons.IsChecked==true)underIcons.IsChecked=false;};
-    }
     void CanvasPanelTypography(StackPanel host,Placement pos,string role,string title,Action redraw){
         string suffix=role=="canvas-heading"?"Heading":"Caption";
         Action changed=()=>{if(redraw!=null)redraw();};
@@ -361,13 +354,6 @@ public partial class Desk {
     }
     void CanvasDecorationOptions(StackPanel host,Placement pos,bool panel,Action redraw){
         if(panel){
-            var underIcons=Option(host,L("Под значками Windows","Behind Windows icons"),PanelPrefersIconLayer(pos));
-            underIcons.Name="DesktopPanelBehindIcons";
-
-            underIcons.Checked+=delegate{pos.Extra.Flags[CanvasIconsFlag]=true;pos.AlwaysOnTop=false;if(redraw!=null)redraw();};
-            underIcons.Unchecked+=delegate{pos.Extra.Flags[CanvasIconsFlag]=false;if(redraw!=null)redraw();};
-            host.Children.Add(GuideText(L("Включи и сохрани настройки. Ярлыки и папки можно перетащить поверх панели прямо на рабочем столе Windows. Передвинуть саму панель можно в «Моих виджетах».",
-                "Turn this on and save. Drag shortcuts and folders onto the panel on the Windows desktop. Move the panel itself in My widgets."),11,StudioMuted));
             DailyField(host,pos,"canvas-heading",L("Заголовок","Heading"),"", "",100,false,redraw);
             DailyField(host,pos,"canvas-caption",L("Подпись","Caption"),L("Оставь оба поля пустыми для чистой подложки.","Leave both fields empty for a blank panel."),"",300,true,redraw);
             CanvasPanelTypography(host,pos,"canvas-heading",L("Оформление заголовка","Heading style"),redraw);
@@ -423,14 +409,8 @@ public partial class Desk {
         panel.Extra.Flags[CanvasIconsFlag]=true;panel.AlwaysOnTop=true;
         CheckStudio(!PanelBelowIcons(panel),"Explicit topmost pin overrides icon layer");
         var options=new StackPanel();CanvasDecorationOptions(options,panel,true,null);
-        var iconSetting=options.Children.OfType<CheckBox>().Single(check=>check.Name=="DesktopPanelBehindIcons");
-        var topSetting=new CheckBox{IsChecked=true};ConnectDesktopPanelLayerOptions(iconSetting,topSetting);
-        CheckStudio(iconSetting.IsChecked==false,"Pinned panels open the editor with the effective icon layer off");
-        iconSetting.IsChecked=true;
-        CheckStudio(topSetting.IsChecked==false&&PanelBelowIcons(json.Deserialize<Placement>(json.Serialize(panel.Draft()))),
-            "Turning on the icon layer clears the conflicting pin in the actual editor controls and persisted draft");
-        topSetting.IsChecked=true;
-        CheckStudio(iconSetting.IsChecked==false&&!PanelPrefersIconLayer(panel),"Selecting Always on top clears the icon layer control");
+        CheckStudio(!options.Children.OfType<CheckBox>().Any(check=>check.Name=="DesktopPanelBehindIcons"),
+            "Desktop panel no longer exposes the old icon layer switch");
         panel.AlwaysOnTop=false;
         var sample=Slot12Preview(CanvasPanelId,panel);
         CheckStudio(sample!=null&&!DraftPreviewNodes(sample).OfType<TextBlock>().Any(),"Desktop panel is genuinely empty by default");
