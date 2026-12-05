@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -22,7 +23,7 @@ public partial class Desk {
         using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))encoder.Save(stream);
     }
     static void DrawBakedPanelWallpaper(DrawingContext dc,BitmapSource image,
-        DesktopWallpaperInstall.AdaptiveDisplay display,Rect panel,Placement placement,double dpi){
+        DesktopWallpaperInstall.AdaptiveDisplay display){
         Rect screen=display.Bounds;int position=display.Position;
         dc.DrawRectangle(FrozenTone(display.Solid),null,screen);
         if(position==1){
@@ -30,7 +31,10 @@ public partial class Desk {
               ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,image.PixelWidth,image.PixelHeight)};
             dc.DrawRectangle(fill,null,screen);
         }else dc.DrawImage(image,BakedPanelImageTarget(screen,new Size(image.PixelWidth,image.PixelHeight),position));
-        if(placement==null)return;
+    }
+    static void DrawBakedPanel(DrawingContext dc,BitmapSource image,
+        DesktopWallpaperInstall.AdaptiveDisplay display,Rect panel,Placement placement,double dpi){
+        Rect screen=display.Bounds;int position=display.Position;
         var source=new AdaptiveImage(image,image.PixelWidth,image.PixelHeight);
         Brush back=CreatePanelGlassBackdrop(source,screen,panel,position,display.Solid,PanelGlassBlurPercent(placement)/10).Item1;
         double radius=Math.Min(panel.Height/2,Math.Min(64,Math.Max(0,placement.MaterialRadius))*dpi);
@@ -67,10 +71,21 @@ public partial class Desk {
     }
     static RenderTargetBitmap RenderBakedPanelWallpaper(BitmapSource image,DesktopWallpaperInstall.AdaptiveDisplay display,
         Rect panel,Placement placement,double dpi){
+        return RenderBakedPanelsWallpaper(image,display,placement==null?new BakedPanelPart[0]:
+            new[]{new BakedPanelPart{Bounds=panel,Appearance=placement,Dpi=dpi}});
+    }
+    sealed class BakedPanelPart {
+        internal string Id,Stamp;
+        internal Rect Bounds;
+        internal Placement Appearance;
+        internal double Dpi;
+    }
+    static RenderTargetBitmap RenderBakedPanelsWallpaper(BitmapSource image,DesktopWallpaperInstall.AdaptiveDisplay display,BakedPanelPart[] parts){
         var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){
             dc.PushTransform(new TranslateTransform(-display.Bounds.Left,-display.Bounds.Top));
-            DrawBakedPanelWallpaper(dc,image,display,panel,placement,dpi);
+            DrawBakedPanelWallpaper(dc,image,display);
+            foreach(var part in parts)DrawBakedPanel(dc,image,display,part.Bounds,part.Appearance,part.Dpi);
             dc.Pop();
         }
         var result=new RenderTargetBitmap((int)display.Bounds.Width,(int)display.Bounds.Height,96,96,PixelFormats.Pbgra32);
@@ -124,7 +139,27 @@ public partial class Desk {
     static string BakedPanelStamp(Placement placement){
         return Hash(System.Text.Encoding.UTF8.GetBytes(json.Serialize(placement)));
     }
-    bool BakedPanelCurrent(string id){return bakedPanelState!=null&&String.Equals(bakedPanelState.Widget,id,StringComparison.Ordinal);}
+    static Dictionary<string,string> WallpaperPanelMembers(WallpaperPanelLease.Record record){
+        if(record!=null&&record.Members!=null&&record.Members.Count>0)return record.Members;
+        var items=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(record!=null&&!String.IsNullOrEmpty(record.Widget))items[record.Widget]=record.Stamp;
+        return items;
+    }
+    bool BakedPanelCurrent(string id){
+        return id!=null&&bakedPanelState!=null&&(bakedPanelState.Members!=null&&bakedPanelState.Members.Count>0?
+            bakedPanelState.Members.ContainsKey(id):String.Equals(bakedPanelState.Widget,id,StringComparison.Ordinal));
+    }
+    string[] VisibleGlassPanels(){return tiles.Keys.Where(CanBakePanelSelection).OrderBy(id=>p.Layout[id].Y).ThenBy(id=>p.Layout[id].X).ToArray();}
+    BakedPanelPart ReadBakedPanelPart(string id){
+        Window win;
+        if(!CanBakePanelSelection(id)||!tiles.TryGetValue(id,out win))return null;
+        var handle=new System.Windows.Interop.WindowInteropHelper(win).Handle;
+        ZoneRect raw;
+        if(handle==IntPtr.Zero||!ZoneWindowRect(handle,out raw)||raw.Right<=raw.Left||raw.Bottom<=raw.Top)return null;
+        return new BakedPanelPart{Id=id,Stamp=BakedPanelStamp(p.Layout[id]),Appearance=p.Layout[id].Draft(),
+            Bounds=new Rect(raw.Left,raw.Top,raw.Right-raw.Left,raw.Bottom-raw.Top),
+            Dpi=Math.Max(1,Math.Min(3,GetDpiForWindow(handle)/96.0))};
+    }
     void StartBakedPanelWatch(){
         if(IsDesignSelfTest||IsDesignPreview)return;
         bakedPanelTimer.Tick+=(s,e)=>CheckBakedPanel();
@@ -140,7 +175,8 @@ public partial class Desk {
             var current=DesktopWallpaperInstall.ReadBakedPanelWallpaper(active.Monitor);
             if(String.IsNullOrEmpty(current))return;
             bool same=String.Equals(current,active.Generated,StringComparison.OrdinalIgnoreCase);
-            var expected=CanBakePanelSelection(active.Widget)&&BakedPanelStamp(p.Layout[active.Widget])==active.Stamp;
+            var members=WallpaperPanelMembers(active);
+            var expected=members.Count>0&&members.All(member=>CanBakePanelSelection(member.Key)&&BakedPanelStamp(p.Layout[member.Key])==member.Value);
             if(!same||!expected||studioFocus)EndBakedPanel(false);
         }catch(Exception){}
     }
@@ -149,8 +185,10 @@ public partial class Desk {
         if(!BakedPanelLease().Restore())return false;
         bakedPanelState=null;bakedPanelTimer.Stop();
         if(!fromExit&&old!=null){
-            Window w;Placement pos;
-            if(tiles.TryGetValue(old.Widget??"",out w)&&p.Layout.TryGetValue(old.Widget,out pos)&&!WidgetsSuppressed&&pos.Visible)w.Show();
+            foreach(var id in WallpaperPanelMembers(old).Keys){
+                Window w;Placement pos;
+                if(tiles.TryGetValue(id,out w)&&p.Layout.TryGetValue(id,out pos)&&!WidgetsSuppressed&&pos.Visible)w.Show();
+            }
             QueueDesktopSync();
             if(refreshPlacementPage!=null)refreshPlacementPage();
         }
@@ -161,50 +199,62 @@ public partial class Desk {
         if(bakedPanelState==null)return;
         try{EndBakedPanel(true);}catch(Exception){}
     }
-    async System.Threading.Tasks.Task<string> BakeSelectedPanel(string id){
-        if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null)
+    System.Threading.Tasks.Task<string> BakeSelectedPanel(string id){return BakeWallpaperPanels(new[]{id},false);}
+    async System.Threading.Tasks.Task<string> BakeWallpaperPanels(string[] ids,bool group){
+        if(IsDesignSelfTest||IsDesignPreview||bakedPanelBusy||(!group&&bakedPanelState!=null)||ids.Length<1||ids.Length>MaxWidgetCopies+1)
             return L("Сохрани панель со стеклянным фоном, без режима «Поверх всех окон».","Save the panel with a glass background and Always on top turned off.");
         if(!BakedPanelStaticDesktop())return L("Нужны статичные обои Windows. Слайд-шоу и Wallpaper Engine не меняю.","Use a static Windows wallpaper. Slideshows and Wallpaper Engine are not changed.");
-        Window win;
-        if(!tiles.TryGetValue(id,out win))
-            return L("Сначала добавь панель на рабочий стол.","Add the panel to the desktop first.");
-        var model=p.Layout[id].Draft();
-        var stamp=BakedPanelStamp(p.Layout[id]);
-        var handle=new System.Windows.Interop.WindowInteropHelper(win).Handle;
-        ZoneRect raw;
-        if(handle==IntPtr.Zero||!ZoneWindowRect(handle,out raw)||raw.Right<=raw.Left||raw.Bottom<=raw.Top)
-            return L("Не удалось прочитать положение панели.","Could not read the panel position.");
-        var rect=new Rect(raw.Left,raw.Top,raw.Right-raw.Left,raw.Bottom-raw.Top);
-        double dpi=Math.Max(1,Math.Min(3,GetDpiForWindow(handle)/96.0));
-        var target=DesktopWallpaperInstall.GetBakedPanelDisplay(rect);
-        if(target==null)return L("Нужна панель на одном экране и статичные обои Windows в режиме «Заполнение».",
-            "The panel must fit on one monitor with a static Windows wallpaper set to Fill.");
+        var parts=ids.Select(ReadBakedPanelPart).ToArray();
+        if(parts.Any(part=>part==null))return L("Не удалось прочитать положение панели.","Could not read the panel position.");
+        var area=parts[0].Bounds;
+        foreach(var part in parts)area.Union(part.Bounds);
+        var target=DesktopWallpaperInstall.GetBakedPanelDisplay(area);
+        var previous=bakedPanelState;
+        if(target==null||(previous!=null&&(!String.Equals(target.Id,previous.Monitor,StringComparison.OrdinalIgnoreCase)||
+            !String.Equals(target.Display.File,previous.Generated,StringComparison.OrdinalIgnoreCase))))
+            return L("Панели должны целиком быть на одном экране. Нужны статичные обои Windows в режиме «Заполнение».",
+                "The panels must fit on one monitor with static Windows wallpaper set to Fill.");
+        string original=previous==null?target.Display.File:previous.Original;
         string dir=BakedPanelStore();string generated=Path.Combine(dir,"panel-"+Guid.NewGuid().ToString("N")+".png");
         bakedPanelBusy=true;
         try{
-            if(BakedPanelLease().Load()!=null)return L("Сначала верни исходные обои.","Restore the original wallpaper first.");
+            var lease=BakedPanelLease();
+            var state=lease.Load();
+            if(state!=null&&(previous==null||!String.Equals(state.Generated,previous.Generated,StringComparison.OrdinalIgnoreCase)))
+                return L("Сначала верни исходные обои.","Restore the original wallpaper first.");
             Directory.CreateDirectory(dir);
             if(!DesktopWallpaperSource.NoReparsePoints(dir))throw new IOException("Unsafe panel wallpaper directory.");
             var completed=new System.Threading.Tasks.TaskCompletionSource<bool>();
             var worker=new System.Threading.Thread(()=>{
                 try{
-                    var image=BakedPanelLoad(target.Display.File);
-                    WriteBakedPanelPng(RenderBakedPanelWallpaper(image,target.Display,rect,model,dpi),generated);
+                    var image=BakedPanelLoad(original);
+                    WriteBakedPanelPng(RenderBakedPanelsWallpaper(image,target.Display,parts),generated);
                     completed.TrySetResult(true);
                 }catch(Exception e){completed.TrySetException(e);}
             }){IsBackground=true,Name="Slot panel wallpaper renderer"};
             worker.SetApartmentState(System.Threading.ApartmentState.STA);worker.Start();
             await completed.Task;
-            if(quitting||!CanBakePanelSelection(id)||BakedPanelStamp(p.Layout[id])!=stamp||!BakedPanelStaticDesktop())
-                return L("Панель или обои изменились. Копия не применена.","The panel or wallpaper changed. The copy was not applied.");
-            var lease=BakedPanelLease();
-            if(!lease.Apply(target.Id,target.Display.File,generated,id,stamp))
+            if(quitting||!BakedPanelStaticDesktop()||parts.Any(part=>{
+                var now=ReadBakedPanelPart(part.Id);
+                return now==null||now.Stamp!=part.Stamp||now.Bounds!=part.Bounds||now.Dpi!=part.Dpi;
+            }))return L("Панель или обои изменились. Копия не применена.","The panel or wallpaper changed. The copy was not applied.");
+            var confirmedTarget=DesktopWallpaperInstall.GetBakedPanelDisplay(area);
+            if(confirmedTarget==null||confirmedTarget.Id!=target.Id||confirmedTarget.Display.Bounds!=target.Display.Bounds||
+                !String.Equals(confirmedTarget.Display.File,target.Display.File,StringComparison.OrdinalIgnoreCase))
+                return L("Обои изменились. Копия не применена.","The wallpaper changed. The copy was not applied.");
+            if(previous!=null&&!EndBakedPanel(false))
+                return L("Не удалось вернуть исходные обои. Панели не заменены.","Could not restore the original wallpaper. The panels were not replaced.");
+            var members=parts.ToDictionary(part=>part.Id,part=>part.Stamp,StringComparer.Ordinal);
+            if(!lease.Apply(target.Id,original,generated,parts[0].Id,parts[0].Stamp,members))
                 return L("Windows не приняла копию обоев. Исходный фон сохранён.","Windows did not apply the copy. The original is retained.");
             bakedPanelState=lease.Load();
-            RemoveZoneSurface(win);RemoveCanvasOverhang(win);win.Hide();
+            foreach(var part in parts){
+                var win=tiles[part.Id];
+                RemoveZoneSurface(win);RemoveCanvasOverhang(win);win.Hide();
+            }
             bakedPanelTimer.Start();
-            return L("Панель на обоях. Чтобы переместить её, сначала верни обычную панель.",
-                "Panel is part of the wallpaper. Restore the normal panel before moving it.");
+            return L("Панели встроены в обои. Ярлыки Windows остались на своих местах.",
+                "The panels are embedded. Windows shortcuts stay in place.");
         }catch(Exception){return L("Не удалось встроить панель. Исходные обои можно вернуть кнопкой ниже.",
             "Could not bake the panel. You can try restoring the original wallpaper below.");}
         finally{
@@ -235,6 +285,15 @@ public partial class Desk {
             touched++;
         }
         CheckStudio(touched>200,"Wallpaper compositor draws a real frosted panel");
+        var panels=new[]{new Rect(16,12,112,38),new Rect(16,68,112,38),new Rect(16,126,112,38)};
+        var group=RenderBakedPanelsWallpaper(original,display,panels.Select(rect=>new BakedPanelPart{Bounds=rect,Appearance=p,Dpi=1}).ToArray());
+        var bytes=new byte[a.Length];group.CopyPixels(bytes,stride,0);
+        foreach(var area in panels){
+            int index=(int)area.Top*stride+((int)area.Left+40)*4;
+            int center=index+18*stride;
+            CheckStudio(Enumerable.Range(0,4).Any(c=>bytes[center+c]!=a[center+c]),"Every panel in the group contributes pixels");
+        }
+        CheckStudio(bytes.Skip(200*4).Take(4).SequenceEqual(a.Skip(200*4).Take(4)),"Group preserves wallpaper away from panels");
         p.AlwaysOnTop=true;CheckStudio(!CanBakePanelAppearance(p),"Pinned panels are ineligible");
     }
     string RemovePanelFromWallpaper(){
@@ -254,18 +313,35 @@ public partial class Desk {
         var button=StudioButton(L("Убрать из обоев","Remove from wallpaper"),()=>{});
         button.Name="DesktopMapRemoveFromWallpaper";
         button.ToolTip=L("Вернуть исходные обои и снова редактировать панель.","Restore the original wallpaper and make the panel editable again.");
-        DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);
+        var actions=new WrapPanel();
+        var embedAll=StudioButton(L("Встроить все панели","Embed all panels"),()=>{});
+        embedAll.Name="DesktopMapEmbedAllPanels";
+        actions.Children.Add(embedAll);actions.Children.Add(button);
+        DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
         var title=GuideText(L("Панель встроена в обои","Panel is embedded in the wallpaper"),12,StudioText);
         title.VerticalAlignment=VerticalAlignment.Center;title.TextWrapping=TextWrapping.Wrap;row.Children.Add(title);
         box.Children.Add(row);
         var feedback=GuideText("",11,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;box.Children.Add(feedback);
         Action sync=()=>{
-            box.Visibility=ShowIf(bakedPanelState!=null);
+            var ids=VisibleGlassPanels();bool active=bakedPanelState!=null;
+            bool canGroup=ids.Length>1&&!ids.All(BakedPanelCurrent);
+            box.Visibility=ShowIf(active||canGroup||!String.IsNullOrEmpty(feedback.Text));
+            title.Text=active?L("Панели в обоях: ","Panels in wallpaper: ")+WallpaperPanelMembers(bakedPanelState).Count:
+                L("Стеклянные панели на рабочем столе","Desktop glass panels");
+            button.Visibility=ShowIf(active);
             button.IsEnabled=!bakedPanelBusy;
-            if(bakedPanelState==null)feedback.Text="";
+            embedAll.Visibility=ShowIf(canGroup);
+            embedAll.IsEnabled=!bakedPanelBusy;
         };
         refresh=sync;sync();
         button.Click+=(s,e)=>{feedback.Text=RemovePanelFromWallpaper()??"";sync();};
+        embedAll.Click+=async(s,e)=>{
+            if(bakedPanelBusy)return;
+            feedback.Text=L("Подготавливаю стекло…","Rendering glass…");
+            try{var work=BakeWallpaperPanels(VisibleGlassPanels(),true);sync();feedback.Text=await work;}
+            catch(Exception){feedback.Text=L("Не удалось встроить панели.","Could not embed panels.");}
+            finally{sync();}
+        };
         return box;
     }
     void AddBakedPanelActions(StackPanel host,string id){
@@ -280,6 +356,8 @@ public partial class Desk {
             bool active=BakedPanelCurrent(id);
             bool other=bakedPanelState!=null&&!active;
             apply.Visibility=ShowIf(!active);restore.Visibility=ShowIf(active);
+            restore.Content=WallpaperPanelMembers(bakedPanelState).Count>1?L("Убрать все панели из обоев","Remove all panels from wallpaper"):
+                L("Убрать из обоев","Remove from wallpaper");
             apply.IsEnabled=!other&&!bakedPanelBusy;restore.IsEnabled=!bakedPanelBusy;
             apply.ToolTip=other?L("Сначала выключи стекло на другой панели.","Turn off glass on the other panel first."):null;
         };
