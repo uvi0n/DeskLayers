@@ -174,6 +174,21 @@ public partial class Desk {
                 "Desktop panel appearance has a direct action for glass behind the icons");
             CheckStudio(glassSettings.Any(x=>x.Name=="RestoreDesktopGlassPanel"&&x.Visibility==Visibility.Collapsed),
                 "Restoration is not offered before this panel is active");
+            d.editor.Close();
+            d.bakedPanelState=new WallpaperPanelLease.Record{Widget=CanvasPanelId};
+            d.ShowStudioPlacements();measure();
+            var mapReturn=StudioTestChildren(d.studioContent).OfType<Button>().Single(x=>x.Name=="DesktopMapRemoveFromWallpaper");
+            CheckStudio(Equals(mapReturn.Content,"Убрать из обоев")&&mapReturn.IsEnabled&&
+                StudioTestChildren(d.studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopMapWallpaperPanelStatus").Visibility==Visibility.Visible,
+                "Embedded panel can be restored directly from the desktop map without selecting a widget");
+            d.EditWidget(CanvasPanelId);measure();
+            var returnInEditor=StudioTestChildren(d.stage.Children[1]).OfType<Button>().Single(x=>x.Name=="RestoreDesktopGlassPanel");
+            CheckStudio(Equals(returnInEditor.Content,"Убрать из обоев")&&returnInEditor.Visibility==Visibility.Visible&&returnInEditor.IsEnabled,
+                "Embedded panel has an explicit restore action in its own settings");
+            d.bakedPanelState=null;d.refreshPlacementPage();
+            CheckStudio(StudioTestChildren(d.studioContent).OfType<StackPanel>().Single(x=>x.Name=="DesktopMapWallpaperPanelStatus").Visibility==Visibility.Collapsed,
+                "Normal desktop does not show the restore banner");
+            d.ShowStudioLibrary();d.EditWidget(CanvasPanelId);measure();
             d.editor.Close();measure();
             CheckStudio(Sample("Mark").PixelWidth==128,"Updated embedded Slot mark");
             CheckStudio(d.tiles["music"].Width==344&&d.tiles["clock"].Width==218&&d.tiles["textnote"].Height==215,"Per-widget starting sizes");

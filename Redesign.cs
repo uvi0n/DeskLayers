@@ -569,6 +569,9 @@ public partial class Desk {
         if(editor!=null)editor.Close();
         var page=new DockPanel{Margin=new Thickness(24,0,14,13)};var title=StudioTitle(SectionName("Мои виджеты"),31);DockPanel.SetDock(title,Dock.Top);page.Children.Add(title);
         var desc=Label(L("Перетаскивайте виджеты на схеме.","Drag widgets on the map."),13,StudioMuted);desc.Margin=new Thickness(0,3,0,9);DockPanel.SetDock(desc,Dock.Top);page.Children.Add(desc);
+        Action refreshWallpaperReturn;
+        var wallpaperReturn=BuildDesktopMapWallpaperReturn(out refreshWallpaperReturn);
+        DockPanel.SetDock(wallpaperReturn,Dock.Top);page.Children.Add(wallpaperReturn);
         var toolbar=new WrapPanel{Name="DesktopGridToolbar",Margin=new Thickness(0,0,0,6)};
         DockPanel.SetDock(toolbar,Dock.Top);page.Children.Add(toolbar);
         var toolsPanel=new StackPanel{Name="DesktopMapAdvancedTools"};
@@ -936,7 +939,7 @@ public partial class Desk {
         };
         draw=delegate{
             if(studioSection!="Мои виджеты")return;
-            showGuides(null);right.Children.Clear();map.Children.Clear();map.Children.Add(backdropLayer);map.Children.Add(grid);map.Children.Add(desktopIconsLayer);paintBackdrop();selectors.Clear();mapButtons.Clear();
+            refreshWallpaperReturn();showGuides(null);right.Children.Clear();map.Children.Clear();map.Children.Add(backdropLayer);map.Children.Add(grid);map.Children.Add(desktopIconsLayer);paintBackdrop();selectors.Clear();mapButtons.Clear();
             var active=tiles.Keys.Where(DesktopMapVisible).ToArray();
             foreach(var missing in layoutDraft.Keys.Union(layoutSizeDraft.Keys).Concat(layoutSelection).Distinct().Where(id=>!DesktopWidgetCanArrange(id)).ToArray())ForgetDesktopWidgetDraft(missing);
             right.Children.Add(StudioTitle(L("Размещено · ","On desktop · ")+active.Length,17));
