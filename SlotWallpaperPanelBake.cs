@@ -152,6 +152,7 @@ public partial class Desk {
             Window w;Placement pos;
             if(tiles.TryGetValue(old.Widget??"",out w)&&p.Layout.TryGetValue(old.Widget,out pos)&&!WidgetsSuppressed&&pos.Visible)w.Show();
             QueueDesktopSync();
+            if(refreshPlacementPage!=null)refreshPlacementPage();
         }
         return true;
     }
@@ -206,7 +207,12 @@ public partial class Desk {
                 "Panel is part of the wallpaper. Restore the normal panel before moving it.");
         }catch(Exception){return L("Не удалось встроить панель. Исходные обои можно вернуть кнопкой ниже.",
             "Could not bake the panel. You can try restoring the original wallpaper below.");}
-        finally{bakedPanelBusy=false;}
+        finally{
+            bakedPanelBusy=false;
+            if(refreshPlacementPage!=null&&!quitting)Dispatcher.BeginInvoke(new Action(()=>{
+                if(refreshPlacementPage!=null&&!quitting)refreshPlacementPage();
+            }));
+        }
     }
     static void CheckBakedWallpaperPanel(){
         var original=NeutralWallpaperImage();
@@ -230,6 +236,37 @@ public partial class Desk {
         }
         CheckStudio(touched>200,"Wallpaper compositor draws a real frosted panel");
         p.AlwaysOnTop=true;CheckStudio(!CanBakePanelAppearance(p),"Pinned panels are ineligible");
+    }
+    string RemovePanelFromWallpaper(){
+        if(bakedPanelBusy||bakedPanelState==null)return null;
+        try{
+            return EndBakedPanel(false)?null:
+                L("Не удалось вернуть обои. Проверь, что монитор подключён, а исходный файл доступен.",
+                  "Could not restore the wallpaper. Check that the display is connected and the original file is available.");
+        }catch(Exception){
+            return L("Не удалось вернуть обои. Slot сохранил данные для восстановления.",
+                     "Could not restore the wallpaper. Slot kept the recovery information.");
+        }
+    }
+    StackPanel BuildDesktopMapWallpaperReturn(out Action refresh){
+        var box=new StackPanel{Name="DesktopMapWallpaperPanelStatus",Margin=new Thickness(0,0,0,6)};
+        var row=new DockPanel();
+        var button=StudioButton(L("Убрать из обоев","Remove from wallpaper"),()=>{});
+        button.Name="DesktopMapRemoveFromWallpaper";
+        button.ToolTip=L("Вернуть исходные обои и снова редактировать панель.","Restore the original wallpaper and make the panel editable again.");
+        DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);
+        var title=GuideText(L("Панель встроена в обои","Panel is embedded in the wallpaper"),12,StudioText);
+        title.VerticalAlignment=VerticalAlignment.Center;title.TextWrapping=TextWrapping.Wrap;row.Children.Add(title);
+        box.Children.Add(row);
+        var feedback=GuideText("",11,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;box.Children.Add(feedback);
+        Action sync=()=>{
+            box.Visibility=ShowIf(bakedPanelState!=null);
+            button.IsEnabled=!bakedPanelBusy;
+            if(bakedPanelState==null)feedback.Text="";
+        };
+        refresh=sync;sync();
+        button.Click+=(s,e)=>{feedback.Text=RemovePanelFromWallpaper()??"";sync();};
+        return box;
     }
     void AddBakedPanelActions(StackPanel host,string id){
         var controls=new StackPanel{Margin=new Thickness(0,8,0,4)};
@@ -255,13 +292,12 @@ public partial class Desk {
             }catch(Exception){feedback.Text=L("Не удалось включить стекло. Исходные обои не удалены.","Could not enable glass. The original wallpaper was not deleted.");}
             finally{refresh();}
         });apply.Name="BakeDesktopGlassPanel";
-        restore=StudioButton(L("Вернуть обычную панель","Restore normal panel"),()=>{
+        restore=StudioButton(L("Убрать из обоев","Remove from wallpaper"),()=>{
             if(bakedPanelBusy)return;
             if(!BakedPanelCurrent(id)){refresh();return;}
-            try{feedback.Text=EndBakedPanel(false)?L("Обычная панель восстановлена.","Normal panel restored."):
-                L("Экран недоступен. Исходник сохранён.","The display is unavailable. The original is retained.");}
-            catch(Exception){feedback.Text=L("Не удалось вернуть обои.","Unable to restore the wallpaper.");}
-            finally{refresh();}
+            feedback.Text=RemovePanelFromWallpaper()??L("Панель снова можно двигать и редактировать.",
+                "The panel can be moved and edited again.");
+            refresh();
         });restore.Name="RestoreDesktopGlassPanel";
         controls.Children.Add(caption);controls.Children.Add(apply);controls.Children.Add(restore);controls.Children.Add(feedback);
         refresh();
