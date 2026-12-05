@@ -147,7 +147,7 @@ public partial class Desk {
         if(!IsDesignSelfTest)tray.Text=paused?L("Slot · пауза в полноэкранном режиме","Slot · paused in full screen"):BrandName;
         RefreshMusicScenery();
         if(paused)return;
-        if(updateBlockedByFullscreen&&updatesEnabled){
+        if(updateBlockedByFullscreen&&startedUpdates){
             updateBlockedByFullscreen=false;updateTimer.Stop();updateTimer.Interval=FirstUpdateDelay;updateTimer.Start();
         }
         Tick();

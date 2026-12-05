@@ -56,9 +56,32 @@ public partial class Desk {
     }
     static TextBlock CheckSidebarVersion(Desk d,string caption){
         var label=StudioTestChildren(d.home).OfType<TextBlock>().Single(x=>x.Name=="SidebarVersionLabel");
-        var footer=(Border)label.Parent;var rail=(DockPanel)footer.Parent;
+        var line=(Border)label.Parent;var footer=(StackPanel)line.Parent;var rail=(DockPanel)footer.Parent;
+        var update=(Button)footer.Children[0];
         CheckStudio(label.Text==caption+InstalledVersion&&label.Visibility==Visibility.Visible&&DockPanel.GetDock(footer)==Dock.Bottom&&
-            d.studioNav.Parent==rail&&!StudioTestChildren(d.studioContent).Contains(label),"Installed version stays in the navigation footer, outside page content");
+            d.studioNav.Parent==rail&&!StudioTestChildren(d.studioContent).Contains(label)&&update.Name=="SidebarUpdateButton",
+            "The update control lives above the installed version, outside the page content");
+        var old=d.availableSlotVersion;var requested=d.sidebarRequestedUpdate;var state=d.updatePanelState;var staged=d.pendingSlotUpdate;
+        try{
+            CheckStudio(update.Visibility==Visibility.Collapsed,"No sidebar button when no newer version is known");
+            d.availableSlotVersion=new Version(1,99,3,0);
+            d.ChangeUpdatePanel(UpdatePanelState.Available);
+            CheckStudio(update.Visibility==Visibility.Visible&&System.Windows.Automation.AutomationProperties.GetName(update)==
+                L("Обновить 1.99.3","Update 1.99.3"),"Known newer version shows an update action in the sidebar");
+            d.pendingSlotUpdate=new PendingSlotUpdate{Version=d.availableSlotVersion,Manual=true};
+            CheckStudio(!d.SidebarUpdateWillInstall,"A staged file does not create an explicit sidebar restart request");
+            d.sidebarRequestedUpdate=d.availableSlotVersion;
+            CheckStudio(d.SidebarUpdateWillInstall,"A click authorizes installing only the matching staged version");
+            d.pendingSlotUpdate.Version=new Version(1,99,4,0);
+            CheckStudio(!d.SidebarUpdateWillInstall,"A different cached version cannot use the sidebar install intent");
+            d.pendingSlotUpdate.Version=d.availableSlotVersion;
+            d.ChangeUpdatePanel(UpdatePanelState.Ready);
+            CheckStudio(System.Windows.Automation.AutomationProperties.GetName(update)==L("Готово к установке","Ready to install"),
+                "A requested sidebar update explains it is ready without starting an installer in a test profile");
+            d.sidebarRequestedUpdate=null;d.availableSlotVersion=null;
+            d.ChangeUpdatePanel(UpdatePanelState.Current);
+            CheckStudio(update.Visibility==Visibility.Collapsed,"Sidebar button disappears on the latest release");
+        }finally{d.availableSlotVersion=old;d.sidebarRequestedUpdate=requested;d.pendingSlotUpdate=staged;d.ChangeUpdatePanel(state);}
         return label;
     }
     static void RunEnglishSelfTest(string path){
@@ -458,6 +481,7 @@ public partial class Desk {
                 BestLyricsHit(new[]{albumHit,ambiguous},"Track","Band","Album",0)==null,"Incomplete Windows metadata requires unambiguous exact album");
             log.Add("PASS widget font, per-element colors and clock resize");
             d.CheckCompactWidgetCard();
+            d.CheckLibraryFavorites();
             log.Add("PASS gallery and search");
             d.p.Layout["weather"].Visible=false;d.EditWidget("weather");measure();
             CheckStudio(d.stage.Children.Count==2&&!d.home.IsEnabled,"Inspector opened");

@@ -35,6 +35,7 @@ public partial class Desk {
             case "Системные":return L(value,"Built-in");
             case "Мои":return L(value,"Custom");
             case DesktopFilter:return L(value,"On desktop");
+            case FavoritesFilter:return L(value,"Liked");
             default:return value;
         }
     }

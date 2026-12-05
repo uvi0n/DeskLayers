@@ -56,7 +56,9 @@ public partial class Desk {
         var railContent=new DockPanel();
         var version=Label(L("Версия ","Version ")+InstalledVersion,12,StudioMuted);
         version.Name="SidebarVersionLabel";
-        var footer=new Border{Margin=new Thickness(18,0,18,12),Padding=new Thickness(0,9,0,0),BorderBrush=StudioEdge,BorderThickness=new Thickness(0,1,0,0),Child=version};
+        var versionLine=new Border{Padding=new Thickness(0,9,0,0),BorderBrush=StudioEdge,BorderThickness=new Thickness(0,1,0,0),Child=version};
+        var footer=new StackPanel{Name="SidebarVersionFooter",Margin=new Thickness(18,0,18,12)};
+        footer.Children.Add(BuildSidebarUpdate());footer.Children.Add(versionLine);
         DockPanel.SetDock(footer,Dock.Bottom);railContent.Children.Add(footer);railContent.Children.Add(studioNav);
         return new Border{Width=181,Background=StudioRail,BorderBrush=StudioEdge,BorderThickness=new Thickness(0,0,1,0),Child=railContent};
     }
@@ -109,10 +111,11 @@ public partial class Desk {
         var tagline=Label(L("Виджеты для рабочего стола","Desktop widgets"),14,StudioMuted);
         tagline.VerticalAlignment=VerticalAlignment.Center;createRow.Children.Add(tagline);
         var line=new DockPanel{Margin=new Thickness(0,0,8,15)};DockPanel.SetDock(line,Dock.Top);view.Children.Add(line);
-        var filters=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(9,0,0,0)};DockPanel.SetDock(filters,Dock.Right);line.Children.Add(filters);
-        foreach(var mode in new[]{"Все","Системные","Мои",DesktopFilter}){
+        var filters=new WrapPanel{Margin=new Thickness(0,8,0,0)};DockPanel.SetDock(filters,Dock.Bottom);line.Children.Add(filters);
+        foreach(var mode in new[]{"Все",FavoritesFilter,"Системные","Мои",DesktopFilter}){
             string current=mode;var b=StudioButton(FilterName(current),()=>SetLibraryFilter(current));
             b.Tag=current;b.Padding=new Thickness(9,6,9,6);
+            if(mode==FavoritesFilter)b.Name="LibraryLikedFilter";
             if(mode=="Все")b.Background=StudioSelected;filters.Children.Add(b);libraryFilters[current]=b;
         }
         search=new TextBox{MinWidth=95,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ToolTip=L("Поиск виджетов","Search widgets")};
@@ -133,7 +136,7 @@ public partial class Desk {
         var results=new Grid();results.Children.Add(scroll);results.Children.Add(BuildLibraryEmpty());view.Children.Add(results);scroll.SizeChanged+=(s,e)=>SizeCards(scroll.ActualWidth);
         return view;
     }
-    const string DesktopFilter="На столе";
+    const string DesktopFilter="На столе",FavoritesFilter="Понравившиеся";
     static bool RetiredLibraryWidget(string id){
         switch(WidgetKind(id)){
             case "s12-album-day":case "s12-snippets":case "s12-habits":case "s12-ambient":return true;
@@ -191,8 +194,8 @@ public partial class Desk {
         foreach(var pair in libraryFilters)pair.Value.Background=pair.Key==filter?StudioSelected:StudioPanel;
         libraryEmpty.Visibility=ShowIf(matched==0);
         if(matched==0){
-            libraryEmptyTitle.Text=query?L("Ничего не нашлось","No widgets found"):filter==DesktopFilter?L("На столе пока пусто","Nothing on your desktop yet"):L("Здесь пока нет виджетов","No widgets here yet");
-            libraryEmptyDetail.Text=query?L("Попробуй другой запрос или сбрось поиск.","Try a different search or clear it."):filter==DesktopFilter?L("Добавь часы, музыку или заметку из общей библиотеки.","Add a clock, music player, or note from the Library."):L("Перейди ко всем виджетам, чтобы выбрать что-нибудь.","Browse all widgets to find something you like.");
+            libraryEmptyTitle.Text=query?L("Ничего не нашлось","No widgets found"):filter==FavoritesFilter?L("Пока нет понравившихся виджетов","No liked widgets yet"):filter==DesktopFilter?L("На столе пока пусто","Nothing on your desktop yet"):L("Здесь пока нет виджетов","No widgets here yet");
+            libraryEmptyDetail.Text=query?L("Попробуй другой запрос или сбрось поиск.","Try a different search or clear it."):filter==FavoritesFilter?L("Нажми сердечко на карточке в библиотеке, чтобы сохранить виджет здесь.","Select the heart on a widget card to keep it here."):filter==DesktopFilter?L("Добавь часы, музыку или заметку из общей библиотеки.","Add a clock, music player, or note from the Library."):L("Перейди ко всем виджетам, чтобы выбрать что-нибудь.","Browse all widgets to find something you like.");
             libraryEmptyAction.Content=query?L("Сбросить поиск","Clear search"):L("Показать все","Show all");
         }
     }
@@ -239,6 +242,33 @@ public partial class Desk {
         System.Windows.Automation.AutomationProperties.SetName(button,tooltip+": "+name);
         return button;
     }
+    readonly Dictionary<string,Button> widgetFavoriteButtons=new Dictionary<string,Button>();
+    static readonly Geometry FavoriteHeart=Geometry.Parse("M 10,17 L 2.8,10 C -2,5.2 4.8,-1 10,4.6 C 15.2,-1 22,5.2 17.2,10 Z");
+    bool IsWidgetLiked(string id){return p.FavoriteWidgetIds!=null&&p.FavoriteWidgetIds.Contains(id);}
+    void ToggleWidgetLike(string id){
+        if(!p.Layout.ContainsKey(id))return;
+        var previous=p.FavoriteWidgetIds;
+        p.FavoriteWidgetIds=previous==null?new List<string>():new List<string>(previous);
+        if(IsWidgetLiked(id))p.FavoriteWidgetIds.RemoveAll(x=>x==id);
+        else p.FavoriteWidgetIds.Add(id);
+        if(!SaveProfile()&&!IsDesignSelfTest)p.FavoriteWidgetIds=previous;
+        Filter();
+    }
+    Button LibraryFavoriteButton(string id){
+        var icon=new System.Windows.Shapes.Path{Data=FavoriteHeart,Width=15,Height=15,Stretch=Stretch.Uniform,StrokeThickness=1.5,StrokeLineJoin=PenLineJoin.Round,IsHitTestVisible=false};
+        var button=StudioButton("",()=>ToggleWidgetLike(id));
+        button.Name="WidgetCardLike";button.Content=icon;button.Width=34;button.MinHeight=30;
+        button.Padding=new Thickness(0);button.Margin=new Thickness(6,0,0,0);button.VerticalAlignment=VerticalAlignment.Center;
+        widgetFavoriteButtons[id]=button;
+        return button;
+    }
+    void SyncLibraryFavorite(string id,bool liked){
+        Button button;if(!widgetFavoriteButtons.TryGetValue(id,out button))return;
+        var description=liked?L("Убрать из понравившихся","Remove from liked"):L("В понравившиеся","Add to liked");
+        var icon=(System.Windows.Shapes.Path)button.Content;icon.Stroke=liked?StudioMint:StudioMuted;icon.Fill=liked?StudioMint:Brushes.Transparent;
+        button.ToolTip=description;
+        System.Windows.Automation.AutomationProperties.SetName(button,description+": "+DisplayName(id));
+    }
     void AddStudioCard(string id,string name){
         var body=new DockPanel();
         var header=new DockPanel{Margin=new Thickness(10,6,10,5)};
@@ -246,6 +276,7 @@ public partial class Desk {
         var status=Label(L("Добавлен","Added"),11,StudioGood);status.Name="WidgetDesktopStatus";status.Margin=new Thickness(0);
         var badge=new Border{Child=status,Padding=new Thickness(6,3,6,3),Margin=new Thickness(6,0,0,0),CornerRadius=new CornerRadius(7),Background=StudioSelected,VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(badge,Dock.Right);header.Children.Add(badge);
+        var favorite=LibraryFavoriteButton(id);DockPanel.SetDock(favorite,Dock.Right);header.Children.Add(favorite);
         var text=StudioTitle(IconFor(id)+"   "+name,14);text.VerticalAlignment=VerticalAlignment.Center;text.ToolTip=name;
         text.TextTrimming=TextTrimming.CharacterEllipsis;header.Children.Add(text);
         var actions=new DockPanel{Name="WidgetCardActions",LastChildFill=false,Margin=new Thickness(10,6,10,9)};
@@ -274,6 +305,38 @@ public partial class Desk {
         var card=StudioCard(body,0);card.Tag=id;card.Margin=new Thickness(0,0,12,12);card.Width=280;card.Height=222;card.ClipToBounds=true;card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),14,14);
         InsertLibraryCard(card,id,p.Layout[id].Visible);
         covers[id]=card;desktopCardActions[id]=toggle;desktopCardBadges[id]=badge;SyncStudioCard(id);Filter();
+    }
+    void CheckLibraryFavorites(){
+        const string id="clock";
+        var oldFavorites=p.FavoriteWidgetIds;var oldFilter=filter;var oldQuery=search.Text;bool oldVisibility=p.Layout[id].Visible;
+        try{
+            p.FavoriteWidgetIds=null;search.Clear();p.Layout[id].Visible=false;
+            SetLibraryFilter(FavoritesFilter);
+            CheckStudio(libraryEmpty.Visibility==Visibility.Visible&&covers[id].Visibility==Visibility.Collapsed&&
+                Equals(libraryFilters[FavoritesFilter].Content,L("Понравившиеся","Liked")),"Localized empty Liked filter");
+            SetLibraryFilter("Все");
+            var button=widgetFavoriteButtons[id];
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(IsWidgetLiked(id)&&!p.Layout[id].Visible&&button.ToolTip!=null&&
+                ((System.Windows.Shapes.Path)button.Content).Fill==StudioMint,"Liking uses a visible heart without adding the widget to the desktop");
+            libraryFilters[FavoritesFilter].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(filter==FavoritesFilter&&covers[id].Visibility==Visibility.Visible&&covers["weather"].Visibility==Visibility.Collapsed,
+                "Liked filter shows only liked widgets, including an unplaced widget");
+            search.Text="unmatched-favorites-test";
+            CheckStudio(covers[id].Visibility==Visibility.Collapsed,"Search filters liked widgets");
+            search.Clear();
+            var restored=json.Deserialize<Profile>(json.Serialize(p));
+            CheckStudio(restored.FavoriteWidgetIds.SequenceEqual(new[]{id})&&!restored.Layout[id].Visible&&
+                json.Deserialize<Profile>("{}").FavoriteWidgetIds.Count==0,"Likes roundtrip through saved profiles independently of placement; old profiles default to none");
+            p.Layout[id].Visible=true;Filter();
+            CheckStudio(covers[id].Visibility==Visibility.Visible&&IsWidgetLiked(id),"Adding a widget leaves its like intact");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckStudio(!IsWidgetLiked(id)&&p.Layout[id].Visible&&covers[id].Visibility==Visibility.Collapsed&&
+                libraryEmpty.Visibility==Visibility.Visible,"Unliking removes the card from Liked without hiding the desktop widget");
+        }finally{
+            p.FavoriteWidgetIds=oldFavorites;p.Layout[id].Visible=oldVisibility;
+            search.Text=oldQuery;SetLibraryFilter(oldFilter);
+        }
     }
     void CheckCompactWidgetCard(){
         var card=covers["music"];

@@ -49,9 +49,10 @@ public partial class Desk {
             bool extra=IsWidgetCopy(id)||p.Titles.ContainsKey(id),active=p.Layout[id].Visible;
             if(active)placed++;
             InsertLibraryCard(e.Value,id,active);
-            bool kind=filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
+            bool liked=IsWidgetLiked(id);SyncLibraryFavorite(id,liked);
+            bool kind=filter==FavoritesFilter&&liked||filter=="Все"||filter=="Системные"&&!extra||filter=="Мои"&&extra||filter==DesktopFilter&&active;
             // Retire gallery templates without deleting existing widget instances or their settings.
-            if(RetiredLibraryWidget(id)&&filter!=DesktopFilter)kind=false;
+            if(RetiredLibraryWidget(id)&&filter!=DesktopFilter&&filter!=FavoritesFilter)kind=false;
             bool visible=kind&&DisplayName(id).IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0;
             e.Value.Visibility=ShowIf(visible);if(visible){matched++;if(active)addedMatches++;}
         }

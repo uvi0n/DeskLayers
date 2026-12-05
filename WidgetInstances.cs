@@ -284,6 +284,7 @@ public partial class Desk {
         foreach(var id in copies){
             if(IsNote(id)&&notes.ContainsKey(id))notes[id].Flush();
             p.Layout.Remove(id);p.Titles.Remove(id);p.Blocks.Remove(id);p.StudioBlocks.Remove(id);
+            if(p.FavoriteWidgetIds!=null)p.FavoriteWidgetIds.RemoveAll(x=>x==id);
             foreach(var preset in p.LayoutPresets.Values)if(preset!=null)preset.Remove(id);
         }
         ReconcileWidgetInstances();Save();Tick();Filter();UpdatePlayer();if(refreshPlacementPage!=null)refreshPlacementPage();
@@ -298,7 +299,7 @@ public partial class Desk {
             if(IsNote(id)&&notes.ContainsKey(id)){notes[id].Flush();notes.Remove(id);}
             old.Close();tiles.Remove(id);slot12Hosts.Remove(id);replicaReadouts.Remove(id);replicaMusic.Remove(id);
             if(covers.ContainsKey(id)){var parent=covers[id].Parent as Panel;if(parent!=null)parent.Children.Remove(covers[id]);covers.Remove(id);}
-            blockPanels.Remove(id);desktopCardActions.Remove(id);desktopCardBadges.Remove(id);
+            blockPanels.Remove(id);desktopCardActions.Remove(id);desktopCardBadges.Remove(id);widgetFavoriteButtons.Remove(id);
             ForgetDesktopWidgetDraft(id);layoutSelection.Remove(id);
         }
         foreach(var id in p.Layout.Keys.Where(IsDynamicWidget).OrderBy(WidgetCopyNumber).ToArray()){

@@ -13,8 +13,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Slot")]
 [assembly: AssemblyProduct("Slot")]
 [assembly: AssemblyDescription("Desktop widgets for Windows")]
-[assembly: AssemblyVersion("1.3.28.0")]
-[assembly: AssemblyFileVersion("1.3.28.0")]
+[assembly: AssemblyVersion("1.3.29.0")]
+[assembly: AssemblyFileVersion("1.3.29.0")]
 
 public partial class Desk {
     const string repository="https://raw.githubusercontent.com/uvi0n/Slot/";
@@ -26,7 +26,7 @@ public partial class Desk {
         public Version Version;
         public bool Manual;
     }
-    enum UpdatePanelState { Idle, Checking, Downloading, Paused, Ready, Current, Failed, VerificationFailed, InstallFailed, InstallPathUnsupported }
+    enum UpdatePanelState { Idle, Checking, Downloading, Paused, Ready, Current, Failed, VerificationFailed, InstallFailed, InstallPathUnsupported, Available }
     const int UpdateManifestLimit=16*1024, UpdatePayloadLimit=16*1024*1024;
     const int UpdateChunkBytes=4096, UpdateBytesPerSecond=24*1024, ManualUpdateBytesPerSecond=256*1024;
     static readonly TimeSpan FirstUpdateDelay=TimeSpan.FromSeconds(15), RegularUpdateInterval=TimeSpan.FromMinutes(10);
@@ -41,6 +41,8 @@ public partial class Desk {
 
     CancellationTokenSource updateAttempt;
     PendingSlotUpdate pendingSlotUpdate;
+    Version availableSlotVersion,sidebarRequestedUpdate;
+    bool SidebarUpdateWillInstall { get {return pendingSlotUpdate!=null&&sidebarRequestedUpdate==pendingSlotUpdate.Version;} }
     int updateFailures;
     DateTime lastUpdateCheckUtc=DateTime.MinValue;
     bool startedUpdates,updatesEnabled;
@@ -83,7 +85,7 @@ public partial class Desk {
     }
     void ScheduleUpdate(TimeSpan delay){
         updateTimer.Stop();
-        if(updatesEnabled&&!quitting&&!fullscreenPaused){updateTimer.Interval=delay;updateTimer.Start();}
+        if(startedUpdates&&!quitting&&!fullscreenPaused){updateTimer.Interval=delay;updateTimer.Start();}
     }
     static bool UpdateAllowed(bool automatic,bool explicitRequest){return automatic||explicitRequest;}
     void ChangeUpdatePanel(UpdatePanelState state){
@@ -100,7 +102,7 @@ public partial class Desk {
         return enabled&&!checking&&!downloaded&&!blocked&&(now<previous||now-previous>=LibraryUpdateMinGap);
     }
     void CheckUpdateOnLibraryOpen(){
-        if(IsDesignPreview||!ShouldCheckOnOpen(updatesEnabled,updateAttempt!=null,pendingSlotUpdate!=null,
+        if(IsDesignPreview||!ShouldCheckOnOpen(startedUpdates,updateAttempt!=null,pendingSlotUpdate!=null,
             fullscreenPaused||quitting,lastUpdateCheckUtc,DateTime.UtcNow))return;
         CheckUpdate();
     }
@@ -117,7 +119,8 @@ public partial class Desk {
     }
     void ConfigureUpdates(){
         if(IsDesignPreview)return;
-        if(!startedUpdates){
+        bool first=!startedUpdates;
+        if(first){
             updateTimer.Tick+=delegate {updateTimer.Stop();CheckUpdate();};
             autoInstallTimer.Tick+=delegate {TryAutoInstallSlotUpdate();};
             FullscreenActivityChanged+=HandleUpdateFullscreenChanged;
@@ -126,7 +129,7 @@ public partial class Desk {
             startedUpdates=true;
         }
         // Unrelated Settings saves must not reset the timer or start another HTTP request.
-        if(updatesEnabled==p.AutoUpdate)return;
+        if(!first&&updatesEnabled==p.AutoUpdate)return;
         updatesEnabled=p.AutoUpdate;
         ReconcileAutoInstallTimer();
         updateFailures=0;
@@ -144,7 +147,8 @@ public partial class Desk {
                     WriteUpdateStatus("disabled");
                 }
             }
-        }else if(fullscreenPaused){updateBlockedByFullscreen=true;}
+        }
+        if(fullscreenPaused)updateBlockedByFullscreen=true;
     }
     static string[] UpdateManifestUrls(string stamp){
         return new[]{repository+"main/update.json?check="+stamp,legacyRepository+"main/update.json?check="+stamp};
@@ -229,8 +233,8 @@ public partial class Desk {
     }
 
     async void CheckUpdate(){
-        if(fullscreenPaused){if(p.AutoUpdate)updateBlockedByFullscreen=true;return;}
-        if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting)return;
+        if(fullscreenPaused){updateBlockedByFullscreen=true;return;}
+        if(quitting||!startedUpdates)return;
         if(updateAttempt!=null){ScheduleUpdate(FirstUpdateDelay);return;}
         lastUpdateCheckUtc=DateTime.UtcNow;
         activeUpdatePaused=false;
@@ -251,17 +255,26 @@ public partial class Desk {
                 }
             },attempt.Token);
             var expected=manifest.Item1.sha256;var ver=manifest.Item2;
-            if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)||quitting||fullscreenPaused)return;
+            if(quitting||fullscreenPaused)return;
             attempt.Token.ThrowIfCancellationRequested();
             // A fresh manifest can withdraw or replace an earlier staged release.
             if(pendingSlotUpdate!=null&&(pendingSlotUpdate.Version!=ver||
                 !String.Equals(pendingSlotUpdate.Digest,expected,StringComparison.OrdinalIgnoreCase)))pendingSlotUpdate=null;
-            if(ver<=Assembly.GetExecutingAssembly().GetName().Version){
+            availableSlotVersion=ver>Assembly.GetExecutingAssembly().GetName().Version?ver:null;
+            if(sidebarRequestedUpdate!=availableSlotVersion)sidebarRequestedUpdate=null;
+            if(availableSlotVersion==null){
                 updateFailures=0;
                 manualUpdateRequested=false;
                 previousInstallerIssue=null;
                 ChangeUpdatePanel(UpdatePanelState.Current);
                 WriteUpdateStatus("up-to-date "+InstalledVersion);
+                return;
+            }
+            // With auto updates off, discover the version from the small manifest only.
+            // Downloading still needs the user's click or the automatic setting.
+            if(!UpdateAllowed(p.AutoUpdate,manualUpdateRequested)){
+                updateFailures=0;
+                ChangeUpdatePanel(UpdatePanelState.Available);
                 return;
             }
             step="download";updateBytesRead=updateBytesExpected=0;
@@ -303,11 +316,16 @@ public partial class Desk {
             if(UpdateAllowed(p.AutoUpdate,manualUpdateRequested)&&!quitting&&!fullscreenPaused&&!activeUpdatePaused){
                 if(p.AutoUpdate)next=UpdateRetryDelay(++updateFailures);
                 manualUpdateRequested=false;
+                sidebarRequestedUpdate=null;
                 var reason=e.InnerException??e;
                 ChangeUpdatePanel(reason is InvalidDataException||reason is BadImageFormatException?
                     UpdatePanelState.VerificationFailed:UpdatePanelState.Failed);
                 WriteUpdateStatus(step+"-"+(attempt.IsCancellationRequested?"timeout":e.GetType().Name));
                 Trace.TraceWarning("Update: "+e.Message);
+            }else if(!quitting&&!fullscreenPaused&&!activeUpdatePaused){
+                // Failed background discovery must not leave the sidebar in a false busy state.
+                next=UpdateRetryDelay(++updateFailures);
+                ChangeUpdatePanel(availableSlotVersion!=null?UpdatePanelState.Available:UpdatePanelState.Idle);
             }
         }finally{
             if(temporary!=null)try{File.Delete(temporary);}catch(IOException){}catch(UnauthorizedAccessException){}
@@ -316,7 +334,7 @@ public partial class Desk {
                 Dispatcher.BeginInvoke(new Action(CheckUpdate),DispatcherPriority.Background);
             else ScheduleUpdate(activeUpdatePaused?FirstUpdateDelay:next);
             ReconcileAutoInstallTimer();
-            if(pendingSlotUpdate!=null&&p.AutoUpdate&&!quitting)
+            if(pendingSlotUpdate!=null&&(p.AutoUpdate||SidebarUpdateWillInstall)&&!quitting)
                 Dispatcher.BeginInvoke(new Action(TryAutoInstallSlotUpdate),DispatcherPriority.Background);
         }
     }
@@ -332,7 +350,7 @@ public partial class Desk {
         return automatic&&staged&&!previewOrShuttingDown&&!modal&&!widgetInteraction&&!desktopDraft&&!fullscreen;
     }
     bool SlotAutoInstallNow(){
-        if(IsDesignPreview||quitting||!p.AutoUpdate||pendingSlotUpdate==null||updateAttempt!=null||
+        if(IsDesignPreview||quitting||(!p.AutoUpdate&&!SidebarUpdateWillInstall)||pendingSlotUpdate==null||updateAttempt!=null||
             DateTime.UtcNow<autoInstallRetryAfter||editor!=null||DesktopDraftCount()!=0||studioFocus||
             fullscreenPaused||System.Windows.Input.Mouse.Captured!=null)return false;
         try{
@@ -357,12 +375,12 @@ public partial class Desk {
             // Respect presentation/game state even when the regular background pause preference is off.
             int shellState;
             bool presentation=SHQueryUserNotificationState(out shellState)==0&&shellState>=1&&shellState<=4;
-            return SlotAutoInstallAllowed(p.AutoUpdate,pendingSlotUpdate!=null,IsDesignPreview||quitting,
+            return SlotAutoInstallAllowed(p.AutoUpdate||SidebarUpdateWillInstall,pendingSlotUpdate!=null,IsDesignPreview||quitting,
                 modal,widgetInteraction,DesktopDraftCount()!=0,presentation||ForegroundBlocksSlot());
         }catch(Exception){return false;}
     }
     void ReconcileAutoInstallTimer(){
-        if(!IsDesignPreview&&p.AutoUpdate&&!quitting&&pendingSlotUpdate!=null){
+        if(!IsDesignPreview&&(p.AutoUpdate||SidebarUpdateWillInstall)&&!quitting&&pendingSlotUpdate!=null){
             if(!autoInstallTimer.IsEnabled)autoInstallTimer.Start();
         }else autoInstallTimer.Stop();
     }
@@ -434,6 +452,60 @@ public partial class Desk {
         if(updateAttempt!=null)updateAttempt.Cancel();
         TryStartPendingUpdate();
     }
+    void RequestSidebarUpdate(){
+        if(IsDesignPreview||quitting||availableSlotVersion==null)return;
+        sidebarRequestedUpdate=availableSlotVersion;
+        autoInstallRetryAfter=DateTime.MinValue;
+        if(pendingSlotUpdate!=null&&pendingSlotUpdate.Version==sidebarRequestedUpdate){
+            pendingSlotUpdate.Manual=true;
+            previousInstallerIssue=null;
+            ChangeUpdatePanel(UpdatePanelState.Ready);
+            ReconcileAutoInstallTimer();TryAutoInstallSlotUpdate();
+        }else RequestSlotUpdate();
+    }
+    System.Windows.FrameworkElement BuildSidebarUpdate(){
+        var button=StudioButton("",RequestSidebarUpdate,true);
+        button.Name="SidebarUpdateButton";
+        button.MinHeight=31;
+        button.FontSize=12;
+        button.Padding=new System.Windows.Thickness(8,5,8,5);
+        button.HorizontalContentAlignment=System.Windows.HorizontalAlignment.Center;
+        button.Margin=new System.Windows.Thickness(0,0,0,8);
+        var glyph=new System.Windows.Controls.TextBlock{Text="\uE72C",FontFamily=new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+            Margin=new System.Windows.Thickness(0,0,7,0),VerticalAlignment=System.Windows.VerticalAlignment.Center};
+        var text=new System.Windows.Controls.TextBlock{VerticalAlignment=System.Windows.VerticalAlignment.Center,TextTrimming=System.Windows.TextTrimming.CharacterEllipsis};
+        var row=new System.Windows.Controls.DockPanel{LastChildFill=true};
+        row.Children.Add(glyph);row.Children.Add(text);button.Content=row;
+        Action paint=()=>{
+            var version=availableSlotVersion;
+            bool available=version!=null;
+            bool requested=available&&sidebarRequestedUpdate==version;
+            bool canRetry=updatePanelState==UpdatePanelState.Failed||updatePanelState==UpdatePanelState.VerificationFailed||
+                updatePanelState==UpdatePanelState.InstallFailed||updatePanelState==UpdatePanelState.InstallPathUnsupported;
+            button.Visibility=available?System.Windows.Visibility.Visible:System.Windows.Visibility.Collapsed;
+            button.IsEnabled=!IsDesignPreview&&available&&!fullscreenPaused&&(!requested||canRetry);
+            string release=available?version.ToString(3):"";
+            string caption=L("Обновить ","Update ")+release;
+            if(requested&&!canRetry){
+                if(updatePanelState==UpdatePanelState.Ready)
+                    caption=L("Готово к установке","Ready to install");
+                else if(updatePanelState==UpdatePanelState.Downloading&&updateBytesExpected>0){
+                    int progress=Math.Min(99,(int)((long)updateBytesRead*100/updateBytesExpected));
+                    caption=L("Скачиваю ","Downloading ")+progress+"%";
+                }else if(fullscreenPaused)caption=L("Обновление на паузе","Update paused");
+                else caption=L("Обновляю…","Updating…");
+            }
+            text.Text=caption;
+            button.ToolTip=requested&&updatePanelState==UpdatePanelState.Ready?
+                L("Slot обновится, когда вы закончите редактирование.","Slot updates when you finish editing."):
+                L("Скачать и установить версию ","Download and install version ")+release;
+            System.Windows.Automation.AutomationProperties.SetName(button,caption);
+        };
+        UpdatePanelChanged+=paint;
+        FullscreenActivityChanged+=paint;
+        Closed+=delegate {UpdatePanelChanged-=paint;FullscreenActivityChanged-=paint;};
+        paint();return button;
+    }
     System.Windows.FrameworkElement BuildSlotUpdatePanel(System.Windows.Window owner){
         var panel=new System.Windows.Controls.StackPanel { Margin=new System.Windows.Thickness(0,12,0,9) };
         panel.Children.Add(StudioTitle(L("Обновление Slot","Slot update"),16));
@@ -485,6 +557,7 @@ public partial class Desk {
                         status.Foreground=StudioError;
                     }
                     break;
+                case UpdatePanelState.Available: status.Text=L("Доступна новая версия. Нажмите «Скачать обновление».","A new version is available. Select Download update.");break;
                 case UpdatePanelState.Current: status.Text=L("У вас последняя версия.","You're on the latest version.");break;
                 case UpdatePanelState.Failed: status.Text=L("Не удалось скачать обновление. Попробуйте ещё раз.","Could not download the update. Try again.");break;
                 case UpdatePanelState.VerificationFailed: status.Text=L("Не удалось проверить обновление. Оно не будет установлено.","The update did not pass verification and will not be installed.");break;
