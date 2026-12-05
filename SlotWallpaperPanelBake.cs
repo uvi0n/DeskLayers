@@ -203,12 +203,16 @@ public partial class Desk {
             bakedPanelState=lease.Load();
             RemoveZoneSurface(win);RemoveCanvasOverhang(win);win.Hide();
             bakedPanelTimer.Start();
-            if(refreshPlacementPage!=null)refreshPlacementPage();
             return L("Панель на обоях. Чтобы переместить её, сначала верни обычную панель.",
                 "Panel is part of the wallpaper. Restore the normal panel before moving it.");
         }catch(Exception){return L("Не удалось встроить панель. Исходные обои можно вернуть кнопкой ниже.",
             "Could not bake the panel. You can try restoring the original wallpaper below.");}
-        finally{bakedPanelBusy=false;}
+        finally{
+            bakedPanelBusy=false;
+            if(refreshPlacementPage!=null&&!quitting)Dispatcher.BeginInvoke(new Action(()=>{
+                if(refreshPlacementPage!=null&&!quitting)refreshPlacementPage();
+            }));
+        }
     }
     static void CheckBakedWallpaperPanel(){
         var original=NeutralWallpaperImage();
