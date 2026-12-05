@@ -113,7 +113,7 @@ public partial class Desk {
         }
     }
     static bool CanBakePanelAppearance(Placement p){
-        return p!=null&&p.Visible&&!p.AlwaysOnTop&&PanelBelowIcons(p)&&p.Material=="Стекло"&&
+        return p!=null&&p.Visible&&!p.AlwaysOnTop&&p.Material=="Стекло"&&
             !FullyClearBackground(p)&&!CanvasFlag(p,CanvasOutlineFlag)&&
             p.Width>=48&&p.Height>=36&&p.Width<=3000&&p.Height<=2000;
     }
@@ -160,9 +160,9 @@ public partial class Desk {
         if(bakedPanelState==null)return;
         try{EndBakedPanel(true);}catch(Exception){}
     }
-    async System.Threading.Tasks.Task<string> BakeSelectedPanel(string id,bool useSavedPosition=false){
-        if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null||(!useSavedPosition&&DesktopDraftCount()!=0))
-            return L("Сохрани раскладку и выбери одну стеклянную панель под значками.","Save the layout and select one glass panel behind the icons.");
+    async System.Threading.Tasks.Task<string> BakeSelectedPanel(string id){
+        if(IsDesignSelfTest||IsDesignPreview||!CanBakePanelSelection(id)||bakedPanelBusy||bakedPanelState!=null)
+            return L("Сохрани панель со стеклянным фоном, без режима «Поверх всех окон».","Save the panel with a glass background and Always on top turned off.");
         if(!BakedPanelStaticDesktop())return L("Нужны статичные обои Windows. Слайд-шоу и Wallpaper Engine не меняю.","Use a static Windows wallpaper. Slideshows and Wallpaper Engine are not changed.");
         Window win;
         if(!tiles.TryGetValue(id,out win))
@@ -213,9 +213,9 @@ public partial class Desk {
         var box=new Rect(96,65,136,82);
         var display=new DesktopWallpaperInstall.AdaptiveDisplay(new Rect(0,0,320,180),null,4,Colors.Black);
         var p=new Placement{Visible=true,Material="Стекло",Height=82,Width=136,MaterialOpacity=.8,MaterialRadius=15};
-        p.Extra.Flags[CanvasIconsFlag]=true;
+        p.Extra.Flags[CanvasIconsFlag]=false; // The legacy layer is not required for baked wallpaper.
         p.Extra.Values["canvas-heading"]="Folders";
-        CheckStudio(CanBakePanelAppearance(p),"Baked wallpaper mode requires a visible, under-icons glass panel");
+        CheckStudio(CanBakePanelAppearance(p),"Baked wallpaper accepts a visible glass panel with the legacy icon layer off");
         var before=RenderBakedPanelWallpaper(original,display,box,null,1);
         var after=RenderBakedPanelWallpaper(original,display,box,p,1);
         int stride=320*4;
@@ -231,48 +231,41 @@ public partial class Desk {
         CheckStudio(touched>200,"Wallpaper compositor draws a real frosted panel");
         p.AlwaysOnTop=true;CheckStudio(!CanBakePanelAppearance(p),"Pinned panels are ineligible");
     }
-    void AddBakedPanelActions(StackPanel host,Func<string> selection,bool widgetSettings=false){
+    void AddBakedPanelActions(StackPanel host,string id){
         var controls=new StackPanel{Margin=new Thickness(0,8,0,4)};
-        if(widgetSettings)controls.Children.Add(StudioTitle(L("Стекло под значками","Glass behind icons"),15));
-        var caption=GuideText(widgetSettings? L("Работает со статичными обоями Windows. Использует сохранённое положение панели. Если менял оформление, сначала нажми «Сохранить».",
-            "Works with static Windows wallpaper and uses the saved panel position. Save any appearance changes first."):
-            L("Стекло без вырезов: доступно для статичных обоев Windows. Исходник можно вернуть.",
-            "Cutout-free glass for static Windows wallpaper. The original can be restored."),11,StudioMuted);
+        controls.Children.Add(StudioTitle(L("Панель в обоях","Panel in wallpaper"),15));
+        var caption=GuideText(L("Значки Windows остаются кликабельными. Работает со статичными обоями. Сначала сохрани настройки стеклянной панели.",
+            "Windows icons stay clickable. Works with static wallpaper. Save the glass panel settings first."),11,StudioMuted);
         caption.TextWrapping=TextWrapping.Wrap;
         var feedback=GuideText("",11,StudioMuted);feedback.TextWrapping=TextWrapping.Wrap;
         Button apply=null,restore=null;
         Action refresh=()=>{
-            if(!widgetSettings)return;
-            bool active=BakedPanelCurrent(selection());
+            bool active=BakedPanelCurrent(id);
             bool other=bakedPanelState!=null&&!active;
             apply.Visibility=ShowIf(!active);restore.Visibility=ShowIf(active);
             apply.IsEnabled=!other&&!bakedPanelBusy;restore.IsEnabled=!bakedPanelBusy;
             apply.ToolTip=other?L("Сначала выключи стекло на другой панели.","Turn off glass on the other panel first."):null;
         };
-        apply=StudioButton(widgetSettings?L("Включить стекло под значками","Enable glass behind icons"):
-            L("Встроить панель в обои","Bake panel into wallpaper"),async ()=>{
+        apply=StudioButton(L("Встроить в обои","Embed in wallpaper"),async ()=>{
             if(bakedPanelBusy)return;
             feedback.Text=L("Готовлю копию обоев…","Rendering the wallpaper copy…");
             try{
-                var task=BakeSelectedPanel(selection(),widgetSettings);refresh();
+                var task=BakeSelectedPanel(id);refresh();
                 feedback.Text=await task;
             }catch(Exception){feedback.Text=L("Не удалось включить стекло. Исходные обои не удалены.","Could not enable glass. The original wallpaper was not deleted.");}
             finally{refresh();}
         });apply.Name="BakeDesktopGlassPanel";
         restore=StudioButton(L("Вернуть обычную панель","Restore normal panel"),()=>{
             if(bakedPanelBusy)return;
-            if(widgetSettings&&!BakedPanelCurrent(selection())){refresh();return;}
+            if(!BakedPanelCurrent(id)){refresh();return;}
             try{feedback.Text=EndBakedPanel(false)?L("Обычная панель восстановлена.","Normal panel restored."):
                 L("Экран недоступен. Исходник сохранён.","The display is unavailable. The original is retained.");}
             catch(Exception){feedback.Text=L("Не удалось вернуть обои.","Unable to restore the wallpaper.");}
             finally{refresh();}
         });restore.Name="RestoreDesktopGlassPanel";
         controls.Children.Add(caption);controls.Children.Add(apply);controls.Children.Add(restore);controls.Children.Add(feedback);
-        controls.Visibility=ShowIf(widgetSettings||bakedPanelState!=null||p.Layout.Keys.Any(CanBakePanelSelection));
-        if(widgetSettings){
-            refresh();
-            controls.IsVisibleChanged+=(s,e)=>refresh();
-        }
+        refresh();
+        controls.IsVisibleChanged+=(s,e)=>refresh();
         host.Children.Add(controls);
     }
 }
