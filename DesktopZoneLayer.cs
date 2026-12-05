@@ -9,11 +9,12 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Automation;
-using System.Threading.Tasks;
+
 
 public partial class Desk {
     // Keep Explorer in charge of its own icons, drag targets and wallpaper. The Slot
     // window remains a geometry/appearance model; a passive child displays only its art.
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
     const string CanvasIconsFlag="canvas-below-icons";
     const int ZoneLayered=0x80000,ZoneNoRedirection=0x200000,ZoneChild=0x40000000,ZoneDisabled=0x08000000;
     const int ZoneNoActivate=0x08000000;
@@ -126,14 +127,14 @@ public partial class Desk {
         public IntPtr PaintMessage(IntPtr hwnd,uint msg,IntPtr wp,IntPtr lp,UIntPtr id,UIntPtr data){
             if(msg==0x84)return new IntPtr(-1); // HTTRANSPARENT
             if(msg==0x14)return new IntPtr(1); // WM_ERASEBKGND; our buffer already contains the full panel.
-            if(msg==0x0F&&DC!=IntPtr.Zero){
+            if(msg==0x0F){
                 ZonePaint paint;var dc=BeginPaint(hwnd,out paint);
-                try{if(dc!=IntPtr.Zero)BitBlt(dc,0,0,Width,Height,DC,0,0,0x00cc0020);}
+                try{if(dc!=IntPtr.Zero&&DC!=IntPtr.Zero)BitBlt(dc,0,0,Width,Height,DC,0,0,0x00cc0020);}
                 finally{if(dc!=IntPtr.Zero){EndPaint(hwnd,ref paint);PaintCount++;}}
                 return IntPtr.Zero;
             }
-            if(msg==0x318&&wp!=IntPtr.Zero&&DC!=IntPtr.Zero){ // WM_PRINTCLIENT
-                BitBlt(wp,0,0,Width,Height,DC,0,0,0x00cc0020);return IntPtr.Zero;
+            if(msg==0x318){ // WM_PRINTCLIENT
+                if(wp!=IntPtr.Zero&&DC!=IntPtr.Zero)BitBlt(wp,0,0,Width,Height,DC,0,0,0x00cc0020);return IntPtr.Zero;
             }
             return DefSubclassProc(hwnd,msg,wp,lp);
         }
@@ -196,20 +197,109 @@ public partial class Desk {
         }catch(ElementNotAvailableException){}catch(InvalidOperationException){}catch(COMException){}
         return null;
     }
+    // Work in Explorer's physical screen coordinates. No desktop capture, reading files,
+    // shell thumbnail extraction, or cross-process memory. Unknown shapes stay protected.
+    static Rect[] ReadZoneIconMasks(IntPtr list,Rect[] panels=null){
+        var items=ReadZoneIconRects(list);
+        if(items==null||items.Length==0)return items;
+        if(panels!=null&&!items.Any(item=>panels.Any(p=>p.IntersectsWith(item))))return items;
+        var snapshot=CaptureDesktopPreviewIcons(()=>false,true,panels);
+        if(snapshot==null||snapshot.Icons==null||snapshot.Icons.Length==0)return items;
+        var masks=new List<Rect>(items.Length*14);
+        foreach(var bounds in items){
+            var pick=snapshot.Icons.Where(i=>bounds.Contains(i.Pixel.X+i.Size/2.0,i.Pixel.Y+i.Size/2.0))
+                .OrderBy(i=>Math.Abs(i.Pixel.X+i.Size/2.0-(bounds.Left+bounds.Width/2))).FirstOrDefault();
+            Rect art=Rect.Empty;
+            if(pick!=null)art=new Rect(pick.Pixel,new Size(pick.Size,pick.Size));
+            if(pick==null||art.Top<bounds.Top-4||art.Bottom>bounds.Bottom||art.Left<bounds.Left-4||art.Right>bounds.Right+4){
+                masks.Add(bounds);continue;
+            }
+            var raster=ZoneAlphaSpans(pick.Image,art);
+            if(raster==null){
+                art.Inflate(2,2);masks.Add(art);art.Inflate(-2,-2);
+            }else{
+                masks.AddRange(raster);
+                // The system image list does not include Explorer shortcut/sync overlays.
+                var overlay=Math.Max(11,(int)Math.Ceiling(pick.Size*.4));
+                masks.Add(new Rect(art.Left-1,art.Bottom-overlay,overlay+2,overlay+2));
+            }
+            // Explorer bounds include a complete grid cell for many icon layouts. Protect
+            // a separate tight label band rather than clearing the column beside the icon.
+            if(!String.IsNullOrEmpty(pick.Label)){
+                var labelTop=Math.Min(art.Bottom-1,bounds.Bottom-1);
+                var labelWidth=bounds.Width;
+                try{
+                    var typeface=new Typeface(SystemFonts.IconFontFamily,SystemFonts.IconFontStyle,
+                        SystemFonts.IconFontWeight,FontStretches.Normal);
+                    var familySize=SystemFonts.IconFontSize;
+                    var text=new FormattedText(pick.Label,System.Globalization.CultureInfo.CurrentUICulture,
+                        FlowDirection.LeftToRight,typeface,familySize,Brushes.White,1);
+                    double dpi=Math.Max(1,Math.Min(2.5,GetDpiForWindow(list)/96.0));
+                    double drift=Math.Abs((art.Left+art.Width/2)-(bounds.Left+bounds.Width/2));
+                    labelWidth=Math.Min(bounds.Width,Math.Ceiling(text.WidthIncludingTrailingWhitespace*dpi)+12*dpi+2*drift);
+                }catch(ArgumentException){} catch(EntryPointNotFoundException){}
+                masks.Add(new Rect(bounds.Left+(bounds.Width-labelWidth)/2,labelTop,labelWidth,bounds.Bottom-labelTop+2));
+            }
+        }
+        return masks.ToArray();
+    }
+    static Rect[] ZoneAlphaSpans(BitmapSource image,Rect art){
+        if(image==null||image.PixelWidth<8||image.PixelHeight<8||image.PixelWidth>256||image.PixelHeight>256)return null;
+        var source=new FormatConvertedBitmap(image,PixelFormats.Bgra32,null,0);
+        int sx=source.PixelWidth,sy=source.PixelHeight, stride=sx*4;
+        var data=new byte[stride*sy];source.CopyPixels(data,stride,0);
+        int width=(int)art.Width,height=(int)art.Height;
+        int pad=2,side=width+2*pad;
+        var mask=new bool[side*(height+2*pad)];
+        int solid=0;
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+            if(data[(y*sy/height)*stride+4*(x*sx/width)+3]<4)continue;
+            solid++;
+            for(int dy=0;dy<=2*pad;dy++)for(int dx=0;dx<=2*pad;dx++)
+                mask[(y+dy)*side+x+dx]=true;
+        }
+        if(solid<width*height/12||solid>width*height*.97)return null;
+        var spans=new List<Rect>();
+        for(int y=0;y<height+2*pad;y++)for(int x=0;x<side;){
+            if(!mask[y*side+x]){x++;continue;}
+            var left=x;while(x<side&&mask[y*side+x])x++;
+            if(spans.Count>0){
+                var previous=spans[spans.Count-1];
+                if(previous.X==art.Left-pad+left&&previous.Width==x-left&&previous.Bottom==art.Top-pad+y){
+                    previous.Height++;spans[spans.Count-1]=previous;continue;
+                }
+            }
+            spans.Add(new Rect(art.Left-pad+left,art.Top-pad+y,x-left,1));
+        }
+        return spans.ToArray();
+    }
     void RequestZoneIconRects(IntPtr list,bool refresh){
         bool changed=zoneIconOwner!=list;
         if(changed){zoneIconOwner=list;zoneIconRects=NoZoneIconRects;}
         if(list==IntPtr.Zero||(!changed&&!refresh)||zoneIconLookupInFlight||quitting||WidgetsSuppressed)return;
+        var areas=new List<Rect>();
+        foreach(var pair in zoneSurfaces){
+            ZoneRect region;
+            if(ZoneWindowRect(new WindowInteropHelper(pair.Key).Handle,out region)&&region.Right>region.Left&&region.Bottom>region.Top){
+                var expanded=new Rect(region.Left,region.Top,region.Right-region.Left,region.Bottom-region.Top);
+                // Keep moving panels immediately covered, including their separate heading/caption.
+                expanded.Inflate(320,320);areas.Add(expanded);
+            }
+        }
+        if(areas.Count==0)return;
         zoneIconLookupInFlight=true;
-        Task.Run(()=>ReadZoneIconRects(list)).ContinueWith(work=>{
+        var worker=new System.Threading.Thread(()=>{
+          Rect[] masks=null;
+          try{masks=ReadZoneIconMasks(list,areas.ToArray());}catch(Exception){}
             if(Dispatcher.HasShutdownStarted)return;
             Dispatcher.BeginInvoke(new Action(()=>{
                 zoneIconLookupInFlight=false;
-                if(quitting||WidgetsSuppressed||zoneIconOwner!=list||work.IsFaulted)return;
-                var rects=work.Result;
+                if(quitting||WidgetsSuppressed||zoneIconOwner!=list)return;
+                var rects=masks;
                 if(rects!=null&&!zoneIconRects.SequenceEqual(rects)){zoneIconRects=rects;QueueDesktopSync();}
             }),DispatcherPriority.Background);
-        });
+        }){IsBackground=true,Name="Slot Desktop Icon Geometry"};
+        worker.SetApartmentState(System.Threading.ApartmentState.STA);worker.Start();
     }
     static bool ApplyZoneIconCutouts(ZoneSurface zone,ZoneRect bounds,Rect[] iconRects){
         if(Object.ReferenceEquals(zone.IconMaskSource,iconRects)&&ZoneBoundsEqual(zone.IconMaskBounds,bounds))return true;
@@ -300,7 +390,7 @@ public partial class Desk {
                 var dpi=GetWindowDpiAwarenessContext(host.Parent);
                 if(dpi!=IntPtr.Zero)prior=SetThreadDpiAwarenessContext(dpi);
             }catch(EntryPointNotFoundException){}
-            var handle=CreateWindowEx(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough,"STATIC","SlotDesktopZone",ZoneChild|ZoneDisabled,
+            var handle=CreateWindowEx(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough,"STATIC","",ZoneChild|ZoneDisabled,
                 0,0,1,1,host.Parent,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
             if(!ZoneChildOf(handle,host.Parent)||(GetWindowLong(handle,-20)&ZoneLayered)==0){
                 if(handle!=IntPtr.Zero)DestroyWindow(handle);return null;
@@ -548,7 +638,7 @@ public partial class Desk {
         if(layer==null){
             const int popup=unchecked((int)0x80000000),toolWindow=0x80;
             var hwnd=CreateWindowEx(ZoneLayered|ZoneNoActivate|CanvasMousePassthrough|toolWindow,
-                "STATIC","SlotPanelCaption",popup|ZoneDisabled,0,0,1,1,owner,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+                "STATIC","",popup|ZoneDisabled,0,0,1,1,owner,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
             if(hwnd==IntPtr.Zero||GetWindow(hwnd,4)!=owner){
                 if(hwnd!=IntPtr.Zero)DestroyWindow(hwnd);return false;
             }
@@ -916,37 +1006,44 @@ public partial class Desk {
             var host=FindZoneHost();
             if(host.Icons==IntPtr.Zero)throw new InvalidOperationException("No raised shell icon list to validate.");
             var icons=ReadZoneIconRects(host.Icons);
+            var masks=ReadZoneIconMasks(host.Icons);
             if(icons==null||icons.Length==0)throw new InvalidOperationException("Explorer returned no icon geometry.");
-            Rect icon=Rect.Empty;ZonePoint border=new ZonePoint();
+            Rect icon=Rect.Empty;ZonePoint border=new ZonePoint(),formerHole=new ZonePoint();
             foreach(var r in icons){
+                if(masks.Count(m=>m.IntersectsWith(r))<4)continue; // Require real alpha scanlines, not just a small fallback box.
                 int cx=(int)(r.Left+r.Width/2),cy=(int)(r.Top+Math.Min(26,r.Height/3));
                 var outer=new ZonePoint{X=(int)Math.Floor(r.Left)-5,Y=cy};
                 if(icons.Any(other=>other.Contains(outer.X,outer.Y))||!IsClearDesktopTestPoint(outer)||
                     !IsClearDesktopTestPoint(new ZonePoint{X=cx,Y=cy}))continue;
-                icon=r;border=outer;break;
+                var hole=new ZonePoint{X=(int)r.Left+4,Y=(int)r.Top+6};
+                if(masks.Any(m=>m.Contains(hole.X,hole.Y))||!IsClearDesktopTestPoint(hole))continue;
+                icon=r;border=outer;formerHole=hole;break;
             }
-            if(icon.IsEmpty)throw new InvalidOperationException("Leave some actual desktop icons visible for this check.");
+            if(icon.IsEmpty)throw new InvalidOperationException("Leave a desktop icon with a cached silhouette visible for this check.");
             int left=(int)Math.Floor(icon.Left)-10,top=(int)Math.Floor(icon.Top)-7,right=(int)Math.Ceiling(icon.Right)+8,bottom=(int)Math.Ceiling(icon.Bottom)+7;
             var bounds=new ZoneRect{Left=left,Top=top,Right=right,Bottom=bottom};
             var protectedPoints=new List<ZonePoint>();
             for(int y=(int)icon.Top+8;y<icon.Bottom-5;y+=7)for(int x=(int)icon.Left+8;x<icon.Right-5;x+=9){
                 var p=new ZonePoint{X=x,Y=y};
-                if(IsClearDesktopTestPoint(p))protectedPoints.Add(p);
+                if(masks.Any(m=>m.Contains(p.X+.5,p.Y+.5))&&IsClearDesktopTestPoint(p))protectedPoints.Add(p);
             }
             if(protectedPoints.Count<16)throw new InvalidOperationException("The selected icon was partially covered by another app.");
             var before=protectedPoints.Select(CompositedPixel).ToArray();
+            var cornerBefore=CompositedPixel(formerHole);var borderBefore=CompositedPixel(border);
             var color=Color.FromRgb(19,237,97);
             var art=new Border {Width=right-left,Height=bottom-top,Background=new SolidColorBrush(color)};
             art.Measure(new Size(art.Width,art.Height));art.Arrange(new Rect(0,0,art.Width,art.Height));
             using(var zone=CreateZoneSurface(host,art)){
-                if(zone==null||!PositionZoneSurface(zone,host.Icons,bounds)||!ApplyZoneIconCutouts(zone,bounds,icons))
+                if(zone==null||!PositionZoneSurface(zone,host.Icons,bounds)||!ApplyZoneIconCutouts(zone,bounds,masks))
                     throw new InvalidOperationException("The icon-preserving panel could not be positioned.");
                 ZoneCompositorWait();
                 var after=protectedPoints.Select(CompositedPixel).ToArray();
                 var matched=after.Where((px,i)=>ZoneNearPixel(px,Color.FromRgb(before[i].R,before[i].G,before[i].B),2)).Count();
-                if(matched<after.Length*0.98||!ZoneNearPixel(CompositedPixel(border),color,6))
+                if(matched<after.Length*0.98||CompositedPixel(border).G<=borderBefore.G+20)
                     throw new InvalidOperationException("Real icon protection failed: "+matched+"/"+after.Length+
                         ", outside color="+CompositedPixel(border).ToArgb().ToString("X"));
+                if(CompositedPixel(formerHole).G<=cornerBefore.G+20)throw new InvalidOperationException("The old cutout corner still hides the panel.");
+                report.Add("PASS old icon cell corner now shows the panel uninterrupted; "+icon+" / "+masks.Count(m=>m.IntersectsWith(icon))+" mask bands");
                 report.Add("PASS real icon and label remain untinted: "+matched+"/"+after.Length+" screen sample pixels; panel stays visible around them");
                 if(protectedPoints.Any(point=>WindowFromPoint(point)==zone.Handle))throw new InvalidOperationException("The panel intercepted an icon.");
                 if(!ApplyZoneIconCutouts(zone,bounds,NoZoneIconRects))throw new InvalidOperationException("Cannot clear former icon footprint.");
@@ -955,7 +1052,7 @@ public partial class Desk {
                 if(now.Where((px,i)=>px.ToArgb()!=before[i].ToArgb()).Count()<now.Length/3)
                     throw new InvalidOperationException("Negative control failed: the old unprotected panel should tint the icon.");
                 report.Add("PASS negative control shows the old overlay darkens the real icon");
-                if(!ApplyZoneIconCutouts(zone,bounds,icons))throw new InvalidOperationException("Cannot refresh icon footprint.");
+                if(!ApplyZoneIconCutouts(zone,bounds,masks))throw new InvalidOperationException("Cannot refresh icon footprint.");
                 ZoneCompositorWait();
                 now=protectedPoints.Select(CompositedPixel).ToArray();
                 if(now.Where((px,i)=>ZoneNearPixel(px,Color.FromRgb(before[i].R,before[i].G,before[i].B),2)).Count()<now.Length*0.98)

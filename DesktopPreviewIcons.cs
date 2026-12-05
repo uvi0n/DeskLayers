@@ -105,7 +105,7 @@ public partial class Desk {
 
     static void ReleasePreviewShellObject(object value) { if(value!=null&&Marshal.IsComObject(value))Marshal.ReleaseComObject(value); }
 
-    static DesktopPreviewIconSnapshot CaptureDesktopPreviewIcons(Func<bool> cancelled) {
+    static DesktopPreviewIconSnapshot CaptureDesktopPreviewIcons(Func<bool> cancelled,bool silhouette=false,Rect[] targetAreas=null) {
         object collection=null,window=null,folder=null;
         DesktopShellView view=null;DesktopShellBrowser browser=null;DesktopShellImageList systemIcons=null;
         try{
@@ -147,7 +147,9 @@ public partial class Desk {
                     IconNativePoint at;
                     if(folderView.Item(i,out pidl)!=0||pidl==IntPtr.Zero||folderView.GetItemPosition(pidl,out at)!=0)continue;
                     var pixel=new Point((double)origin.X+at.X,(double)origin.Y+at.Y);
-                    if(!screens.Any(s=>s.IntersectsWith(new Rect(pixel,new Size(iconSize,iconSize)))))continue;
+                    var itemArea=new Rect(pixel,new Size(iconSize,iconSize));
+                    if(!screens.Any(s=>s.IntersectsWith(itemArea))||
+                        (targetAreas!=null&&!targetAreas.Any(s=>s.IntersectsWith(itemArea))))continue;
                     var iid=typeof(DesktopShellItem).GUID;
                     if(SHCreateItemWithParent(IntPtr.Zero,folder,pidl,ref iid,out item)<0||item==null)continue;
                     string label=null;IntPtr name=IntPtr.Zero;
@@ -158,7 +160,7 @@ public partial class Desk {
                         var factory=item as DesktopShellImageFactory;
                         var desired=new IconNativeSize{Width=Math.Min(96,iconSize),Height=Math.Min(96,iconSize)};
                         // Memory/disk cache only: no thumbnail extraction, target activation or provider fetch.
-                        if(factory!=null&&factory.GetImage(desired,0x14,out bmp)==0&&bmp!=IntPtr.Zero){
+                        if(!silhouette&&factory!=null&&factory.GetImage(desired,0x14,out bmp)==0&&bmp!=IntPtr.Zero){
                             picture=Imaging.CreateBitmapSourceFromHBitmap(bmp,IntPtr.Zero,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
                             picture.Freeze();
                         }
@@ -172,7 +174,18 @@ public partial class Desk {
                             }
                         }finally{if(hicon!=IntPtr.Zero)DestroyIcon(hicon);}
                     }
-                    if(picture==null&&IsLocalDesktopIconItem(item)){
+                    if(silhouette&&picture==null){
+                        var factory=item as DesktopShellImageFactory;
+                        var desired=new IconNativeSize{Width=Math.Min(96,iconSize),Height=Math.Min(96,iconSize)};
+                        IntPtr cached=IntPtr.Zero;
+                        try{
+                            if(factory!=null&&factory.GetImage(desired,0x14,out cached)==0&&cached!=IntPtr.Zero){
+                                picture=Imaging.CreateBitmapSourceFromHBitmap(cached,IntPtr.Zero,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+                                picture.Freeze();
+                            }
+                        }finally{if(cached!=IntPtr.Zero)DeleteObject(cached);}
+                    }
+                    if(!silhouette&&picture==null&&IsLocalDesktopIconItem(item)){
                         // Some apps have no matching bitmap in this process's shell image list.
                         // Windows can supply their real icon on this background STA for a fixed disk item.
                         IntPtr localBitmap=IntPtr.Zero;
